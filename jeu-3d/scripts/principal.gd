@@ -47,6 +47,9 @@ extends Node3D
 ## Demandes de l'enfant (2 déc. 2026) : la même chose dehors, sur les bancs et les transats du
 ## village (actions_village), et « Prendre un bonbon » devant une bonbonnière (Ma maison et
 ## quelques maisons de révision : actions_maison, seulement la bonbonnière).
+## Deuxième pièce de Ma maison (demande de l'enfant) : on passe de la grande pièce à la chambre en
+## marchant, par un passage sans porte ; à chaque image, seule la face du mur commun de la pièce où
+## elle est reste montrée (Interieur.montrer_murs()) ; « Décorer » s'ouvre sur cette pièce.
 
 signal lieu_change(numero: int)
 
@@ -331,7 +334,16 @@ func _fondre(opacite: float) -> void:
 func _process(_delta: float) -> void:
 	if en_transition:
 		return
+	if interieur:
+		interieur.montrer_murs(interieur.to_local(joueuse.global_position))
 	_mettre_a_jour_boutons(false)
+
+
+## La pièce de la maison où elle est (0 : la première ; 0 aussi dehors ou sur un seuil).
+func piece_actuelle() -> int:
+	if interieur == null:
+		return 0
+	return maxi(0, interieur.piece_de(interieur.to_local(joueuse.global_position)))
 
 
 ## Numéro de la porte la plus proche à moins de DISTANCE_PORTE : maison dehors, -1 pour la sortie, 0 si aucune.
@@ -603,8 +615,9 @@ func _jeu_libre() -> bool:
 func ouvrir_decoration() -> void:
 	if ma_maison == null or meubler.est_ouvert() or en_transition or get_tree().paused:
 		return
+	var piece := piece_actuelle()
 	figer(true)
-	meubler.ouvrir(ma_maison, self, joueuse)
+	meubler.ouvrir(ma_maison, self, joueuse, piece)
 
 
 func _afficher_temps() -> void:

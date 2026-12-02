@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 6 :
+## Schéma 7 :
 ##   {
-##     "schema": 6,
+##     "schema": 7,
 ##     "etoiles": 0,                                  étoiles gagnées (plus rien ne s'achète : elles
 ##                                                    serviront plus tard à débloquer des compagnons)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -37,9 +37,11 @@ extends Node
 ##         "tenue": { "haut": "tunique", … } },       tenue gardée, portée partout ({} : celle de départ)
 ##     "maison": {                                    Ma maison meublée (étape 7, schéma 4, MaMaison)
 ##         "objets": [{ "cle": "meuble:radio",        ce qui est posé : « meuble:id », « offert:id »
-##                      "case": [3, 2],               ou « objet:id » (Food Kit), sa case (colonne,
-##                      "angle": 1,                   rangée), son quart de tour (0 à 3) et, depuis
-##                      "dessus": false }] },         le schéma 5, s'il est sur le meuble de sa case
+##                      "piece": 1,                   ou « objet:id » (Food Kit), sa pièce (schéma 7 :
+##                      "case": [3, 2],               0 la grande pièce, 1 la chambre), sa case dans
+##                      "angle": 1,                   cette pièce (colonne, rangée), son quart de tour
+##                      "dessus": false }] },         (0 à 3) et, depuis le schéma 5, s'il est sur le
+##                                                    meuble de sa case
 ##     "temps_jeu": { "date": "2026-12-02",           temps de jeu libre du jour (TempsJeu) : jour,
 ##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes gagnées
 ##                    "gagne": 5 }                    par les séances terminées (schéma 6)
@@ -61,6 +63,9 @@ extends Node
 ## Migration du schéma 5 (tout gratuit, temps par séance, 2 déc. 2026) : dans « temps_jeu »,
 ## « achete » (minutes achetées avec des étoiles) devient « gagne » (minutes gagnées par les
 ## séances) : les minutes achetées le jour même restent à elle. Rien d'autre ne change.
+## Migration du schéma 6 (deuxième pièce de Ma maison, 2 déc. 2026) : chaque objet posé reçoit
+## « piece »: 0 (tout était dans la grande pièce, et ses cases n'ont pas changé de numéro) ; rien
+## d'autre ne change.
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -70,7 +75,7 @@ signal rechargee
 ## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
 signal tenue_changee
 
-const SCHEMA := 6
+const SCHEMA := 7
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -197,7 +202,8 @@ func _adopter(lu: Dictionary) -> void:
 		if not donnees["garde_robe"]["achats"].has(str(achat)):
 			donnees["garde_robe"]["achats"].append(str(achat))
 	donnees["garde_robe"]["tenue"] = _dico(garde_robe.get("tenue")).duplicate(true)
-	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour ; schéma 5 : « dessus ».
+	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour ; schéma 5 : « dessus » ;
+	# schéma 7 : « piece » (0, la grande pièce, quand elle manque).
 	donnees["maison"]["objets"] = placements_propres(_dico(lu.get("maison")).get("objets", []))
 	# Schéma 6 : « achete » (minutes achetées) devient « gagne » (minutes gagnées par les séances).
 	var temps := _dico(lu.get("temps_jeu"))
@@ -229,9 +235,9 @@ static func listes_propres(brutes: Dictionary) -> Dictionary:
 	return propres
 
 
-## Les objets posés dans Ma maison, relus proprement : { cle: String, case: [colonne, rangée],
-## angle: 0..3, dessus: bool } (absent avant le schéma 5 : au sol). Les entrées mal formées sont
-## oubliées.
+## Les objets posés dans Ma maison, relus proprement : { cle: String, piece: int (absent avant le
+## schéma 7 : 0, la grande pièce), case: [colonne, rangée] dans cette pièce, angle: 0..3, dessus: bool
+## (absent avant le schéma 5 : au sol) }. Les entrées mal formées sont oubliées.
 static func placements_propres(bruts: Variant) -> Array:
 	var propres: Array = []
 	if not bruts is Array:
@@ -239,7 +245,7 @@ static func placements_propres(bruts: Variant) -> Array:
 	for o in bruts:
 		if not o is Dictionary or not o.has("cle") or not o.get("case") is Array or (o["case"] as Array).size() != 2:
 			continue
-		propres.append({"cle": str(o["cle"]), "case": [int(o["case"][0]), int(o["case"][1])],
+		propres.append({"cle": str(o["cle"]), "piece": maxi(0, int(o.get("piece", 0))), "case": [int(o["case"][0]), int(o["case"][1])],
 				"angle": posmod(int(o.get("angle", 0)), 4), "dessus": bool(o.get("dessus", false))})
 	return propres
 
@@ -295,7 +301,7 @@ func depenser_etoiles(n: int) -> bool:
 
 # --- Ma maison et temps de jeu (étape 7) --------------------------------------------------
 
-## Les objets posés dans Ma maison (copie) : [{ cle, case: [colonne, rangée], angle }].
+## Les objets posés dans Ma maison (copie) : [{ cle, piece, case: [colonne, rangée], angle, dessus }].
 func placements() -> Array:
 	return donnees["maison"]["objets"].duplicate(true)
 

@@ -12,6 +12,9 @@ extends CanvasLayer
 ## Le monde est figé pendant la décoration (joystick caché), mais c'est du jeu libre : le temps de
 ## jeu du jour tourne (TempsJeu, condition donnée par la scène principale).
 ## La pièce a sa propre caméra, de haut, décalée vers la gauche pour laisser la place au panneau.
+## Deux pièces (demande de l'enfant) : la vue de haut et la grille sont celles de la pièce où elle
+## est ; deux gros boutons « Pièce 1 » et « Pièce 2 », en haut à gauche, passent à l'autre pièce
+## sans marcher (la caméra glisse doucement au-dessus du mur).
 
 signal ferme
 
@@ -22,6 +25,11 @@ const SEUIL_GLISSER := 14.0
 const DUREE_RANGER := 0.6
 
 var maison: MaMaison
+## La pièce décorée (indice dans Interieur.salles).
+var piece := 0
+## Les boutons « Pièce 1 », « Pièce 2 » (cachés s'il n'y a qu'une pièce).
+var selecteur: HBoxContainer
+var boutons_pieces: Array[Button] = []
 ## L'élément choisi dans le panneau (« offert:id »…), ou "".
 var choix := ""
 var camera: Camera3D
@@ -53,8 +61,9 @@ func est_ouvert() -> bool:
 
 
 ## Ouvre la décoration de `m` ; `monde` reçoit la caméra de haut (le monde est déjà figé) ;
-## `joueuse` est cachée pendant la décoration.
-func ouvrir(m: MaMaison, monde: Node3D, joueuse: Node3D = null) -> void:
+## `joueuse` est cachée pendant la décoration ; `piece_ouverte` : la pièce montrée d'abord (celle
+## où elle est).
+func ouvrir(m: MaMaison, monde: Node3D, joueuse: Node3D = null, piece_ouverte := 0) -> void:
 	if _ouvert or m == null:
 		return
 	maison = m
@@ -62,17 +71,18 @@ func ouvrir(m: MaMaison, monde: Node3D, joueuse: Node3D = null) -> void:
 	visible = true
 	choix = ""
 	_doigt = {}
-	maison.afficher_grille(true)
+	piece = clampi(piece_ouverte, 0, maison.nombre_pieces() - 1)
+	maison.afficher_grille(true, piece)
 	_camera_avant = get_viewport().get_camera_3d()
 	camera = Camera3D.new()
 	camera.name = "CameraDecorer"
 	camera.fov = 46.0
 	monde.add_child(camera)
-	var centre := maison.interieur.global_position
-	camera.look_at_from_position(centre + Vector3(0, 10.6, 3.6), centre + Vector3(0, 0, 0.45))
+	_placer_camera(false)
 	# La pièce à gauche, le panneau à droite.
 	camera.h_offset = 1.45
 	camera.make_current()
+	_mettre_a_jour_selecteur()
 	# La joueuse est cachée : vue de haut, elle masquerait les cases.
 	_joueuse = joueuse
 	if is_instance_valid(_joueuse):
@@ -91,6 +101,8 @@ func fermer() -> void:
 	if is_instance_valid(maison):
 		maison.apercu(-1, Vector2i.ZERO)
 		maison.afficher_grille(false)
+		if is_instance_valid(_tween_camera):
+			_tween_camera.kill()
 	if is_instance_valid(camera):
 		camera.queue_free()
 	if is_instance_valid(_joueuse):
@@ -98,6 +110,58 @@ func fermer() -> void:
 	if is_instance_valid(_camera_avant):
 		_camera_avant.make_current()
 	ferme.emit()
+
+
+# ---------------------------------------------------------------------------------------
+# Les pièces
+# ---------------------------------------------------------------------------------------
+
+var _tween_camera: Tween
+
+
+## La caméra de haut au-dessus de la pièce décorée (`doux` : elle y glisse en 0,45 s).
+func _placer_camera(doux: bool) -> void:
+	var centre := maison.interieur.to_global(maison.centre_piece(piece))
+	var vers := Transform3D.IDENTITY.looking_at(Vector3(0, -10.6, -3.15), Vector3.UP)
+	vers.origin = centre + Vector3(0, 10.6, 3.6)
+	# Seule la face du mur commun de cette pièce est montrée (vue de haut, l'autre la cacherait).
+	maison.interieur.montrer_murs(maison.centre_piece(piece))
+	if is_instance_valid(_tween_camera):
+		_tween_camera.kill()
+	if not doux:
+		camera.global_transform = vers
+		return
+	_tween_camera = create_tween()
+	_tween_camera.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween_camera.tween_property(camera, "global_transform", vers, 0.45)
+
+
+## Passe à la pièce `k` (boutons « Pièce 1 », « Pièce 2 ») : sa grille, la caméra au-dessus d'elle.
+func changer_piece(k: int) -> void:
+	if not _ouvert or k < 0 or k >= maison.nombre_pieces() or k == piece:
+		return
+	piece = k
+	_doigt = {}
+	maison.apercu(-1, Vector2i.ZERO)
+	maison.afficher_grille(true, piece)
+	_placer_camera(true)
+	_mettre_a_jour_selecteur()
+	Sons.jouer("bouton")
+	_mettre_a_jour_consigne()
+
+
+func _mettre_a_jour_selecteur() -> void:
+	selecteur.visible = maison != null and maison.nombre_pieces() > 1
+	for k in boutons_pieces.size():
+		var b := boutons_pieces[k]
+		b.visible = maison != null and k < maison.nombre_pieces()
+		var actif := k == piece
+		for etat in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var sb := (b.get_theme_stylebox(etat) as StyleBoxFlat).duplicate() as StyleBoxFlat
+			sb.bg_color = StyleJeu.ROSE if actif else Color(StyleJeu.FOND, 0.95)
+			sb.border_color = StyleJeu.ROSE_VIF if actif else StyleJeu.ROSE
+			sb.set_border_width_all(6 if actif else 4)
+			b.add_theme_stylebox_override(etat, sb)
 
 
 # ---------------------------------------------------------------------------------------
@@ -117,10 +181,13 @@ func case_a_l_ecran(p: Vector2) -> Vector2i:
 	if t <= 0.0:
 		return Vector2i(-1, -1)
 	var sur_le_sol := maison.case_de(origine + direction * t)
+	# Seulement les cases de la pièce décorée (celles de l'autre pièce ne se voient pas d'ici).
+	if maison.piece_de_case(sur_le_sol) != piece:
+		sur_le_sol = Vector2i(-1, -1)
 	# Le plus proche de la caméra des dessus traversés par le rayon.
 	var meilleur := INF
 	var vise := sur_le_sol
-	for c in maison.cases_avec_dessus():
+	for c in maison.cases_avec_dessus(piece):
 		var h := maison.hauteur_dessus(c)
 		var th := (h - origine.y) / direction.y
 		if th > 0.0 and th < meilleur and maison.case_de(origine + direction * th) == c:
@@ -140,9 +207,9 @@ func appui(p: Vector2) -> void:
 	if not _ouvert:
 		return
 	var c := case_a_l_ecran(p)
-	_doigt = {"position": p, "case": c, "objet": maison.objet_touche(c) if c.x >= 0 else -1, "duree": 0.0, "glisse": false}
+	_doigt = {"position": p, "case": c, "objet": maison.objet_touche(c) if maison.dans_la_grille(c) else -1, "duree": 0.0, "glisse": false}
 	var pour_poser := choix != "" and maison.place_libre(choix, c) != MaMaison.IMPOSSIBLE
-	maison.surligner(c, c.x >= 0 and (pour_poser or _doigt["objet"] >= 0))
+	maison.surligner(c, maison.dans_la_grille(c) and (pour_poser or _doigt["objet"] >= 0))
 
 
 func glisser(p: Vector2) -> void:
@@ -175,7 +242,7 @@ func relacher(p: Vector2) -> void:
 		return
 	if d["objet"] >= 0:
 		if d["glisse"]:
-			if c.x >= 0 and maison.deplacer(d["objet"], c):
+			if maison.dans_la_grille(c) and maison.deplacer(d["objet"], c):
 				Sons.jouer("bouton")
 			else:
 				_dire("Cette case est prise.")
@@ -184,7 +251,7 @@ func relacher(p: Vector2) -> void:
 			Sons.jouer("bouton")
 		_mettre_a_jour_consigne()
 		return
-	if d["glisse"] or c.x < 0 or c != d["case"]:
+	if d["glisse"] or not maison.dans_la_grille(c) or c != d["case"]:
 		return
 	if choix == "":
 		var place := maison.case_libre(c) or not is_nan(maison.hauteur_dessus(c))
@@ -263,6 +330,20 @@ func _construire() -> void:
 	_zone.mouse_filter = Control.MOUSE_FILTER_STOP
 	_zone.gui_input.connect(_zone_entree)
 	add_child(_zone)
+	# « Pièce 1 », « Pièce 2 » : en haut à gauche, par-dessus la vue (gros boutons, comme « Sortir »).
+	selecteur = HBoxContainer.new()
+	selecteur.name = "Pieces"
+	selecteur.position = Vector2(24, 24)
+	selecteur.add_theme_constant_override("separation", 16)
+	add_child(selecteur)
+	for k in 2:
+		var b := StyleJeu.bouton("Pièce %d" % (k + 1), 32)
+		b.name = "Piece%d" % (k + 1)
+		b.custom_minimum_size = Vector2(190, 84)
+		b.pressed.connect(changer_piece.bind(k))
+		selecteur.add_child(b)
+		boutons_pieces.append(b)
+	selecteur.visible = false
 	var panneau := PanelContainer.new()
 	panneau.name = "Panneau"
 	var style := StyleJeu.encadre(Color(StyleJeu.FOND, 0.97), StyleJeu.ROSE)

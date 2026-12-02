@@ -60,6 +60,8 @@ func test_grille_et_inventaire() -> void:
 		_remettre()
 		return
 	verifier(m.colonnes == 8 and m.rangees == 8, "grille de 8 × 8 cases de 0,75 m (%d × %d)" % [m.colonnes, m.rangees])
+	verifier(m.nombre_pieces() == 2 and m.grilles[0] == Rect2i(0, 0, 8, 8) and m.grilles[1] == Rect2i(8, 0, 7, 8),
+			"deux pièces : 8 × 8 cases, puis la chambre de 7 × 8 à côté (%s)" % [m.grilles])
 	var utilisables := m.cases_utilisables()
 	verifier(utilisables.size() >= 30, "au moins 30 cases où poser (%d)" % utilisables.size())
 	var i := m.interieur
@@ -69,12 +71,12 @@ func test_grille_et_inventaire() -> void:
 	var devant_miroir := i.miroir + Basis(Vector3.UP, i.angle_miroir).z * 0.8
 	verifier(not m.case_utilisable(m.case_de(devant_miroir)), "pas à la place de l'atelier")
 	verifier(not m.case_utilisable(m.case_de((i.meuble("lit")["boite"] as AABB).get_center())), "pas sur le lit")
-	# Les cases restent dans la pièce, et toutes sont atteignables à pied depuis l'entrée.
-	var demi := Vector2(i.taille.x, i.taille.z) * 0.5
-	var grille := GrilleNavigation.new(Rect2(-demi, demi * 2.0), i.obstacles, 0.28, 0.25)
+	# Les cases restent dans leur pièce, et toutes (chambre comprise, par le passage) sont
+	# atteignables à pied depuis l'entrée.
+	var grille := i.grille_navigation()
 	for c in utilisables:
 		var p := m.centre_case(c)
-		verifier(i.dans_la_piece(p, 0.3), "case %s dans la pièce" % c)
+		verifier(i.dans_la_piece(p, 0.3) and i.piece_de(p) == m.piece_de_case(c), "case %s dans sa pièce" % c)
 		verifier(not grille.chemin(Vector2(i.point_entree.x, i.point_entree.z), Vector2(p.x, p.z)).is_empty(),
 				"case %s atteignable" % c)
 	# L'inventaire : tout est gratuit (2 déc. 2026) : les 6 meubles de la maison, tous les autres
@@ -117,7 +119,7 @@ func test_poser_glisser_ranger_au_doigt() -> void:
 	verifier(get_viewport().get_camera_3d() == d.camera, "caméra de haut")
 	verifier(not joueuse.visible and not principal.joystick.visible, "joueuse et joystick cachés")
 	await get_tree().process_frame
-	var cases := m.cases_utilisables()
+	var cases := m.cases_utilisables(0)
 	var a: Vector2i = cases[0]
 	var b: Vector2i = cases[cases.size() / 2]
 	var cb: Vector2i = cases[cases.size() - 1]
@@ -205,7 +207,7 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	Sauvegarde.ajouter_au_sac("sundae")
 	var principal: Node = await _principal_dans_ma_maison()
 	var m: MaMaison = principal.ma_maison
-	var cases := m.cases_utilisables()
+	var cases := m.cases_utilisables(0)
 	verifier(m.poser("meuble:radio", cases[3], 2), "radio posée")
 	verifier(m.poser("objet:sundae", cases[10]), "coupe de glace posée")
 	verifier(m.poser("offert:rugSquare", cases[20], 1), "tapis posé")
@@ -244,7 +246,7 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	_remettre()
 
 
-func test_migration_schema_3_vers_6() -> void:
+func test_migration_schema_3_vers_7() -> void:
 	var chemin := _dossier + "schema3.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 3, "etoiles": 9, "sac": {"cupcake": 1}, "meubles": {"radio": 1},
@@ -254,8 +256,8 @@ func test_migration_schema_3_vers_6() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 6, "schéma actuel : 6 (temps par séance)")
-	verifier(s.schema_lu == 3 and s.donnees["schema"] == 6, "schéma 3 lu, migré en 6")
+	verifier(SauvegardeScript.SCHEMA == 7, "schéma actuel : 7 (deuxième pièce de Ma maison)")
+	verifier(s.schema_lu == 3 and s.donnees["schema"] == 7, "schéma 3 lu, migré en 7")
 	verifier(s.etoiles() == 9 and s.nombre_meubles("radio") == 1 and s.possede("accessoire:sac")
 			and s.tenue()["coiffure"] == "longs", "le reste est gardé")
 	verifier(s.placements().is_empty(), "rien de posé dans Ma maison")
@@ -264,11 +266,11 @@ func test_migration_schema_3_vers_6() -> void:
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
 	var o: Dictionary = lu["maison"]["objets"][0]
-	verifier(int(lu["schema"]) == 6 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
-			and o["dessus"] == false, "écrite en schéma 6 (angle ramené de 0 à 3, au sol)")
+	verifier(int(lu["schema"]) == 7 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
+			and o["dessus"] == false and int(o["piece"]) == 0, "écrite en schéma 7 (angle ramené de 0 à 3, au sol, grande pièce)")
 
 
-func test_migration_schema_4_vers_6() -> void:
+func test_migration_schema_4_vers_7() -> void:
 	var chemin := _dossier + "schema4.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 4, "etoiles": 3, "sac": {"cupcake": 1}, "meubles": {"sideTable": 1},
@@ -301,7 +303,7 @@ func test_poser_sur_un_meuble_et_relire() -> void:
 	Sauvegarde.ajouter_au_sac("sundae")
 	var principal: Node = await _principal_dans_ma_maison()
 	var m: MaMaison = principal.ma_maison
-	var cases := m.cases_utilisables()
+	var cases := m.cases_utilisables(0)
 	var table: Vector2i = cases[12]
 	var ailleurs: Vector2i = cases[30]
 	verifier(MaMaison.est_support("offert:tableCoffee") and MaMaison.est_petit("objet:cupcake")
@@ -373,10 +375,10 @@ func test_ranger_le_meuble_du_dessous() -> void:
 	Sauvegarde.ajouter_au_sac("cupcake")
 	var principal: Node = await _principal_dans_ma_maison()
 	var m: MaMaison = principal.ma_maison
-	var table: Vector2i = m.cases_utilisables()[12]
+	var table: Vector2i = m.cases_utilisables(0)[12]
 	m.poser("offert:tableCoffee", table)
 	m.poser("objet:cupcake", table)
-	m.poser("offert:books", m.cases_utilisables()[3])
+	m.poser("offert:books", m.cases_utilisables(0)[3])
 	verifier(m.objets.size() == 3 and m.porte_par(0) == 1, "la table porte le cupcake")
 	principal.ouvrir_decoration()
 	var d: Meubler = principal.meubler

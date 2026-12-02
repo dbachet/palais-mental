@@ -11,7 +11,8 @@ extends Node3D
 ## - chaise, fauteuil, chaise longue, pouf : « S'asseoir » (Sitting_Idle, posée sur le siège) ;
 ## - lit : « S'allonger » (couchée sur le dos, la tête sur l'oreiller, Idle ralenti avec la pose
 ##   PoseAllongee : dos et jambes à plat ; place et hauteur prises au profil réel du lit : pose_allongee()) ;
-## - lampe : « Allumer » / « Éteindre » (Interact, une lumière chaude s'allume ; 3 au plus) ;
+## - lampe : « Allumer » / « Éteindre » (Interact, une lumière chaude s'allume ; 3 au plus, 2 dans
+##   Ma maison à deux pièces : avec les plafonniers, 4 lumières au plus) ;
 ## - les autres objets (sauf les tapis) : « Toucher » (Interact, petit son).
 ## Assise ou allongée, le bouton devient « Se lever » ; pousser le joystick ou « Sauter » la fait
 ## aussi se lever (Joueuse.veut_bouger). Pendant une action, la joueuse est « occupée » : elle ne
@@ -88,7 +89,9 @@ const RETOUR_GOURMANDISE := 1.2
 ## Taille de la gourmandise dans sa main (m), et ce qu'il en reste après chaque bouchée.
 const TAILLE_EN_MAIN := 0.095
 const RESTE_BOUCHEES: Array[float] = [0.72, 0.48, 0.25]
-const LAMPES_MAX := 3
+## Lumières ponctuelles dans une maison (PLAN §7 : 4 au plus) : les plafonniers (un par pièce) et
+## les lampes allumées ; avec une seule pièce, 3 lampes.
+const LUMIERES_MAX := 4
 const COULEUR_LAMPE := Color(1.0, 0.8, 0.52)
 
 ## Ma maison (objets posés et meubles fixes), ou null (maison de révision, village).
@@ -172,9 +175,16 @@ static func creer_village(v: Village, j: Joueuse) -> ActionsMaison:
 	return a
 
 
+## Où elle peut se relever : toutes les pièces (le rectangle qui les contient ; place_libre() vérifie
+## aussi qu'elle est bien dans une pièce, loin de ses murs).
 func _zone_piece() -> void:
-	var demi := Vector2(interieur.taille.x, interieur.taille.z) * 0.5 - Vector2(MARGE_MUR, MARGE_MUR)
-	zone = Rect2(-demi, demi * 2.0)
+	zone = interieur.emprise().grow(-MARGE_MUR)
+
+
+## Combien de lampes peuvent être allumées à la fois (3 dans une pièce, 2 dans Ma maison à deux pièces).
+func lampes_max() -> int:
+	var plafonniers := maxi(1, interieur.salles.size()) if interieur else 1
+	return maxi(1, LUMIERES_MAX - plafonniers)
 
 
 func _enter_tree() -> void:
@@ -617,6 +627,8 @@ func place_libre(place: Vector3, objets_poses := true) -> bool:
 		return false
 	if not zone.has_point(Vector2(place.x, place.z)):
 		return false
+	if interieur and not interieur.dans_la_piece(Vector3(place.x, 0.0, place.z), MARGE_MUR):
+		return false
 	if objets_poses:
 		for e: Dictionary in elements:
 			if e.get("sur_meuble", false) or str(e["id"]) == str(element.get("id", "")):
@@ -855,7 +867,7 @@ func basculer_lampe(id: String) -> void:
 		lampes.erase(id)
 		_jouer("lampe")
 		return
-	if lampes.size() >= LAMPES_MAX:
+	if lampes.size() >= lampes_max():
 		var ancienne: String = lampes.keys()[0]
 		(lampes[ancienne] as Node).queue_free()
 		lampes.erase(ancienne)

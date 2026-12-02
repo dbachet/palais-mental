@@ -48,7 +48,11 @@ extends SceneTree
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
 ##   valider=1                           dictée : valide la saisie (juste ou faux)
 ##   cadeaux=1                           étape 7 : donne tous les meubles gagnables et 10 gourmandises
-##   meublee=14                          entre dans « Ma maison » et y pose 14 objets (cases réparties)
+##   meublee=14                          entre dans « Ma maison » et y pose 14 objets (cases réparties, grande pièce)
+##   meublee2=12                         …et 12 objets dans la chambre (deuxième pièce de Ma maison)
+##   piece=2                             Ma maison : la joueuse est dans la chambre (avant « Décorer » : décorer la chambre)
+##   passage=1                           Ma maison : la joueuse passe le seuil de la grande pièce vers la chambre
+##                                       (passage=2 : de la chambre vers la grande pièce), la caméra derrière elle
 ##   decorer=1                           ouvre « Décorer » (vue de haut, grille, vignettes)
 ##   choisir=offert:tableCoffee          …et choisit cette vignette
 ##   glisser=1                           …et montre un objet posé en train d'être glissé (doigt pas levé)
@@ -82,6 +86,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
+		"meublee2": "", "piece": "", "passage": "",
 		"voix_simulees": "0", "maison": "", "tourne": "", "siege": ""}
 
 
@@ -301,12 +306,13 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 	if _options["porte6"] == "1":
 		principal.demander_entree(6)
 		return
-	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1" and _options["empiler"] != "1":
+	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1" and _options["empiler"] != "1" \
+			and _options["meublee2"] == "" and _options["piece"] == "" and _options["passage"] == "":
 		return
 	await principal.entrer(6)
 	var m = principal.ma_maison
 	if _options["meublee"] != "":
-		var cases: Array = m.cases_utilisables()
+		var cases: Array = m.cases_utilisables(0)
 		var inventaire: Array = m.inventaire()
 		var n := mini(int(_options["meublee"]), inventaire.size())
 		for i in n:
@@ -315,8 +321,12 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 			while not m.case_libre(cases[k]):
 				k = (k + 1) % cases.size()
 			m.poser(inventaire[i]["cle"], cases[k], i % 4)
+	if _options["meublee2"] != "":
+		_meubler_chambre(m, int(_options["meublee2"]))
 	if _options["empiler"] == "1":
 		_empiler(m, sauvegarde)
+	if _options["piece"] != "" or _options["passage"] != "":
+		await _placer_dans_ma_maison(principal)
 	if _options["decorer"] == "1":
 		principal.ouvrir_decoration()
 		var d = principal.meubler
@@ -325,7 +335,7 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 		if _options["glisser"] == "1" and not m.objets.is_empty():
 			var depart: Vector2i = m.objets[0]["case"]
 			var arrivee := depart
-			for c in m.cases_utilisables():
+			for c in m.cases_utilisables(m.piece_de_case(depart)):
 				if m.case_libre(c) and c.distance_to(depart) > 2.0:
 					arrivee = c
 					break
@@ -337,6 +347,59 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 	await process_frame
 
 
+## La chambre (deuxième pièce) meublée de `n` objets, en partant de la fin de l'inventaire (d'autres
+## objets que dans la grande pièce), avec une gourmandise sur la table basse et une lampe allumable.
+func _meubler_chambre(m: Node, n: int) -> void:
+	var cases: Array = m.cases_utilisables(1)
+	var inventaire: Array = m.inventaire()
+	var cles: Array = ["offert:tableCoffee", "objet:cupcake", "meuble:lampRoundTable", "offert:chairCushion", "offert:books"]
+	for i in range(inventaire.size() - 1, -1, -1):
+		if cles.size() >= n:
+			break
+		if not cles.has(inventaire[i]["cle"]):
+			cles.append(inventaire[i]["cle"])
+	var k := 0
+	for i in mini(n, cles.size()):
+		var cle: String = cles[i]
+		if cle == "objet:cupcake" and i > 0:
+			# Sur la table basse posée juste avant.
+			if m.poser(cle, cases[maxi(0, k - 1)], 0):
+				continue
+		k = int(float(i) * cases.size() / n + 0.5 * (i % 2)) % cases.size()
+		var essais := 0
+		while not m.case_libre(cases[k]) and essais < cases.size():
+			k = (k + 1) % cases.size()
+			essais += 1
+		m.poser(cle, cases[k], i % 4)
+		k += 1
+
+
+## Ma maison : la joueuse dans la chambre (piece=2), ou en train de passer le seuil (passage=1 ou 2).
+func _placer_dans_ma_maison(principal: Node) -> void:
+	var interieur: Interieur = principal.interieur
+	var joueuse: Joueuse = principal.get_node("Joueuse")
+	var camera: CameraSuivi = principal.get_node("CameraSuivi")
+	var point := Vector3.ZERO
+	var regard := Vector3.FORWARD
+	if _options["passage"] != "" and not interieur.ouvertures.is_empty():
+		var o: Dictionary = interieur.ouvertures[0]
+		var vers: Vector2 = o["normale"] * (1.0 if _options["passage"] == "1" else -1.0)
+		var c: Vector2 = o["centre"] + vers * 0.15
+		point = Vector3(c.x, 0.05, c.y)
+		regard = Vector3(vers.x, 0, vers.y)
+	elif interieur.salles.size() > 1:
+		var k := clampi(int(_options["piece"]) - 1, 0, interieur.salles.size() - 1)
+		point = (interieur.salles[k]["centre"] as Vector3) + Vector3(-0.6, 0.05, 1.3)
+		regard = Vector3(0.35, 0, -1).normalized()
+	joueuse.global_position = interieur.to_global(point)
+	joueuse.rotation.y = atan2(regard.x, regard.z)
+	joueuse.reset_physics_interpolation()
+	camera.lacet = wrapf(joueuse.rotation.y + PI, -PI, PI)
+	camera.placer_immediatement()
+	await physics_frame
+	await process_frame
+
+
 ## Des petits objets posés sur des meubles (objets empilés) : près du centre de la pièce, bien visibles.
 func _empiler(m: Node, sauvegarde: Node) -> void:
 	for id in ["sideTable", "bookcaseOpenLow"]:
@@ -344,7 +407,7 @@ func _empiler(m: Node, sauvegarde: Node) -> void:
 	for id in ["cupcake", "cake-birthday", "watermelon"]:
 		sauvegarde.donnees["sac"][id] = maxi(1, int(sauvegarde.donnees["sac"].get(id, 0)))
 	sauvegarde.enregistrer()
-	var cases: Array = m.cases_utilisables()
+	var cases: Array = m.cases_utilisables(0)
 	var paires := [["offert:tableCoffee", "objet:cake-birthday"], ["meuble:sideTable", "offert:plantSmall2"],
 			["meuble:bookcaseOpenLow", "objet:cupcake"]]
 	var k := cases.size() / 3

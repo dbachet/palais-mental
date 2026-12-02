@@ -72,6 +72,11 @@ mesurer atelier 150 300000 atelier=vetements
 mesurer ma_maison_meublee 150 300000 cadeaux=1 meublee=30
 mesurer ma_maison_meublee_de_haut 150 300000 cadeaux=1 meublee=30 distance=4.5 tangage=-35
 mesurer ma_maison_decorer 150 300000 cadeaux=1 meublee=30 decorer=1
+# La deuxième pièce (la chambre) : meublée de 16 objets (et la grande pièce de 30, visible par le
+# passage), vue d'entrée de la chambre, vue du seuil vers la chambre, et en la décorant.
+mesurer chambre_meublee 150 300000 cadeaux=1 meublee=30 meublee2=16 piece=2
+mesurer chambre_depuis_le_seuil 150 300000 cadeaux=1 meublee=30 meublee2=16 passage=1
+mesurer chambre_decorer 150 300000 cadeaux=1 meublee=30 meublee2=16 piece=2 decorer=1
 
 # Le personnage seul : même vue, avec et sans la joueuse ; la tenue la plus lourde, 8 accessoires.
 mesurer_personnage() { # options...

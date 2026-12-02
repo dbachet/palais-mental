@@ -215,7 +215,7 @@ func _case_contre_le_mur(m: MaMaison, normale: Vector3) -> Vector2i:
 	var demi := Vector3(m.interieur.taille.x, 0, m.interieur.taille.z) * 0.5
 	var meilleure := Vector2i(-1, -1)
 	var ecart_min := INF
-	for c in m.cases_utilisables():
+	for c in m.cases_utilisables(0):
 		if not m.case_libre(c):
 			continue
 		var p := m.centre_case(c)

@@ -23,14 +23,11 @@ func _dessus(principal: Node, e: Dictionary, p: Vector3) -> float:
 	if e["modele"] == "transat":
 		return ActionsMaison.hauteur_profil(e, (p - b.get_center()).dot(e["tete"]))
 	var interieur: Interieur = principal.interieur
-	var cfg := ConfigFile.new()
-	cfg.load(Interieur.chemin_config(interieur.numero))
-	var section := interieur.pieces[0] if not interieur.pieces.is_empty() else "rez"
-	for m: Dictionary in cfg.get_value(section, "meubles", []):
-		if "fixe:" + str(m.get("id", m["modele"])) == e["id"]:
+	# Le modèle du lit tel que la pièce l'a posé (dans la grande pièce ou dans la chambre).
+	for m: Dictionary in interieur.meubles:
+		if "fixe:" + str(m["id"]) == e["id"]:
 			var chemin := Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
-			var t := interieur.transformation_meuble(m, Assembleur.boite_modele(chemin),
-					cfg.get_value(section, "echelle_meubles", 1.7) * float(m.get("echelle", 1.0)))
+			var t: Transform3D = m["modele_transformation"]
 			var l := t.affine_inverse() * p
 			var d := MaMaison.dessus_local(chemin, l.x, l.z)
 			return (t * Vector3(l.x, d.x, l.z)).y if not is_nan(d.x) else 0.0
@@ -170,6 +167,6 @@ func test_allongee_sur_le_lit_et_les_transats() -> void:
 		if maison.elements[k]["action"] == "s_allonger":
 			lits += 1
 			await _verifier_allongee(principal, maison, k)
-	verifier(lits == 1, "un lit dans Ma maison (%d)" % lits)
+	verifier(lits == 2, "un lit dans chaque pièce de Ma maison (%d)" % lits)
 	principal.free()
 	Engine.time_scale = 1.0

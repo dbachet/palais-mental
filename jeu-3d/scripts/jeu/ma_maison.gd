@@ -17,9 +17,13 @@ extends Node3D
 ##   Déplacer le meuble emporte ce qu'il porte ; le ranger remet aussi dans la réserve ce qu'il porte.
 ## - Chaque objet est réduit pour tenir dans sa case (les grands meubles deviennent des modèles
 ##   réduits) ; un quart de tour à la fois. Pas de collision : elle ne peut jamais se coincer.
-## - Tout ce qui est posé est écrit tout de suite dans la Sauvegarde (« maison », schéma 5) et
-##   relu à chaque entrée ; une entrée devenue impossible (case prise, objet qu'elle n'a plus) est
-##   oubliée.
+## - Tout ce qui est posé est écrit tout de suite dans la Sauvegarde (« maison », schéma 7 : la pièce
+##   et la case dans cette pièce) et relu à chaque entrée ; une entrée devenue impossible (case prise,
+##   objet qu'elle n'a plus, pièce qui n'existe plus) est oubliée.
+## - Deux pièces (demande de l'enfant) : une grille par pièce, posées côte à côte dans une seule
+##   grille de la maison (les cases de la grande pièce gardent leurs numéros, celles de la chambre
+##   suivent, colonnes 8 à 14) ; les cases du passage entre les pièces sont prises d'office.
+##   L'inventaire est commun aux deux pièces.
 ## Rendu : tous les objets posés sont fusionnés en un seul maillage (2 appels de dessin : meubles
 ## en couleurs de sommets, gourmandises texturées) ; la grille et la case surlignée, 2 de plus,
 ## seulement pendant la décoration.
@@ -69,11 +73,14 @@ const NOMS_OFFERTS := {
 }
 
 var interieur: Interieur
-## Côté d'une case (m), nombre de colonnes (x) et de rangées (z), coin nord-ouest de la grille.
+## Côté d'une case (m), nombre de colonnes (x) et de rangées (z) de la première pièce, coin nord-ouest
+## de sa grille (l'origine des cases de toute la maison).
 var cote_case := 0.75
 var colonnes := 8
 var rangees := 8
 var origine := Vector2.ZERO
+## Les cases de chaque pièce dans la grille de la maison : [Rect2i] (Interieur.salles, même ordre).
+var grilles: Array[Rect2i] = []
 ## Les meubles offerts (identifiants), dans l'ordre du fichier.
 var offerts: PackedStringArray = []
 ## Les cases qu'on ne propose jamais : Vector2i -> true.
@@ -87,7 +94,10 @@ var dessus_fixes := {}
 var _maillage: MeshInstance3D
 var _grille: MeshInstance3D
 var _surlignage: MeshInstance3D
-var _palette := {}
+## Les couleurs des tapis et coussins de chaque pièce (son « accent »).
+var _palettes: Array[Dictionary] = []
+## La pièce dont la grille est montrée (-1 : toutes).
+var _piece_grille := -1
 ## Pendant un glissé : l'objet glissé est montré sur la case visée ({ indice, case }), sans rien écrire.
 var _apercu := {}
 ## Hauteur du dessus de chaque meuble posé (m au-dessus du sol) : cle -> hauteur.
@@ -115,14 +125,46 @@ func _lire_config() -> void:
 	cfg.load(Interieur.chemin_config(interieur.numero))
 	cote_case = float(cfg.get_value("meubler", "case", 0.75))
 	offerts = PackedStringArray(cfg.get_value("meubler", "offerts", []))
-	var section := interieur.pieces[0] if not interieur.pieces.is_empty() else "rez"
-	_palette = Interieur.PALETTE_MEUBLES.duplicate()
-	_palette["carpet"] = cfg.get_value(section, "accent", Color(1.0, 0.7, 0.78))
-	_palette["carpetBlue"] = cfg.get_value(section, "accent2", Color(0.7, 0.82, 1.0))
-	_palette["carpetDarker"] = (_palette["carpet"] as Color).darkened(0.15)
 	colonnes = int(floor(interieur.taille.x / cote_case + 0.001))
 	rangees = int(floor(interieur.taille.z / cote_case + 0.001))
 	origine = -Vector2(colonnes, rangees) * cote_case * 0.5
+	grilles.clear()
+	_palettes.clear()
+	var salles := interieur.salles if not interieur.salles.is_empty() else [{"section": "rez", "centre": Vector3.ZERO, "taille": interieur.taille}]
+	for salle: Dictionary in salles:
+		var section: String = salle["section"]
+		var palette := Interieur.PALETTE_MEUBLES.duplicate()
+		palette["carpet"] = cfg.get_value(section, "accent", Color(1.0, 0.7, 0.78))
+		palette["carpetBlue"] = cfg.get_value(section, "accent2", Color(0.7, 0.82, 1.0))
+		palette["carpetDarker"] = (palette["carpet"] as Color).darkened(0.15)
+		_palettes.append(palette)
+		# Sa grille, collée à celle de la première pièce (même pas de 0,75 m).
+		var t: Vector3 = salle["taille"]
+		var c: Vector3 = salle["centre"]
+		var taille_grille := Vector2i(int(floor(t.x / cote_case + 0.001)), int(floor(t.z / cote_case + 0.001)))
+		var coin := (Vector2(c.x, c.z) - Vector2(taille_grille) * cote_case * 0.5 - origine) / cote_case
+		var debut := Vector2i(roundi(coin.x), roundi(coin.y))
+		if (coin - Vector2(debut)).length() > 0.01:
+			push_warning("Ma maison : la grille de « %s » n'est pas alignée sur celle de la première pièce." % section)
+		grilles.append(Rect2i(debut, taille_grille))
+
+
+## Le nombre de pièces.
+func nombre_pieces() -> int:
+	return grilles.size()
+
+
+## La pièce de la case `c` (indice dans Interieur.salles), ou -1 hors des grilles.
+func piece_de_case(c: Vector2i) -> int:
+	for k in grilles.size():
+		if grilles[k].has_point(c):
+			return k
+	return -1
+
+
+## Le centre du sol de la pièce `k` (repère de la maison).
+func centre_piece(k: int) -> Vector3:
+	return interieur.salles[k]["centre"] if k >= 0 and k < interieur.salles.size() else Vector3.ZERO
 
 
 # ---------------------------------------------------------------------------------------
@@ -142,7 +184,7 @@ func case_de(p: Vector3) -> Vector2i:
 
 
 func dans_la_grille(c: Vector2i) -> bool:
-	return c.x >= 0 and c.y >= 0 and c.x < colonnes and c.y < rangees
+	return piece_de_case(c) >= 0
 
 
 ## Vrai si on peut poser quelque chose sur la case `c` (dans la grille, jamais prise d'office).
@@ -158,53 +200,67 @@ func _calculer_cases_prises() -> void:
 	if interieur.miroir != Vector3.INF:
 		var devant := Basis(Vector3.UP, interieur.angle_miroir).z * 0.8
 		atelier = Vector2(interieur.miroir.x + devant.x, interieur.miroir.z + devant.z)
-	for x in colonnes:
-		for z in rangees:
-			var c := Vector2i(x, z)
-			var p3 := centre_case(c)
-			var p := Vector2(p3.x, p3.z)
-			var prise := false
-			for o in interieur.obstacles:
-				if GrilleNavigation.dans_obstacle(o, p, cote_case * 0.4):
-					prise = true
-					break
-			# La porte, le couloir jusqu'à l'entrée, l'entrée elle-même.
-			if p.distance_to(porte) < 1.1 or p.distance_to(entree) < 0.6:
+	for c in _toutes_les_cases():
+		var p3 := centre_case(c)
+		var p := Vector2(p3.x, p3.z)
+		var prise := false
+		for o in interieur.obstacles:
+			if GrilleNavigation.dans_obstacle(o, p, cote_case * 0.4):
 				prise = true
-			if absf(p.x - porte.x) < 0.6 and p.y > entree.y - 0.4:
+				break
+		# La porte, le couloir jusqu'à l'entrée, l'entrée elle-même.
+		if p.distance_to(porte) < 1.1 or p.distance_to(entree) < 0.6:
+			prise = true
+		if absf(p.x - porte.x) < 0.6 and p.y > entree.y - 0.4:
+			prise = true
+		# La place de l'atelier, devant le miroir.
+		if atelier != Vector2.INF and p.distance_to(atelier) < 0.6:
+			prise = true
+		# Le passage entre deux pièces, et la case juste devant, de chaque côté.
+		for o: Dictionary in interieur.ouvertures:
+			var v := p - (o["centre"] as Vector2)
+			if absf(v.dot(o["axe"])) < float(o["largeur"]) * 0.5 and absf(v.dot(o["normale"])) < cote_case:
 				prise = true
-			# La place de l'atelier, devant le miroir.
-			if atelier != Vector2.INF and p.distance_to(atelier) < 0.6:
-				prise = true
-			if prise:
-				cases_prises[c] = true
+		if prise:
+			cases_prises[c] = true
 
 
-## Les cases où l'on peut poser quelque chose (libres ou occupées), dans l'ordre.
-func cases_utilisables() -> Array[Vector2i]:
+## Toutes les cases de la maison, pièce après pièce, rangée après rangée.
+func _toutes_les_cases(piece := -1) -> Array[Vector2i]:
 	var liste: Array[Vector2i] = []
-	for z in rangees:
-		for x in colonnes:
-			if not cases_prises.has(Vector2i(x, z)):
+	for k in grilles.size():
+		if piece >= 0 and k != piece:
+			continue
+		var r := grilles[k]
+		for z in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
 				liste.append(Vector2i(x, z))
+	return liste
+
+
+## Les cases où l'on peut poser quelque chose (libres ou occupées), dans l'ordre : celles de la
+## pièce `piece`, ou de toute la maison (-1 : la grande pièce d'abord, puis la chambre).
+func cases_utilisables(piece := -1) -> Array[Vector2i]:
+	var liste: Array[Vector2i] = []
+	for c in _toutes_les_cases(piece):
+		if not cases_prises.has(c):
+			liste.append(c)
 	return liste
 
 
 ## Les cases prises par un meuble fixe qui a un dessus plat (le lit) : on peut y poser un petit objet.
 func _calculer_dessus_fixes() -> void:
 	dessus_fixes.clear()
-	var cfg := ConfigFile.new()
-	cfg.load(Interieur.chemin_config(interieur.numero))
-	var section := interieur.pieces[0] if not interieur.pieces.is_empty() else "rez"
-	var echelle_generale: float = cfg.get_value(section, "echelle_meubles", 1.7)
-	for m: Dictionary in cfg.get_value(section, "meubles", []):
+	for m: Dictionary in interieur.meubles:
 		# « support »: false (la table de la bonbonnière) : rien ne se pose dessus.
 		if not SUPPORTS.has(str(m["modele"])) or not bool(m.get("support", true)):
 			continue
 		var chemin := Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
-		var t := interieur.transformation_meuble(m, Assembleur.boite_modele(chemin), echelle_generale * float(m.get("echelle", 1.0)))
+		var t: Transform3D = m["modele_transformation"]
 		var inverse := t.affine_inverse()
 		for c: Vector2i in cases_prises:
+			if piece_de_case(c) != int(m.get("piece", 0)):
+				continue
 			var local := inverse * centre_case(c)
 			var d := dessus_local(chemin, local.x, local.z)
 			if is_nan(d.x) or d.y < PLAT:
@@ -381,13 +437,14 @@ func case_libre(c: Vector2i) -> bool:
 	return case_utilisable(c) and objet_en(c) < 0
 
 
-## Les cases dont le meuble (posé ou fixe) a un dessus.
-func cases_avec_dessus() -> Array[Vector2i]:
+## Les cases dont le meuble (posé ou fixe) a un dessus, dans la pièce `piece` (-1 : partout).
+func cases_avec_dessus(piece := -1) -> Array[Vector2i]:
 	var liste: Array[Vector2i] = []
 	for c: Vector2i in dessus_fixes:
-		liste.append(c)
+		if piece < 0 or piece_de_case(c) == piece:
+			liste.append(c)
 	for o in objets:
-		if not o["dessus"] and est_support(o["cle"]):
+		if not o["dessus"] and est_support(o["cle"]) and (piece < 0 or piece_de_case(o["case"]) == piece):
 			liste.append(o["case"])
 	return liste
 
@@ -510,11 +567,21 @@ func _apres_changement() -> void:
 	change.emit()
 
 
+## Écrit ce qui est posé : chaque objet garde sa pièce et sa case dans la grille de cette pièce.
 func _enregistrer() -> void:
 	var bruts: Array = []
 	for o in objets:
-		bruts.append({"cle": o["cle"], "case": [o["case"].x, o["case"].y], "angle": o["angle"], "dessus": o["dessus"]})
+		var k := maxi(0, piece_de_case(o["case"]))
+		var c: Vector2i = o["case"] - grilles[k].position
+		bruts.append({"cle": o["cle"], "piece": k, "case": [c.x, c.y], "angle": o["angle"], "dessus": o["dessus"]})
 	Sauvegarde.garder_placements(bruts)
+
+
+## La case de la maison de la case `local` de la pièce `k` (Vector2i(-1, -1) si elle n'y est pas).
+func case_de_piece(k: int, local: Vector2i) -> Vector2i:
+	if k < 0 or k >= grilles.size() or not Rect2i(Vector2i.ZERO, grilles[k].size).has_point(local):
+		return Vector2i(-1, -1)
+	return grilles[k].position + local
 
 
 ## Relit ce qui est posé ; oublie ce qui n'est plus possible (et l'écrit, seulement dans ce cas).
@@ -529,8 +596,10 @@ func _relire() -> void:
 			var o: Dictionary = bruts[k]
 			if bool(o.get("dessus", false)) != passe:
 				continue
-			var c := Vector2i(int(o["case"][0]), int(o["case"][1]))
+			var c := case_de_piece(int(o.get("piece", 0)), Vector2i(int(o["case"][0]), int(o["case"][1])))
 			var cle := str(o["cle"])
+			if not dans_la_grille(c):
+				continue
 			var n := int(comptes.get(cle, 0))
 			if n >= total(cle):
 				continue
@@ -611,7 +680,6 @@ func _reconstruire() -> void:
 	if objets.is_empty():
 		return
 	var a := Assembleur.new()
-	a.couleurs = _palette
 	# Les gourmandises : couleurs lues dans la colormap du pack et mises dans les sommets, sans
 	# texture (comme les objets des cachettes, ObjetsATrouver.instance()) ; repli sur la texture.
 	var palette := ObjetsATrouver.palette()
@@ -623,6 +691,8 @@ func _reconstruire() -> void:
 		var cle: String = objets[i]["cle"]
 		if caches.has(cle_cache(objets[i])):
 			continue
+		# Les tapis et les coussins prennent les couleurs de la pièce où ils sont.
+		a.couleurs = _palettes[clampi(piece_de_case(objets[i]["case"]), 0, _palettes.size() - 1)]
 		a.ajouter_modele(chemin_modele(cle), transformation_de(i), Color.WHITE, palette if cle.begins_with("objet:") else null)
 	_maillage = a.instance("ObjetsPoses")
 	if _maillage:
@@ -650,12 +720,17 @@ func surfaces() -> int:
 	return _maillage.mesh.get_surface_count() if is_instance_valid(_maillage) else 0
 
 
-## Montre (ou cache) la grille : un carré clair par case utilisable.
-func afficher_grille(oui: bool) -> void:
+## Montre (ou cache) la grille de la pièce `piece` (-1 : toutes) : un carré clair par case utilisable.
+func afficher_grille(oui: bool, piece := -1) -> void:
+	if oui and piece != _piece_grille:
+		afficher_grille(false)
+	_piece_grille = piece
 	if not oui:
 		if is_instance_valid(_grille):
+			remove_child(_grille)
 			_grille.queue_free()
 		if is_instance_valid(_surlignage):
+			remove_child(_surlignage)
 			_surlignage.queue_free()
 		_grille = null
 		_surlignage = null
@@ -666,9 +741,10 @@ func afficher_grille(oui: bool) -> void:
 	var couleurs := PackedColorArray()
 	var marge := cote_case * 0.06
 	# Les cases du sol, puis celles du dessus d'un meuble fixe (le lit), à sa hauteur.
-	var cases := cases_utilisables()
+	var cases := cases_utilisables(piece)
 	for c: Vector2i in dessus_fixes:
-		cases.append(c)
+		if piece < 0 or piece_de_case(c) == piece:
+			cases.append(c)
 	for c in cases:
 		var p := centre_case(c) + Vector3(0, 0.012 + float(dessus_fixes.get(c, 0.0)), 0)
 		var d := cote_case * 0.5 - marge

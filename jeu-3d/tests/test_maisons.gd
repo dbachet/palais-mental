@@ -30,17 +30,24 @@ func test_les_six_interieurs_se_chargent() -> void:
 			verifier(not ids.has(m["id"]), "maison %d : identifiant de meuble unique (%s)" % [n, m["id"]])
 			ids[m["id"]] = true
 			var boite: AABB = m["boite"]
-			verifier(absf(boite.get_center().x) + boite.size.x * 0.5 <= interieur.taille.x * 0.5 + 0.05
-					and absf(boite.get_center().z) + boite.size.z * 0.5 <= interieur.taille.z * 0.5 + 0.05,
+			var salle: Dictionary = interieur.salles[int(m["piece"])]
+			var centre: Vector3 = boite.get_center() - (salle["centre"] as Vector3)
+			var t: Vector3 = salle["taille"]
+			verifier(absf(centre.x) + boite.size.x * 0.5 <= t.x * 0.5 + 0.05
+					and absf(centre.z) + boite.size.z * 0.5 <= t.z * 0.5 + 0.05,
 					"maison %d : le meuble %s ne rentre pas dans un mur" % [n, m["id"]])
 		var lampes := interieur.find_children("*", "OmniLight3D", true, false)
-		verifier(lampes.size() >= 1 and lampes.size() <= 4, "maison %d : 1 à 4 lumières" % n)
+		verifier(lampes.size() == interieur.salles.size(), "maison %d : un plafonnier par pièce (%d)" % [n, lampes.size()])
 		verifier(interieur.find_children("*", "DirectionalLight3D", true, false).is_empty(), "maison %d : pas de soleil" % n)
 		if n == 6:
 			verifier(interieur.cachettes.is_empty(), "Ma maison : pas de cachettes")
 			verifier(interieur.miroir != Vector3.INF and interieur.get_node_or_null("Miroir") != null, "Ma maison : un miroir")
-			verifier(interieur.meubles.size() <= 6, "Ma maison : peu de meubles (elle la meublera)")
+			verifier(interieur.salles.size() == 2, "Ma maison : deux pièces (%d)" % interieur.salles.size())
+			for k in interieur.salles.size():
+				var dans_k := interieur.meubles.filter(func(m: Dictionary) -> bool: return int(m["piece"]) == k).size()
+				verifier(dans_k >= 4 and dans_k <= 6, "Ma maison, pièce %d : peu de meubles (elle la meublera ; %d)" % [k + 1, dans_k])
 		else:
+			verifier(interieur.salles.size() == 1, "maison %d : une seule pièce" % n)
 			verifier(interieur.cachettes.size() == CACHETTES_PAR_PIECE,
 					"maison %d : 12 cachettes (%d)" % [n, interieur.cachettes.size()])
 		interieur.free()

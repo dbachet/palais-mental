@@ -10,7 +10,7 @@ extends SkeletonModifier3D
 	"spine_01": 0.62,
 	"upperarm_l": 0.66, "upperarm_r": 0.66,
 	"thigh_l": 0.5, "thigh_r": 0.5,
-	"neck_01": 0.3,
+	"neck_01": 1.35,
 	"Head": 1.9,
 }
 

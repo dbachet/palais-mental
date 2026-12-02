@@ -310,6 +310,8 @@ Il ne s'arrête que pour une action manuelle de Damien.
   - Moyennes : animaux (pack CC0 à télécharger sur le Mac) ; un magasin d'objets et un magasin d'habits.
   - Grosses : enfants avec qui jouer (balançoire, toboggan) ; école avec un prof et une enquête ; promenade en montagne avec feu de camp pour dormir ; piscine municipale avec des enfants (ballon, plongeons).
 
+- **2 déc. 2026 au soir, nouvelles demandes de l'enfant** : une autre pièce dans Ma maison ; pouvoir aller dans la mare et la piscine (nager) ; la nuit avec des monstres (gentils, à préciser) ; compagnons fantaisie à débloquer avec les étoiles (jusqu'à 3 qui la suivent ; décision de Damien : les étoiles ne servent qu'à ça, tout le reste est gratuit).
+
 ## 8 ter. Retours de Damien sur l'iPad (version ios-etape4, 2 déc. 2026)
 
 - Découvrir : certains objets sont difficiles à toucher, cachés par une table ou par le personnage, ou en hauteur. Correction confiée à l'étape 5 : sélection au toucher en espace écran, bouton à 2 m en distance horizontale, et repère visible à travers les meubles.

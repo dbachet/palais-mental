@@ -15,7 +15,7 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 0 | Plan validé par Damien | ✅ validé le 2 décembre 2026 |
 | 1 | Personnage qui marche dans un village vide, sur l'iPad | ✅ fait, installé et testé sur l'iPad le 2 déc. 2026 (marche et course OK) |
 | 2 | Le village : 6 maisons, nature, entrer et sortir | ✅ fait dans le cloud (tests, budget, export) ; reste la mesure des images/s sur l'iPad |
-| 3 | Les listes : lecture du format, téléchargement, cache | 🔨 en cours |
+| 3 | Les listes : format, éditeur dans l'espace parents, images | 🔨 en cours |
 | 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |
 | 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | à faire |
 | 6 | Atelier : habiller, accessoires, maquillage, étoiles | à faire |
@@ -174,39 +174,22 @@ jeu-3d/
 
 ---
 
-## 5. Les listes : depuis une adresse, avec cache
+## 5. Les listes : saisies à la main dans le jeu
 
-**Où.** Un dépôt GitHub **public** séparé : `dbachet/palais-mental-listes`. Pourquoi :
+**Changement décidé par Damien le 2 décembre 2026** : il n'y a pas d'URL ni de dépôt en ligne. Les listes s'ajoutent à la main dans le jeu, comme dans l'app web (écran de création et d'édition de liste, `js/revision.js` `initEditeur()`, `apercu()`, `choisirImage()`, et `js/images.js`). Le reste de cette section remplace l'ancien plan.
 
-- le dépôt du jeu est privé, et un dépôt privé exigerait de cacher une clé dans l'app ;
-- sur le site GitHub, on peut créer et modifier un fichier texte, et y déposer des images, depuis un navigateur ou un téléphone ;
-- les fichiers bruts se lisent sans compte.
-
-Attention : comme le dépôt est public, les leçons y sont visibles par tous. Il ne faut donc rien y mettre de personnel.
-
-**Contenu.**
-
-```
-1-Les volcans.revision.txt          maison 1, syntaxe révision telle quelle
-1-Les volcans/3.jpg                 image [📷 3] de cette liste
-2-Mots invariables.mots.txt         maison 2, un mot par ligne (ou séparés par des virgules)
-3-Anglais animaux.langue-en-fr.txt  maison 3, « mot = traduction », de l'anglais vers le français
-```
-
-- Le **chiffre au début** du nom donne la maison (1 à 5).
-- Le texte entre le tiret et le point donne le nom affiché sur la maison.
-- Le **suffixe** donne le type de liste.
-- Le contenu garde exactement la syntaxe de l'app web : on peut le copier-coller depuis l'app, ou utiliser la consigne pour IA de `Revision.copierConsigne()`.
-
-**Au lancement.**
-
-1. Une seule requête à l'API GitHub (`/git/trees/main?recursive=1`) donne tous les fichiers et leur empreinte (sha).
-2. Seuls les fichiers dont l'empreinte a changé sont téléchargés, par `raw.githubusercontent.com`.
-3. Tout est rangé dans `user://cache/` avec les empreintes.
-
-Il y a 5 s au plus d'attente. Sans réseau, le jeu utilise le cache, et s'il est vide, les listes d'exemple intégrées. Une liste en erreur garde sa dernière bonne version, et l'erreur s'affiche dans l'espace parents. L'adresse du dépôt est réglable dans cet espace, qui est protégé par un calcul comme dans l'app web.
-
-**Damien crée le dépôt lui-même**, avec un pas-à-pas donné à l'étape 3 : c'est une action publique sur son compte.
+- **Espace parents** (protégé par un calcul) : pour chaque maison de 1 à 5, « Créer / Modifier la liste ».
+  - On choisit le type : révision, mots, ou langue (avec la langue montrée, la langue à écrire et ⇄).
+  - On donne un nom, puis on tape ou colle le texte dans une grande zone de saisie, avec le clavier iOS. Le format est exactement celui de l'app web.
+  - L'aperçu des blocs et les messages d'erreur sont les mêmes que dans l'app web. On ne peut pas enregistrer tant qu'il reste une erreur.
+  - « 📋 Copier la consigne pour IA » copie la consigne de `copierConsigne()`.
+- **Images** : « 📷 Image » sur un bloc leçon, ou « 🖼️ Ajouter un bloc image », insère le marqueur `[📷 n]` dans le texte.
+  - On choisit l'image avec le sélecteur natif d'iOS si Godot 4.7.2 le permet. Sinon, on passe par le dossier « Palais mental › images_a_importer » de l'app Fichiers, montré en vignettes.
+  - L'image est réduite à 1600 px au plus (JPEG à 0,85).
+- **Stockage** : `user://listes/` (textes, images, métadonnées), écrit de façon atomique. Une réinstallation par-dessus le garde.
+- **Au premier lancement**, les 3 listes d'exemple remplissent les maisons 1 à 3.
+- **Corriger une liste** garde l'objet et la progression de chaque élément reconnu (`memeCle()` puis `memeSecondeCle()`).
+- **Aucune requête réseau** dans le jeu.
 
 ---
 

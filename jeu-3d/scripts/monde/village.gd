@@ -2,7 +2,12 @@ class_name Village
 extends Node3D
 ## Le village, assemblé par code depuis donnees/village.cfg (PLAN §3 et §4) :
 ## ciel et soleil, pré, place et fontaine, chemins, mare, 6 maisons (MaisonExterieure),
-## arbres, buissons, rochers, fleurs, herbe, lanternes, bancs, clôtures, murs invisibles.
+## arbres, buissons, rochers, fleurs, herbe, lanternes, bancs, transats, clôtures, murs invisibles.
+##
+## Demande de l'enfant (2 déc. 2026) : on s'assoit sur les bancs de la place et on s'allonge sur
+## les transats (près de la mare, dans le jardin de Ma maison). `sieges` les décrit pour
+## ActionsMaison.creer_village() (même logique que les sièges de Ma maison). Les transats sont faits
+## de quelques boîtes (aucun modèle de transat dans les packs), fusionnés avec les objets de la ville.
 ##
 ## Budget (PLAN §7) :
 ## - le décor de la nature est fusionné par « tranches » de 15 × 15 m (Assembleur : un appel
@@ -25,6 +30,8 @@ const PORTEE_HERBE := 30.0
 ## infranchissables : même debout sur un banc (0,6 m), le saut (0,9 m) n'y arrive pas.
 const HAUTEUR_CLOTURE_SAUT := 2.5
 const HAUTEUR_FONTAINE_SAUT := 1.9
+## Un transat (m) : longueur, largeur, hauteur du matelas.
+const TRANSAT := {"longueur": 1.85, "largeur": 0.66, "dessus": 0.38}
 
 ## Palette pastel du décor : remplace les couleurs des matériaux Kenney (par nom).
 const PALETTE := {
@@ -57,6 +64,10 @@ var maisons: Array[MaisonExterieure] = []
 ## Collisions vues de dessus : {"type": "cercle", "centre": Vector2, "rayon": float}
 ## ou {"type": "boite", "centre": Vector2, "demi": Vector2, "angle": float (radians)}.
 var obstacles: Array[Dictionary] = []
+## Ce sur quoi on s'assoit ou s'allonge (ActionsMaison) : [{ id (« banc:N », « transat:N »),
+## action (« s_asseoir », « s_allonger »), modele, boite (AABB, repère du village), devant, tete,
+## dessus (hauteur de l'assise), taille (Vector2 : largeur, profondeur ou longueur), objet: -1 }].
+var sieges: Array[Dictionary] = []
 
 var _cfg := ConfigFile.new()
 var _alea := RandomNumberGenerator.new()
@@ -381,6 +392,14 @@ func _construire_objets_de_ville() -> void:
 		_decor_ville.ajouter_modele(banc, Transform3D(base, Vector3(p.x, 0, p.y) - base * centre_modele))
 		var demi := Vector2(boite_banc.size.x, boite_banc.size.z) * echelle * 0.5
 		_boite(p, demi, angle, 0.6)
+		# On s'y assoit face à la fontaine (le X local du banc pointe vers elle).
+		var devant := Vector3(vers.x, 0.0, vers.y)
+		sieges.append({"id": "banc:%d" % sieges.size(), "action": "s_asseoir", "modele": "banc", "objet": -1,
+				"sur_meuble": false, "boite": Transform3D(base, Vector3(p.x, 0, p.y) - base * centre_modele) * boite_banc,
+				"devant": devant, "tete": -devant, "dessus": boite_banc.end.y * echelle,
+				"taille": Vector2(boite_banc.size.z, boite_banc.size.x) * echelle})
+	for t: Array in _cfg.get_value("transats", "liste", []):
+		_transat(Vector2(t[0], t[1]), deg_to_rad(float(t[2])), _cfg.get_value("transats", "couleur", Color(0.6, 0.85, 0.95)))
 	echelle = _cfg.get_value("clotures", "echelle", 2.2)
 	if _cfg.get_value("clotures", "bordure", false):
 		var d := cote * 0.5 - 0.15
@@ -389,6 +408,41 @@ func _construire_objets_de_ville() -> void:
 			_cloture(s[0], s[1], echelle, false)
 	for s: Array in _cfg.get_value("clotures", "segments", []):
 		_cloture(Vector2(s[0], s[1]), Vector2(s[2], s[3]), echelle, true)
+
+
+## Un transat (chaise longue de jardin, à plat) en quelques boîtes : pieds, cadre de bois blanc,
+## matelas à rayures de `couleur` et de blanc, petit coussin relevé côté tête. `p` : centre au sol ;
+## `angle` : direction de la tête (0 = vers le nord, -z ; en radians, sens trigonométrique vu du ciel).
+func _transat(p: Vector2, angle: float, couleur: Color) -> void:
+	var base := Basis(Vector3.UP, angle)
+	var centre := Vector3(p.x, 0.0, p.y)
+	var bois := Color(1.0, 0.97, 0.92)
+	var boite := BoxMesh.new()
+	var ajouter := func(taille: Vector3, position_locale: Vector3, c: Color, penche := 0.0) -> void:
+		var b := boite.duplicate() as BoxMesh
+		b.size = taille
+		_decor_ville.ajouter_forme(b, Transform3D(base * Basis(Vector3.RIGHT, penche), centre + base * position_locale), c)
+	# Le repère local : x en largeur, -z vers la tête.
+	var demi_l := TRANSAT["longueur"] * 0.5
+	var demi_w := TRANSAT["largeur"] * 0.5
+	for x: float in [-demi_w + 0.05, demi_w - 0.05]:
+		for z: float in [-demi_l + 0.1, demi_l - 0.1]:
+			ajouter.call(Vector3(0.06, 0.26, 0.06), Vector3(x, 0.13, z), bois)
+	ajouter.call(Vector3(TRANSAT["largeur"], 0.06, TRANSAT["longueur"]), Vector3(0, 0.29, 0), bois)
+	# Matelas à rayures (6 bandes).
+	var bandes := 6
+	var pas: float = (TRANSAT["longueur"] - 0.08) / bandes
+	for k in bandes:
+		var z := -demi_l + 0.04 + pas * (k + 0.5)
+		ajouter.call(Vector3(TRANSAT["largeur"] - 0.06, TRANSAT["dessus"] - 0.32, pas), Vector3(0, (TRANSAT["dessus"] + 0.32) * 0.5, z),
+				couleur if k % 2 == 0 else Color(1.0, 1.0, 1.0))
+	# Le petit coussin, un peu relevé, côté tête.
+	ajouter.call(Vector3(TRANSAT["largeur"] - 0.14, 0.07, 0.28), Vector3(0, TRANSAT["dessus"] + 0.03, -demi_l + 0.2), couleur.lightened(0.35), -0.25)
+	_boite(p, Vector2(demi_w, demi_l), angle, TRANSAT["dessus"])
+	var tete := base * Vector3.FORWARD
+	sieges.append({"id": "transat:%d" % sieges.size(), "action": "s_allonger", "modele": "transat", "objet": -1,
+			"sur_meuble": false, "boite": Transform3D(base, centre) * AABB(Vector3(-demi_w, 0, -demi_l), Vector3(demi_w * 2.0, TRANSAT["dessus"], demi_l * 2.0)),
+			"devant": -tete, "tete": tete, "dessus": TRANSAT["dessus"], "taille": Vector2(TRANSAT["largeur"], TRANSAT["longueur"])})
 
 
 ## Clôture du kit le long d'un segment (pièces étirées pour tomber juste).

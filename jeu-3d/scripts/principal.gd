@@ -36,11 +36,17 @@ extends Node3D
 ## jeu du jour (autoload TempsJeu) ne tourne que dans Ma maison, monde libre ou en décorant
 ## (_jeu_libre()) ; le temps restant est discret, en haut à gauche. Quand il est fini, un message
 ## doux (PanneauTemps) ramène sur la place ; devant Ma maison, sans temps, le même panneau propose
-## d'ajouter 5 minutes pour 5 étoiles ou d'aller seulement à l'atelier.
+## d'aller réviser (une séance terminée donne 5 minutes de plus) ou d'aller seulement à l'atelier.
+## Temps par séance (Damien, 2 déc. 2026) : la fin d'une pièce en Apprendre ou en Interrogation
+## (ici) et d'une partie du coffre (JeuCoffre) appelle TempsJeu.gagner_seance() ; l'écran de fin
+## affiche « +5 min » avec un son doux.
 ##
 ## Retour iPad : dans Ma maison, près d'un objet posé (ou du lit, de la lampe), le gros bouton
 ## propose de s'en servir (ActionsMaison : « Manger », « S'asseoir », « S'allonger », « Allumer »,
 ## « Toucher », puis « Se lever ») ; toucher l'objet fait pareil.
+## Demandes de l'enfant (2 déc. 2026) : la même chose dehors, sur les bancs et les transats du
+## village (actions_village), et « Prendre un bonbon » devant une bonbonnière (Ma maison et
+## quelques maisons de révision : actions_maison, seulement la bonbonnière).
 
 signal lieu_change(numero: int)
 
@@ -49,6 +55,8 @@ const DUREE_FONDU := 0.4
 const DISTANCE_PORTE := 1.8
 ## Distance (m) au-delà de laquelle toucher une porte ne fait rien.
 const PORTEE_TOUCHER := 8.0
+## Dehors (bancs, transats) : distance (m) au-delà de laquelle les toucher ne fait rien.
+const PORTEE_TOUCHER_DEHORS := 3.0
 ## Caméra dehors et dedans (dedans : plus proche, et sans collision grâce aux murs « maison de poupée »).
 ## Le zoom (pincement à deux doigts) a ses bornes et sa valeur mémorisée (Sauvegarde) dehors et dedans.
 const CAMERA_DEHORS := {"distance": 3.8, "masque": 1, "min": 2.5, "max": 7.0, "reglage": "camera_dehors"}
@@ -98,8 +106,11 @@ var jeu_coffre: JeuCoffre
 var atelier: Atelier
 ## Étape 7 : Ma maison meublée (dans la maison 6, sinon null), la décoration, le temps de jeu.
 var ma_maison: MaMaison
-## Retour iPad : manger, s'asseoir, s'allonger, allumer une lampe… dans Ma maison (ActionsMaison).
+## Retour iPad : manger, s'asseoir, s'allonger, allumer une lampe… dans Ma maison (ActionsMaison) ;
+## dans une maison de révision, seulement la bonbonnière (null s'il n'y en a pas).
 var actions_maison: ActionsMaison
+## Dehors : s'asseoir sur un banc, s'allonger sur un transat (enfant du village).
+var actions_village: ActionsMaison
 var meubler: Meubler
 var panneau_temps: PanneauTemps
 var bouton_decorer: Button
@@ -141,6 +152,8 @@ func _ready() -> void:
 	sons_pas.name = "SonsPas"
 	joueuse.add_child(sons_pas)
 	_creer_interface()
+	actions_village = ActionsMaison.creer_village(village, joueuse)
+	village.add_child(actions_village)
 	# 30 images/s quand le monde est figé et qu'on ne touche plus l'écran (PLAN §7).
 	var economie := EconomieImages.new()
 	economie.name = "EconomieImages"
@@ -227,6 +240,10 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		interieur.add_child(ma_maison)
 		actions_maison = ActionsMaison.creer(ma_maison, joueuse)
 		interieur.add_child(actions_maison)
+	else:
+		actions_maison = ActionsMaison.creer_maison(interieur, joueuse)
+		if actions_maison:
+			interieur.add_child(actions_maison)
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
@@ -353,8 +370,9 @@ func cible_proche() -> Dictionary:
 	if not c.is_empty() and c["distance"] < distance:
 		cible = {"type": c["type"], "valeur": c["indice"]}
 		distance = c["distance"]
-	if actions_maison:
-		var u := actions_maison.cible_proche(joueuse.global_position)
+	var actions := actions_en_cours()
+	if actions:
+		var u := actions.cible_proche(joueuse.global_position)
 		if not u.is_empty() and (u["indice"] < 0 or u["distance"] < distance):
 			cible = {"type": "utiliser", "valeur": u["indice"], "texte": u["texte"]}
 			distance = u["distance"]
@@ -415,8 +433,8 @@ func _action() -> void:
 		"atelier":
 			ouvrir_atelier()
 		"utiliser":
-			if actions_maison:
-				actions_maison.utiliser(_cible["valeur"])
+			if actions_en_cours():
+				actions_en_cours().utiliser(_cible["valeur"])
 
 
 # --- Apprendre : figer le monde, cartes --------------------------------------------------
@@ -424,8 +442,8 @@ func _action() -> void:
 ## Fige (ou relance) le monde : arbre en pause, joystick relâché et masqué, boutons cachés.
 ## L'interface des cartes, du choix et de l'espace parents tourne toujours.
 func figer(oui: bool) -> void:
-	if oui and actions_maison:
-		actions_maison.arreter()
+	if oui and actions_en_cours():
+		actions_en_cours().arreter()
 	get_tree().paused = oui
 	joystick.relacher()
 	joystick.visible = not oui
@@ -465,7 +483,7 @@ func _carte_fermee() -> void:
 	if decouvrir and not carte.est_ouverte():
 		var etoiles := decouvrir.terminer_si_tout_vu()
 		if etoiles > 0:
-			carte.ouvrir_bravo(decouvrir.total(), etoiles, Sauvegarde.etoiles())
+			carte.ouvrir_bravo(decouvrir.total(), etoiles, Sauvegarde.etoiles(), TempsJeu.gagner_seance())
 			return
 	figer(false)
 
@@ -519,6 +537,7 @@ func _verdict_rappel(points: float) -> void:
 	_element_rappel = -1
 	if rappel.paquet_fait() and not rappel.paquet_suivant():
 		var r := rappel.terminer()
+		r["minutes"] = TempsJeu.gagner_seance()
 		carte_rappel.ouvrir_resultats(r, str(rappel.liste.get("nom", "")))
 		return
 	figer(false)
@@ -604,14 +623,10 @@ func _fin_du_temps() -> void:
 
 
 func _choix_temps(action: String) -> void:
-	var mode := panneau_temps.mode
 	figer(false)
 	match action:
-		"acheter":
-			TempsJeu.acheter()
-			if mode == "ferme":
-				entrer(MAISON_LIBRE)
-		"place":
+		"place", "reviser":
+			# « Aller réviser » (Ma maison se repose) : sur la place, près des maisons de révision.
 			retour_place()
 		"atelier":
 			entrer(MAISON_LIBRE, "atelier")
@@ -640,10 +655,23 @@ func _unhandled_input(evenement: InputEvent) -> void:
 		toucher_ecran(evenement.position)
 
 
-## Les cibles qu'on peut toucher dans la pièce : [{ type, indice, position (monde) }].
+## Les actions du lieu où elle est : celles de la pièce (Ma maison, bonbonnière), ou celles du
+## village (bancs, transats) dehors ; null s'il n'y en a pas.
+func actions_en_cours() -> ActionsMaison:
+	if maison_actuelle != 0:
+		return actions_maison
+	return actions_village if is_instance_valid(actions_village) and actions_village.is_inside_tree() else null
+
+
+## Les cibles qu'on peut toucher dans la pièce (ou dehors : les bancs et les transats) :
+## [{ type, indice, position (monde) }].
 func cibles_actives() -> Array:
 	var cibles: Array = []
 	if interieur == null:
+		if actions_en_cours():
+			for c: Dictionary in actions_en_cours().cibles():
+				c["position"] = village.global_transform * (c["position"] as Vector3)
+				cibles.append(c)
 		return cibles
 	if decouvrir:
 		cibles = decouvrir.cibles()
@@ -694,6 +722,11 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 	if en_transition:
 		return false
 	var choisie := cible_au_toucher(position_ecran)
+	# Dehors, un banc ou un transat ne se touche que de près (le petit glissé pour s'y mettre ne
+	# traverse pas la place) ; plus loin, le toucher va aux portes, comme avant.
+	if maison_actuelle == 0 and not choisie.is_empty() \
+			and _distance_sol(joueuse.global_position, choisie["position"]) > PORTEE_TOUCHER_DEHORS:
+		choisie = {}
 	if not choisie.is_empty():
 		if _distance_sol(joueuse.global_position, choisie["position"]) > PORTEE_TOUCHER:
 			return false
@@ -705,7 +738,7 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 			"atelier":
 				ouvrir_atelier()
 			"utiliser":
-				actions_maison.utiliser(choisie["indice"])
+				actions_en_cours().utiliser(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true

@@ -1,20 +1,21 @@
 class_name PanneauTemps
 extends CanvasLayer
-## Le temps de jeu du jour (étape 7), en un petit panneau calme à gros boutons :
-## - « fin » : le temps vient de finir dans Ma maison. Message gentil, puis « Retour sur la
-##   place » (ou +5 min pour 5 étoiles, si c'est encore possible aujourd'hui) ;
-## - « ferme » : devant Ma maison, le temps est déjà fini. « +5 min », « Aller à l'atelier »
-##   (l'atelier ne consomme pas de temps, comme dans l'app web), « D'accord » ;
-## - « info » : en touchant le temps restant. Le temps qui reste et « +5 min ».
-## Les phrases reprennent celles de l'app web (raisonTexte() de js/recompenses.js). La révision
-## reste toujours ouverte : le message le rappelle.
+## Le temps de jeu du jour (étape 7), en un petit panneau calme à gros boutons. Plus rien ne
+## s'achète (règle de Damien du 2 déc. 2026) : une séance terminée dans une maison de révision
+## donne 5 minutes de plus (45 minutes par jour au plus), et le panneau le propose :
+## - « fin » : le temps vient de finir dans Ma maison. Message gentil, la phrase de la séance,
+##   puis « Retour sur la place » ;
+## - « ferme » : devant Ma maison, le temps est déjà fini. « Aller réviser » (sur la place, près
+##   des maisons de révision), « Aller à l'atelier » (l'atelier ne consomme pas de temps), « D'accord » ;
+## - « info » : en touchant le temps restant. Le temps qui reste et la règle des séances.
+## La révision reste toujours ouverte : le message le rappelle.
 ## Le monde est figé pendant ce panneau (c'est la scène principale qui s'en charge).
 
-## L'action choisie : « acheter », « place », « atelier », « continuer ».
+## L'action choisie : « reviser » (sur la place), « place », « atelier », « continuer ».
 signal choisi(action: String)
 
 var mode := ""
-var bouton_acheter: Button
+var bouton_reviser: Button
 var bouton_atelier: Button
 var bouton_ok: Button
 
@@ -55,10 +56,10 @@ func _ready() -> void:
 	_raison.name = "Raison"
 	_raison.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pile.add_child(_raison)
-	bouton_acheter = StyleJeu.bouton("", 32, false, "star")
-	bouton_acheter.name = "Acheter"
-	bouton_acheter.pressed.connect(func() -> void: _choisir("acheter"))
-	pile.add_child(bouton_acheter)
+	bouton_reviser = StyleJeu.bouton("Aller réviser", 32, false, "search")
+	bouton_reviser.name = "Reviser"
+	bouton_reviser.pressed.connect(func() -> void: _choisir("reviser"))
+	pile.add_child(bouton_reviser)
 	bouton_atelier = StyleJeu.bouton("Aller à l'atelier", 32)
 	bouton_atelier.name = "Atelier"
 	bouton_atelier.pressed.connect(func() -> void: _choisir("atelier"))
@@ -74,9 +75,8 @@ func _ready() -> void:
 func ouvrir(m: String) -> void:
 	mode = m
 	visible = true
-	var achat := TempsJeu.achat_possible()
-	bouton_acheter.text = "+%d min pour %d étoiles" % [Reglages.TEMPS_JEU_ACHAT_MINUTES, Reglages.TEMPS_JEU_ACHAT_PRIX]
-	bouton_acheter.visible = achat["ok"]
+	var gain := TempsJeu.minutes_a_gagner()
+	bouton_reviser.visible = m == "ferme" and gain > 0
 	bouton_atelier.visible = m == "ferme"
 	match m:
 		"fin":
@@ -93,21 +93,20 @@ func ouvrir(m: String) -> void:
 			_texte.text = "Il te reste moins d'une minute aujourd'hui." if r < 60.0 \
 					else "Il te reste %d minutes aujourd'hui." % int(ceil(r / 60.0))
 			bouton_ok.text = "Continuer"
-	_raison.text = raison(achat)
-	if m == "info" and achat.get("raison") == "max":
-		_raison.text = "Tu as déjà tout le temps possible pour aujourd'hui."
+	_raison.text = raison(gain, m == "info")
 	_raison.visible = _raison.text != ""
 	Sons.jouer("reveler" if m != "info" else "bouton")
 
 
-## La phrase sous le texte (raisonTexte() de l'app web).
-static func raison(achat: Dictionary) -> String:
-	if achat["ok"]:
-		return "Tu peux ajouter %d minutes pour %d étoiles." % [Reglages.TEMPS_JEU_ACHAT_MINUTES, Reglages.TEMPS_JEU_ACHAT_PRIX]
-	if achat.get("raison") == "max":
-		return "Tu as assez joué pour aujourd'hui. À demain !"
-	return "Il faut %d étoiles pour %d minutes de plus. Va apprendre un peu, et reviens !" % [
-			Reglages.TEMPS_JEU_ACHAT_PRIX, Reglages.TEMPS_JEU_ACHAT_MINUTES]
+## La phrase sous le texte : une séance donne du temps (`gain` : minutes qu'elle donnerait), ou
+## c'est fini pour aujourd'hui. `info` : en touchant le temps restant (il en reste).
+static func raison(gain: int, info := false) -> String:
+	if gain <= 0:
+		return "Tu as déjà tout le temps possible pour aujourd'hui." if info else "Tu as assez joué pour aujourd'hui. À demain !"
+	if info:
+		return "Chaque séance terminée dans une autre maison te donne %d minutes de plus (%d minutes par jour au plus)." % [
+				gain, Reglages.TEMPS_JEU_MAX_MINUTES]
+	return "Termine une séance dans une autre maison : elle te donne %d minutes de plus." % gain
 
 
 func fermer() -> void:

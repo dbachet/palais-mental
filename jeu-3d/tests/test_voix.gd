@@ -47,7 +47,7 @@ func test_valeurs_par_defaut_et_ancienne_sauvegarde() -> void:
 	verifier_proche(Voix.debit(), 0.8, 0.001, "ancienne sauvegarde : débit par défaut")
 	verifier(Sauvegarde.donnees["reglages"].has("debit_voix") and Sauvegarde.donnees["reglages"]["voix"] == {},
 			"les clés de la voix sont ajoutées avec leur valeur par défaut")
-	verifier(Sauvegarde.SCHEMA == 5 and int(Sauvegarde.donnees["schema"]) == 5, "le numéro de schéma ne change pas (5)")
+	verifier(int(Sauvegarde.donnees["schema"]) == Sauvegarde.SCHEMA, "la sauvegarde est remise au schéma courant (%d)" % Sauvegarde.SCHEMA)
 	# Une valeur abîmée ne casse rien.
 	Sauvegarde.donnees["reglages"]["voix"] = "n'importe quoi"
 	Sauvegarde.donnees["reglages"]["debit_voix"] = 40.0
@@ -137,7 +137,7 @@ func test_reglages_de_la_voix_dans_l_espace_parents() -> void:
 	espace.fermer()
 	var lu = SauvegardeScript.lire_fichier(_dossier + "sauvegarde.json")
 	verifier(lu is Dictionary and is_equal_approx(float(lu["reglages"]["debit_voix"]), 1.2) and lu["reglages"]["voix"].get("fr") == "voix.fr.amelie"
-			and int(lu["schema"]) == 5, "fermer l'espace enregistre le débit et la voix (même schéma)")
+			and int(lu["schema"]) == Sauvegarde.SCHEMA, "fermer l'espace enregistre le débit et la voix (même schéma)")
 	espace.queue_free()
 	await get_tree().process_frame
 	_remettre()

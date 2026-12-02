@@ -9,9 +9,9 @@ extends CanvasLayer
 ## qui s'éteint doucement ; le petit bouton « De face » la remet de face (retour iPad après
 ## l'étape 8 : avant, elle tournait seule, un tour en 24 s).
 ## À droite : 5 onglets à gros boutons (Vêtements, Coiffure, Accessoires, Visage (forme de la tête et maquillage), Couleurs),
-## des vignettes dessinées par code (Vignettes), l'essai immédiat de chaque pièce, le prix et les
-## étoiles disponibles, « Acheter » (avec une confirmation simple) et « Garder cette tenue ».
-## Rien ne s'achète sans étoiles ; seul le kit gratuit de départ (prix 0) est à elle d'emblée.
+## des vignettes dessinées par code (Vignettes), l'essai immédiat de chaque pièce et « Garder cette
+## tenue ». Tout est gratuit (décision de Damien, 2 déc. 2026) : ni prix ni achat ; le compteur
+## d'étoiles reste en haut (elles serviront plus tard à débloquer des compagnons).
 ## Fermer sans garder remet la tenue gardée.
 
 signal ferme
@@ -42,7 +42,7 @@ var onglet := "vetements"
 ## La partie dont on choisit la couleur (onglet Couleurs) : haut, bas, chaussures, cheveux, peau,
 ## ou un accessoire porté.
 var partie_couleur := "haut"
-## Le dernier élément touché : [catégorie, id] (ce que « Acheter » achète), ou [].
+## Le dernier élément touché : [catégorie, id], ou [].
 var selection: Array = []
 ## Vitesse de l'élan de rotation (rad/s ; positive : son devant part vers la droite de l'écran).
 var elan_rotation := 0.0
@@ -63,12 +63,8 @@ var _defilement: ScrollContainer
 var _etoiles: Label
 var _info: Label
 var _message: Label
-var bouton_acheter: Button
 var bouton_garder: Button
 var bouton_fermer: Button
-var _confirmation: PanelContainer
-var _texte_confirmation: Label
-var bouton_oui: Button
 var _panneau: PanelContainer
 ## Le doigt qui fait tourner la fille (index du toucher), ou -1.
 var _doigt := -1
@@ -125,7 +121,6 @@ func fermer() -> void:
 		return
 	_ouvert = false
 	visible = false
-	_confirmation.visible = false
 	_doigt = -1
 	elan_rotation = 0.0
 	retour_face = false
@@ -193,9 +188,9 @@ func remettre_de_face() -> void:
 
 
 ## Vrai si ce point (d'interface) est sur la zone où l'on tourne la fille : à gauche, hors du
-## panneau, de la confirmation d'achat et du bouton « De face ».
+## panneau et du bouton « De face ».
 func sur_zone_rotation(p: Vector2) -> bool:
-	if not _ouvert or _confirmation.visible:
+	if not _ouvert:
 		return false
 	if not get_viewport().get_visible_rect().has_point(p):
 		return false
@@ -357,14 +352,14 @@ func _construire() -> void:
 	_defilement.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_defilement.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	colonne.add_child(_defilement)
-	# Glisser n'importe où sur la liste la fait défiler (pas pendant la confirmation d'achat).
-	DefilementTactile.installer(_defilement, func() -> bool: return not _confirmation.visible)
+	# Glisser n'importe où sur la liste la fait défiler.
+	DefilementTactile.installer(_defilement, func() -> bool: return true)
 	_contenu = VBoxContainer.new()
 	_contenu.name = "Contenu"
 	_contenu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_contenu.add_theme_constant_override("separation", 8)
 	_defilement.add_child(_contenu)
-	# En bas : l'élément choisi, un message, Acheter, Garder.
+	# En bas : l'élément choisi, un message, Garder.
 	_info = StyleJeu.texte("", 26)
 	_info.name = "Info"
 	colonne.add_child(_info)
@@ -374,48 +369,11 @@ func _construire() -> void:
 	var bas := HBoxContainer.new()
 	bas.add_theme_constant_override("separation", 12)
 	colonne.add_child(bas)
-	bouton_acheter = StyleJeu.bouton("Acheter", 26, false, "star")
-	bouton_acheter.name = "Acheter"
-	bouton_acheter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bouton_acheter.pressed.connect(demander_achat)
-	bas.add_child(bouton_acheter)
 	bouton_garder = StyleJeu.bouton("Garder cette tenue", 26, true, "checkmark")
 	bouton_garder.name = "Garder"
 	bouton_garder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bouton_garder.pressed.connect(garder)
 	bas.add_child(bouton_garder)
-	_construire_confirmation()
-
-
-func _construire_confirmation() -> void:
-	_confirmation = PanelContainer.new()
-	_confirmation.name = "Confirmation"
-	_confirmation.add_theme_stylebox_override("panel", StyleJeu.encadre(StyleJeu.FOND, StyleJeu.ROSE_VIF))
-	_confirmation.set_anchors_preset(Control.PRESET_CENTER)
-	_confirmation.offset_left = -300
-	_confirmation.offset_right = 300
-	_confirmation.offset_top = -150
-	_confirmation.offset_bottom = 150
-	_confirmation.visible = false
-	add_child(_confirmation)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 20)
-	_confirmation.add_child(v)
-	_texte_confirmation = StyleJeu.titre("", 32)
-	v.add_child(_texte_confirmation)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	v.add_child(h)
-	bouton_oui = StyleJeu.bouton("Oui, acheter", 30, true, "checkmark")
-	bouton_oui.name = "Oui"
-	bouton_oui.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bouton_oui.pressed.connect(confirmer_achat)
-	h.add_child(bouton_oui)
-	var non := StyleJeu.bouton("Non", 30)
-	non.name = "Non"
-	non.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	non.pressed.connect(func() -> void: _confirmation.visible = false)
-	h.add_child(non)
 
 
 func montrer_onglet(o: String) -> void:
@@ -461,7 +419,7 @@ func _remplir() -> void:
 	_mettre_a_jour_bas()
 
 
-## Une section : un titre et une grille de cartes (vignette, nom, prix ou « à toi »).
+## Une section : un titre et une grille de cartes (vignette et nom).
 func _section(titre: String, categorie: String, avec_sans := false) -> void:
 	_contenu.add_child(StyleJeu.texte(titre, 26, StyleJeu.TEXTE_DOUX))
 	var grille := GridContainer.new()
@@ -470,14 +428,13 @@ func _section(titre: String, categorie: String, avec_sans := false) -> void:
 	grille.add_theme_constant_override("v_separation", 8)
 	_contenu.add_child(grille)
 	if avec_sans:
-		grille.add_child(_carte(categorie, "", "Sans", 0, true, est_porte(categorie, "")))
+		grille.add_child(_carte(categorie, "", "Sans", est_porte(categorie, "")))
 	for e: Dictionary in GardeRobe.liste(categorie):
 		var id := str(e["id"])
-		grille.add_child(_carte(categorie, id, str(e["nom"]), int(e.get("prix", 0)), GardeRobe.possede(categorie, id),
-				est_porte(categorie, id)))
+		grille.add_child(_carte(categorie, id, str(e["nom"]), est_porte(categorie, id)))
 
 
-func _carte(categorie: String, id: String, nom: String, prix: int, possede: bool, porte: bool) -> Button:
+func _carte(categorie: String, id: String, nom: String, porte: bool) -> Button:
 	var b := Button.new()
 	b.name = "Carte_%s_%s" % [categorie, id if id != "" else "sans"]
 	b.focus_mode = Control.FOCUS_NONE
@@ -486,7 +443,7 @@ func _carte(categorie: String, id: String, nom: String, prix: int, possede: bool
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 	b.expand_icon = false
-	b.text = nom + "\n" + ("à toi" if possede else "%d étoiles" % prix)
+	b.text = nom
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.add_theme_font_size_override("font_size", 19)
 	for etat in ["normal", "hover", "pressed", "focus"]:
@@ -500,7 +457,7 @@ func _carte(categorie: String, id: String, nom: String, prix: int, possede: bool
 		s.content_margin_right = 3
 		b.add_theme_stylebox_override(etat, s)
 	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(etat, StyleJeu.TEXTE if possede else StyleJeu.TEXTE_DOUX)
+		b.add_theme_color_override(etat, StyleJeu.TEXTE)
 	b.pressed.connect(choisir.bind(categorie, id))
 	return b
 
@@ -560,7 +517,7 @@ func _parties_couleur() -> void:
 
 
 # ---------------------------------------------------------------------------------------
-# Essayer, acheter, garder
+# Essayer, garder
 # ---------------------------------------------------------------------------------------
 
 ## Vrai si l'élément est porté dans la tenue essayée.
@@ -587,7 +544,7 @@ func est_porte(categorie: String, id: String) -> bool:
 	return false
 
 
-## Touche un élément : il est essayé tout de suite (même s'il n'est pas encore acheté).
+## Touche un élément : il est essayé tout de suite.
 func choisir(categorie: String, id: String) -> void:
 	_message.text = ""
 	selection = [categorie, id] if id != "" else []
@@ -629,52 +586,14 @@ func _mettre_a_jour_etoiles() -> void:
 
 func _mettre_a_jour_bas() -> void:
 	_mettre_a_jour_etoiles()
-	var a_acheter := not selection.is_empty() and not GardeRobe.possede(selection[0], selection[1])
-	bouton_acheter.disabled = not a_acheter
 	if selection.is_empty():
 		_info.text = "Touche une vignette pour l'essayer."
-		bouton_acheter.text = "Acheter"
 	else:
-		var nom := str(GardeRobe.element(selection[0], selection[1]).get("nom", ""))
-		var prix := GardeRobe.prix(selection[0], selection[1])
-		_info.text = nom + (" : à toi" if not a_acheter else " : %d étoiles" % prix)
-		bouton_acheter.text = "Acheter (%d)" % prix if a_acheter else "Acheter"
+		_info.text = str(GardeRobe.element(selection[0], selection[1]).get("nom", ""))
 
 
-## « Acheter » : une confirmation simple, ou un mot doux s'il manque des étoiles.
-func demander_achat() -> void:
-	if selection.is_empty() or GardeRobe.possede(selection[0], selection[1]):
-		return
-	var prix := GardeRobe.prix(selection[0], selection[1])
-	var s := GardeRobe.sauvegarde()
-	var dispo: int = s.etoiles() if s else 0
-	if dispo < prix:
-		_message.text = "Il te manque %d étoiles. Révise une maison pour en gagner !" % (prix - dispo)
-		return
-	var nom := str(GardeRobe.element(selection[0], selection[1]).get("nom", ""))
-	_texte_confirmation.text = "Acheter « %s » pour %d étoiles ?" % [nom, prix]
-	_confirmation.visible = true
-
-
-func confirmer_achat() -> void:
-	_confirmation.visible = false
-	if selection.is_empty():
-		return
-	if GardeRobe.acheter(selection[0], selection[1]):
-		_message.text = "C'est à toi !"
-		_jouer("etoiles")
-	else:
-		_message.text = "Pas assez d'étoiles."
-	_remplir()
-
-
-## « Garder cette tenue » : seulement si tout est à elle. Elle la portera partout.
+## « Garder cette tenue » : elle la portera partout (tout est à elle).
 func garder() -> bool:
-	var manque := GardeRobe.manquants(tenue)
-	if not manque.is_empty():
-		var noms: Array = manque.map(func(e: Array) -> String: return str(GardeRobe.element(e[0], e[1]).get("nom", e[1])))
-		_message.text = "D'abord acheter : %s (%d étoiles)." % [", ".join(noms), GardeRobe.cout(manque)]
-		return false
 	var s := GardeRobe.sauvegarde()
 	if s:
 		s.garder_tenue(tenue)

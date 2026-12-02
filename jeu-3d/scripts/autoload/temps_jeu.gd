@@ -1,8 +1,10 @@
 extends Node
-## Autoload « TempsJeu » : le temps de jeu libre du jour (étape 7), avec la règle de l'app web
-## (TempsJeu de js/recompenses.js et TEMPS_JEU de data/lieux.js, branche `monde-virtuel`) :
-## - Reglages.TEMPS_JEU_OFFERT_MINUTES (5) offertes chaque jour ;
-## - +5 minutes pour 5 étoiles (acheter()), jusqu'à 20 minutes par jour en tout ;
+## Autoload « TempsJeu » : le temps de jeu libre du jour (étape 7). Règle de Damien du 2 déc. 2026
+## (avant : celle de l'app web, TempsJeu de js/recompenses.js, avec des minutes achetées en étoiles) :
+## - Reglages.TEMPS_JEU_OFFERT_MINUTES (15) offertes au début de chaque jour ;
+## - +5 minutes par séance terminée (gagner_seance() : une pièce en Apprendre ou en Interrogation,
+##   une partie du coffre), jusqu'à Reglages.TEMPS_JEU_MAX_MINUTES (45) par jour, offertes comprises ;
+## - plus aucun achat de minutes contre des étoiles ;
 ## - le temps ne compte que pendant le jeu libre, app à l'écran, et pas après 60 s sans toucher
 ##   l'écran ; il est écrit toutes les 5 secondes (et en quittant le jeu libre) ;
 ## - un nouveau jour remet tout à zéro (jour local de l'appareil, « AAAA-MM-JJ »).
@@ -11,11 +13,11 @@ extends Node
 ## renvoie vrai quand le temps doit tourner) : dans Ma maison, monde libre ou en train de décorer.
 ## Jamais pendant la révision (Apprendre, Interrogation, le coffre), l'atelier, une pause, l'espace
 ## parents, ni quand l'app est en arrière-plan.
-## Rangé dans la Sauvegarde (clé « temps_jeu » : { date, utilise (secondes), achete (minutes) }).
+## Rangé dans la Sauvegarde (clé « temps_jeu » : { date, utilise (secondes), gagne (minutes) }).
 
 ## Le temps du jour vient de finir pendant le jeu libre (émis une seule fois par épuisement).
 signal temps_fini
-## Le temps restant a changé (une fois par seconde au plus, et après un achat ou un nouveau jour).
+## Le temps restant a changé (une fois par seconde au plus, et après une séance ou un nouveau jour).
 signal temps_change(restant: float)
 
 ## Vrai quand le temps doit tourner (donné par la scène principale) ; vide : jamais.
@@ -47,17 +49,17 @@ func aujourdhui() -> String:
 	return str(horloge.call())
 
 
-## L'état du jour : { date, utilise, achete } (un autre jour enregistré compte pour un jour neuf).
+## L'état du jour : { date, utilise, gagne } (un autre jour enregistré compte pour un jour neuf).
 func etat() -> Dictionary:
 	var t := Sauvegarde.temps_jeu()
 	if str(t.get("date", "")) != aujourdhui():
-		return {"date": aujourdhui(), "utilise": 0.0, "achete": 0}
+		return {"date": aujourdhui(), "utilise": 0.0, "gagne": 0}
 	return t
 
 
-## Minutes de jeu du jour : offertes + achetées.
+## Minutes de jeu du jour : offertes + gagnées par les séances (jamais plus que le plafond).
 func minutes_du_jour() -> int:
-	return Reglages.TEMPS_JEU_OFFERT_MINUTES + int(etat()["achete"])
+	return mini(Reglages.TEMPS_JEU_OFFERT_MINUTES + int(etat()["gagne"]), Reglages.TEMPS_JEU_MAX_MINUTES)
 
 
 ## Secondes qui restent aujourd'hui.
@@ -70,28 +72,26 @@ func peut_jouer() -> bool:
 	return restant() > 0.0
 
 
-## { ok: true } ou { ok: false, raison: « max » | « etoiles » } (achatPossible() de l'app web).
-func achat_possible() -> Dictionary:
-	if minutes_du_jour() + Reglages.TEMPS_JEU_ACHAT_MINUTES > Reglages.TEMPS_JEU_MAX_MINUTES:
-		return {"ok": false, "raison": "max"}
-	if Sauvegarde.etoiles() < Reglages.TEMPS_JEU_ACHAT_PRIX:
-		return {"ok": false, "raison": "etoiles"}
-	return {"ok": true}
+## Minutes qu'une séance terminée donnerait maintenant (5, moins près du plafond, 0 au plafond).
+func minutes_a_gagner() -> int:
+	return clampi(Reglages.TEMPS_JEU_MAX_MINUTES - minutes_du_jour(), 0, Reglages.TEMPS_JEU_SEANCE_MINUTES)
 
 
-## +5 minutes pour 5 étoiles (jamais au-delà de 20 minutes dans la journée). Vrai si c'est fait.
-func acheter() -> bool:
-	if not achat_possible()["ok"] or not Sauvegarde.depenser_etoiles(Reglages.TEMPS_JEU_ACHAT_PRIX):
-		return false
+## Une séance de révision vient de se terminer (une pièce en Apprendre ou en Interrogation, une
+## partie du coffre) : +5 minutes de jeu aujourd'hui, jamais au-delà de 45 minutes par jour. Renvoie
+## les minutes ajoutées (0 au plafond). L'écran de fin les affiche (« +5 min ») avec un son doux.
+func gagner_seance() -> int:
+	var gain := minutes_a_gagner()
+	if gain <= 0:
+		return 0
 	var t := etat()
 	t["utilise"] = float(t["utilise"]) + en_attente
 	en_attente = 0.0
-	t["achete"] = int(t["achete"]) + Reglages.TEMPS_JEU_ACHAT_MINUTES
+	t["gagne"] = int(t["gagne"]) + gain
 	Sauvegarde.garder_temps_jeu(t)
 	_fini_signale = false
-	Sons.jouer("etoiles")
 	temps_change.emit(restant())
-	return true
+	return gain
 
 
 ## Écrit le temps joué en attente (sauver() de l'app web).
@@ -141,7 +141,7 @@ func avancer(delta: float) -> void:
 	if restant() <= 0.0:
 		_signaler_fin()
 		return
-	# Du temps est revenu (achat, nouveau jour) : le prochain épuisement sera signalé.
+	# Du temps est revenu (séance, nouveau jour) : le prochain épuisement sera signalé.
 	_fini_signale = false
 	en_attente += minf(delta, restant())
 	if en_attente >= Reglages.TEMPS_JEU_ECRITURE_SECONDES:
@@ -162,8 +162,8 @@ func _signaler_fin() -> void:
 	temps_fini.emit()
 
 
-## Après la fin signalée, la scène principale ramène la joueuse ; le prochain épuisement (après un
-## achat, ou un autre jour) sera signalé de nouveau.
+## Après la fin signalée, la scène principale ramène la joueuse ; le prochain épuisement (après une
+## séance, ou un autre jour) sera signalé de nouveau.
 func rearmer() -> void:
 	_fini_signale = false
 

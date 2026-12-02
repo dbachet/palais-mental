@@ -153,8 +153,9 @@ func ouvrir_tableau(texture: Texture2D, titre: String) -> void:
 	_ouvrir_image(texture, titre, true)
 
 
-## L'écran de fin de « Apprendre » (finApprendre() de js/revision.js).
-func ouvrir_bravo(nombre: int, etoiles: int, total_etoiles: int) -> void:
+## L'écran de fin de « Apprendre » (finApprendre() de js/revision.js). `minutes` : le temps de jeu
+## gagné par cette séance (TempsJeu.gagner_seance()), « +5 min » discret avec un son doux.
+func ouvrir_bravo(nombre: int, etoiles: int, total_etoiles: int, minutes := 0) -> void:
 	_preparer()
 	type_carte = "bravo"
 	bouton_ecouter.visible = false
@@ -173,9 +174,13 @@ func ouvrir_bravo(nombre: int, etoiles: int, total_etoiles: int) -> void:
 	gain.add_theme_color_override("font_color", Color(0.78, 0.5, 0.05))
 	var total := _ajouter(StyleJeu.texte("Tu as maintenant %d étoiles." % total_etoiles, 32, StyleJeu.TEXTE_DOUX))
 	total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if minutes > 0:
+		_ajouter(StyleJeu.minutes_gagnees(minutes))
 	var indice := _ajouter(StyleJeu.texte("Tu peux encore retourner voir les objets.", 30, StyleJeu.TEXTE_DOUX))
 	indice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_montrer("etoiles")
+	if minutes > 0:
+		StyleJeu.annoncer_minutes(self)
 
 
 func fermer() -> void:

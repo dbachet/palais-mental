@@ -457,6 +457,9 @@ func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
 	rangee.add_child(gain)
 	textes.append(gain.text)
 	_contenu.add_child(rangee)
+	# Temps par séance : « +5 min » discret (r["minutes"], donné par la scène principale).
+	if int(r.get("minutes", 0)) > 0:
+		_ajouter(StyleJeu.minutes_gagnees(int(r["minutes"])))
 	if str(r.get("ligne_niveau", "")) != "":
 		_encadre_niveau(r)
 	if not r.get("monte", false) and not (r.get("coffres", []) as Array).is_empty():
@@ -486,6 +489,8 @@ func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
 		tout.add_theme_color_override("font_color", StyleJeu.VERT)
 	# Liste Ninja : la montée scintillante ; niveau gagné : la petite fanfare ; sinon les étoiles.
 	_montrer("ninja" if r.get("ninja", false) else ("niveau" if r.get("monte", false) else "etoiles"))
+	if int(r.get("minutes", 0)) > 0:
+		StyleJeu.annoncer_minutes(self, 2.6 if r.get("monte", false) and not r.get("ninja", false) else StyleJeu.DELAI_SON_MINUTES)
 
 
 func _encadre(fond: Color, bord: Color) -> PanelContainer:

@@ -113,19 +113,28 @@ const MAISON_MAX := 5
 const CACHETTES_PAR_PIECE := 12
 const PIECES_MAX := 2
 
-# --- TEMPS_JEU (data/lieux.js ; TempsJeu de js/recompenses.js) -------------------
-## Le temps de jeu libre du jour (étape 7). Jouer dans Ma maison (se promener, décorer) le consomme ;
-## apprendre, se rappeler, le coffre et l'atelier jamais.
+# --- Temps de jeu libre du jour (étape 7 ; règle de Damien du 2 déc. 2026) ----------------
+## Avant : la règle de l'app web (TEMPS_JEU de data/lieux.js : 5 min offertes, +5 min pour 5 étoiles,
+## 20 min au plus). Depuis le 2 déc. 2026 (décision de Damien) : 15 minutes offertes chaque jour,
+## +5 minutes par séance de révision terminée, 45 minutes par jour au plus, offertes comprises.
+## Plus aucun achat de minutes contre des étoiles. Jouer dans Ma maison (se promener, décorer) le
+## consomme ; apprendre, s'interroger, le coffre et l'atelier jamais.
+## Une « séance » (TempsJeu.gagner_seance()) : une pièce terminée en Apprendre (tout vu) ou en
+## Interrogation (écran de fin), ou une partie du coffre terminée (QCM ou paires, écran de fin).
 
-## TEMPS_JEU.offertMinutes : minutes offertes chaque jour.
-const TEMPS_JEU_OFFERT_MINUTES := 5
-## TEMPS_JEU.achatMinutes : minutes ajoutées par achat.
-const TEMPS_JEU_ACHAT_MINUTES := 5
-## TEMPS_JEU.achatPrix : étoiles par achat.
-const TEMPS_JEU_ACHAT_PRIX := 5
-## TEMPS_JEU.maxMinutesParJour : offertes + achetées, au plus.
-const TEMPS_JEU_MAX_MINUTES := 20
-## TEMPS_JEU.pauseApresSecondes : sans toucher l'écran, le temps ne compte plus.
+## Minutes offertes au début de chaque jour.
+const TEMPS_JEU_OFFERT_MINUTES := 15
+## Minutes gagnées par séance terminée.
+const TEMPS_JEU_SEANCE_MINUTES := 5
+## Minutes de jeu par jour au plus, offertes comprises.
+const TEMPS_JEU_MAX_MINUTES := 45
+## TEMPS_JEU.pauseApresSecondes (app web) : sans toucher l'écran, le temps ne compte plus.
 const TEMPS_JEU_PAUSE_APRES_SECONDES := 60
-## TempsJeu.tic() : le temps joué est écrit toutes les 5 secondes (enAttente >= 5).
+## TempsJeu.tic() (app web) : le temps joué est écrit toutes les 5 secondes (enAttente >= 5).
 const TEMPS_JEU_ECRITURE_SECONDES := 5
+
+# --- Tout gratuit (décision de Damien, 2 déc. 2026) ----------------------------------------
+
+## Décorer : exemplaires de chaque meuble et de chaque gourmandise, à elle d'emblée (un meuble gagné
+## à un niveau ou un objet trouvé en ajoute un).
+const EXEMPLAIRES_GRATUITS := 3

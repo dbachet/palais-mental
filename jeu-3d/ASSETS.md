@@ -108,7 +108,7 @@ Copiés sans modification depuis les packs (CC0), avec le `License.txt` de chaqu
 
 ## Sons (`assets/sons/`)
 
-Aucun pack : les 23 fichiers WAV (44,1 kHz, mono, 16 bits, 1,3 Mo en tout) sont **synthétisés** par `python3 outils/sons.py` (module standard de Python ; numpy, s'il est là, ne sert qu'aux mesures). Ils sont faits par nous, donc sans licence tierce. Même esprit que l'app web (`playTone()`, `playGlide()`, `playStarSound()`, `playChestSound()` de `js/app.js`, branche `monde-virtuel`) : clochette et marimba sur la gamme pentatonique majeure, attaque lente, petite réverbération, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Joués par l'autoload `Sons` (`scripts/autoload/sons.gd`).
+Aucun pack : les 25 fichiers WAV (44,1 kHz, mono, 16 bits, 1,3 Mo en tout) sont **synthétisés** par `python3 outils/sons.py` (module standard de Python ; numpy, s'il est là, ne sert qu'aux mesures). Ils sont faits par nous, donc sans licence tierce. Même esprit que l'app web (`playTone()`, `playGlide()`, `playStarSound()`, `playChestSound()` de `js/app.js`, branche `monde-virtuel`) : clochette et marimba sur la gamme pentatonique majeure, attaque lente, petite réverbération, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Joués par l'autoload `Sons` (`scripts/autoload/sons.gd`).
 
 | Fichier | Quand |
 |---|---|
@@ -126,12 +126,15 @@ Aucun pack : les 23 fichiers WAV (44,1 kHz, mono, 16 bits, 1,3 Mo en tout) sont 
 | `saut.wav` | le « hop » du saut |
 | `croquer.wav` | une bouchée (Manger, dans Ma maison) |
 | `lampe.wav` | allumer ou éteindre une lampe |
+| `minutes.wav` | « +5 min de jeu » sur l'écran de fin d'une séance (deux notes très douces) |
+| `bonbon.wav` | le petit « tinc » du couvercle de la bonbonnière (« Prendre un bonbon ») |
 | `pas_herbe_1` à `4.wav`, `pas_bois_1` à `4.wav` | bruits de pas très feutrés (désactivés par défaut, réglage dans l'espace parents) |
 
 ## Faits par nous, par code (sans licence tierce)
 
 - `assets/genere/accessoires/` : les 8 accessoires (voir plus haut).
 - `assets/genere/vignettes_maison/` : les 44 vignettes de Décorer (128 px), dessinées une fois par `outils/vignettes_maison.gd` à partir des modèles Kenney ci-dessus.
+- Sans fichier : la bonbonnière (`scripts/jeu/bonbonniere.gd` : cylindre de verre transparent, col, couvercle et bonbons pastel en couleurs de sommets) et les transats du village (`Village._transat()` : boîtes pour les pieds, le cadre, le matelas à rayures et le coussin, fusionnées au décor).
 - `assets/icone/icone.png` : l'icône de l'app (1024 px), dessinée par `python3 outils/icone.py`.
 - `donnees/listes_exemple/` : les 3 listes d'exemple et leur image (`python3 outils/image_exemple.py`).
 - Icônes dessinées (`scripts/ui/icones.gd`), visage kawaii et peau claire (`outils/visages.py`), vignettes de l'atelier (`scripts/ui/vignettes.gd`).

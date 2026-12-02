@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## L'étape 6 : garde-robe (catalogue, achats, tenue gardée), accessoires, visage kawaii, budget du
+## L'étape 6 : garde-robe (catalogue, tout gratuit depuis le 2 déc. 2026, tenue gardée), accessoires, visage kawaii, budget du
 ## personnage et atelier (dans « Ma maison », le monde figé).
 ## La Sauvegarde est redirigée vers user://tests_garde_robe/… le temps de chaque test.
 
@@ -43,7 +43,7 @@ func test_catalogue_valide() -> void:
 			verifier(id != "" and not ids.has(id), "%s : identifiant « %s » unique" % [categorie, id])
 			ids[id] = true
 			verifier(str(e.get("nom", "")) != "", "%s:%s a un nom" % [categorie, id])
-			verifier(int(e.get("prix", -1)) >= 0, "%s:%s a un prix" % [categorie, id])
+			verifier(not e.has("prix"), "%s:%s n'a plus de prix (tout est gratuit)" % [categorie, id])
 	verifier(GardeRobe.liste("couleur").size() == 12, "12 couleurs pastel")
 	verifier(GardeRobe.liste("peau").size() == 4, "4 teintes de peau")
 	verifier(GardeRobe.liste("coiffure").size() >= 3, "3 coiffures ou plus")
@@ -56,13 +56,13 @@ func test_catalogue_valide() -> void:
 		verifier(PersonnageQuaternius.COIFFURES.has(str(e["id"])), "coiffure %s connue du personnage" % e["id"])
 	for e: Dictionary in GardeRobe.liste("accessoire"):
 		verifier(str(e["id"]) in Accessoires.NOMS, "accessoire %s construit par Accessoires" % e["id"])
-	# Un kit de départ gratuit, et des choses à gagner.
-	for categorie in ["couleur", "haut", "bas", "chaussures", "coiffure", "accessoire", "tenue"]:
-		var gratuits := GardeRobe.liste(categorie).filter(func(e: Dictionary) -> bool: return int(e["prix"]) == 0)
-		var payants := GardeRobe.liste(categorie).filter(func(e: Dictionary) -> bool: return int(e["prix"]) > 0)
-		verifier(not gratuits.is_empty() and not payants.is_empty(), "%s : du gratuit et du payant" % categorie)
+	# Tout est gratuit : chaque élément du catalogue est à elle, sans étoiles.
 	_rediriger()
-	verifier(GardeRobe.manquants(GardeRobe.tenue_defaut()).is_empty(), "la tenue de départ est à elle")
+	verifier(Sauvegarde.etoiles() == 0, "sauvegarde neuve : 0 étoile")
+	for categorie: String in GardeRobe.SECTIONS:
+		for e: Dictionary in GardeRobe.liste(categorie):
+			verifier(GardeRobe.possede(categorie, str(e["id"])), "%s:%s est à elle" % [categorie, e["id"]])
+	verifier(not GardeRobe.possede("accessoire", "inconnu"), "un élément inconnu n'existe pas")
 	_remettre()
 
 
@@ -239,49 +239,11 @@ func test_tete_pleine_de_dos() -> void:
 
 
 # ---------------------------------------------------------------------------------------
-# Achats, tenue gardée, migration
+# Tenue gardée, migration
 # ---------------------------------------------------------------------------------------
-
-func test_achat() -> void:
-	_rediriger()
-	var depart := Sauvegarde.etoiles()
-	verifier(depart == 0, "sauvegarde neuve : 0 étoile")
-	verifier(GardeRobe.possede("accessoire", "noeud"), "le nœud (gratuit) est à elle d'emblée")
-	verifier(not GardeRobe.possede("accessoire", "lunettes"), "les lunettes ne sont pas à elle")
-	verifier(not GardeRobe.acheter("accessoire", "lunettes"), "pas d'achat sans étoiles")
-	verifier(not GardeRobe.possede("accessoire", "lunettes") and Sauvegarde.etoiles() == 0, "rien n'a changé")
-	Sauvegarde.ajouter_etoiles(12)
-	var prix := GardeRobe.prix("accessoire", "lunettes")
-	verifier(GardeRobe.acheter("accessoire", "lunettes"), "achat avec assez d'étoiles")
-	verifier(Sauvegarde.etoiles() == 12 - prix, "étoiles débitées (%d)" % Sauvegarde.etoiles())
-	verifier(GardeRobe.possede("accessoire", "lunettes"), "les lunettes sont à elle")
-	verifier(GardeRobe.possede("couleur", str(GardeRobe.element("accessoire", "lunettes")["couleur"])), "avec leur couleur d'origine")
-	verifier(not GardeRobe.acheter("accessoire", "lunettes"), "pas deux fois le même achat")
-	verifier(Sauvegarde.etoiles() == 12 - prix, "pas de second débit")
-	verifier(not GardeRobe.acheter("accessoire", "inconnu"), "élément inconnu : refusé")
-	# Une tenue complète donne ses pièces et ses couleurs.
-	Sauvegarde.ajouter_etoiles(100)
-	verifier(GardeRobe.acheter("tenue", "exploratrice"), "tenue complète achetée")
-	var e := GardeRobe.element("tenue", "exploratrice")
-	for emplacement in PersonnageQuaternius.EMPLACEMENTS:
-		verifier(GardeRobe.possede(emplacement, str(e[emplacement])), "la tenue donne le %s" % emplacement)
-	verifier(GardeRobe.manquants(GardeRobe.avec_tenue_complete(GardeRobe.tenue_defaut(), "exploratrice")).is_empty(),
-			"la tenue complète se porte sans autre achat")
-	# Relu après redémarrage.
-	var relue: Node = SauvegardeScript.new()
-	relue.demarrage_auto = false
-	add_child(relue)
-	relue.utiliser(_dossier + "sauvegarde.json")
-	verifier(relue.possede("accessoire:lunettes") and relue.etoiles() == Sauvegarde.etoiles(), "achats et étoiles écrits")
-	relue.free()
-	_remettre()
-
 
 func test_tenue_gardee_apres_redemarrage() -> void:
 	_rediriger()
-	Sauvegarde.ajouter_etoiles(100)
-	GardeRobe.acheter("coiffure", "raie")
-	GardeRobe.acheter("accessoire", "couronne")
 	var t := GardeRobe.tenue_defaut()
 	t["coiffure"] = "raie"
 	t["accessoires"] = ["couronne", "noeud"]
@@ -320,10 +282,11 @@ func test_migration_schema_2_vers_3() -> void:
 	verifier(s.etoiles() == 17 and s.quantite("cupcake") == 1 and s.nombre_meubles("lamp") == 1, "le reste est gardé")
 	verifier(s.donnees["garde_robe"] == {"achats": [], "tenue": {}}, "garde-robe vide ajoutée")
 	verifier(GardeRobe.tenue_propre(s.tenue()) == GardeRobe.tenue_defaut(), "tenue de départ")
-	verifier(s.acheter(["accessoire:sac"], 12) and s.etoiles() == 5, "achat possible après migration")
+	s.garder_tenue({"coiffure": "raie"})
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["garde_robe"]["achats"] == ["accessoire:sac"], "écrite au schéma actuel")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["garde_robe"]["tenue"] == {"coiffure": "raie"}
+			and int(lu["etoiles"]) == 17, "écrite au schéma actuel, étoiles gardées")
 
 
 # ---------------------------------------------------------------------------------------
@@ -369,25 +332,24 @@ func test_atelier_fige_le_monde() -> void:
 		verifier(atelier.onglet == o and atelier.get_node_or_null("Panneau") != null, "onglet %s" % o)
 		var cartes := atelier.find_children("Carte_*", "Button", true, false)
 		verifier(cartes.size() >= 4, "onglet %s : des vignettes (%d)" % [o, cartes.size()])
-	# Essai immédiat d'une pièce qui n'est pas à elle : portée, mais pas gardée.
+	# Tout est gratuit : ni prix, ni « Acheter », ni confirmation ; le compteur d'étoiles reste.
+	verifier(atelier.find_child("Acheter", true, false) == null and atelier.find_child("Confirmation", true, false) == null,
+			"plus de bouton « Acheter » ni de confirmation")
+	verifier((atelier.find_child("Etoiles", true, false) as Label).visible, "le compteur d'étoiles reste visible")
+	for o in Atelier.ONGLETS:
+		atelier.montrer_onglet(o)
+		for c: Button in atelier.find_children("Carte_*", "Button", true, false):
+			verifier(RegEx.create_from_string("\\d+\\s*étoile").search(c.text) == null and not c.text.contains("à toi") and not c.text.contains("\n"),
+					"onglet %s : la carte ne montre que le nom (%s)" % [o, c.text.replace("\n", " / ")])
+	# Essai immédiat de n'importe quelle pièce, gardée sans étoiles.
 	atelier.montrer_onglet("accessoires")
 	atelier.choisir("accessoire", "couronne")
 	var p := modele.personnage
 	verifier(p.accessoires.any(func(a: Array) -> bool: return a[0] == "couronne"), "la couronne est essayée")
-	verifier(not atelier.bouton_acheter.disabled, "« Acheter » proposé")
-	atelier.demander_achat()
-	verifier(not atelier.get_node("Confirmation").visible, "pas de confirmation sans étoiles")
-	verifier(not atelier.garder(), "« Garder » refusé tant que la couronne n'est pas achetée")
-	verifier(GardeRobe.tenue_portee()["accessoires"].is_empty(), "la tenue gardée n'a pas changé")
-	# Avec des étoiles : confirmation, achat, garder.
-	Sauvegarde.ajouter_etoiles(20)
-	atelier.demander_achat()
-	verifier(atelier.get_node("Confirmation").visible, "confirmation de l'achat")
-	atelier.confirmer_achat()
-	verifier(GardeRobe.possede("accessoire", "couronne") and Sauvegarde.etoiles() == 20 - GardeRobe.prix("accessoire", "couronne"),
-			"couronne achetée, étoiles débitées")
-	verifier(atelier.garder(), "« Garder cette tenue »")
+	verifier(Sauvegarde.etoiles() == 0, "sans aucune étoile")
+	verifier(atelier.garder(), "« Garder cette tenue » sans rien acheter")
 	verifier(GardeRobe.tenue_portee()["accessoires"] == ["couronne"], "la couronne est gardée")
+	verifier(Sauvegarde.etoiles() == 0, "aucune étoile dépensée")
 	# Un essai non gardé disparaît en fermant.
 	atelier.choisir("coiffure", "longs")
 	verifier(p.coiffure == "longs", "coiffure essayée")

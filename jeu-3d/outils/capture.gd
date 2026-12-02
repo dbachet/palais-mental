@@ -37,12 +37,12 @@ extends SceneTree
 ##   coffre=1                            entre dans la maison 1 en mode « Le coffre » et ouvre le coffre
 ##   jeu=qcm|paires                      commence ce jeu dans le coffre (graine fixe)
 ##   coups=1                             QCM : une mauvaise bulle touchée ; Paires : une paire trouvée et une tuile choisie
+##   coups=fin                           QCM : toutes les bonnes bulles, jusqu'à l'écran de fin (« +5 min de jeu »)
 ##   etoiles=40                          donne 40 étoiles (étape 6 : l'atelier)
 ##   tenue=exploratrice                  la joueuse porte (et garde) cette tenue complète du catalogue
 ##   accessoires=noeud,sac               …avec ces accessoires (gardés aussi)
 ##   atelier=vetements|coiffure|accessoires|maquillage|couleurs   entre dans « Ma maison » et ouvre l'atelier sur cet onglet
 ##   essai=accessoire:couronne           à l'atelier : essaie cet élément (plusieurs, séparés par des virgules)
-##   acheter=1                           à l'atelier : demande l'achat du dernier élément essayé (confirmation)
 ##   tourne=60                           à l'atelier : la fille tournée de 60° (comme au doigt ; « De face » visible)
 ##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
@@ -61,6 +61,9 @@ extends SceneTree
 ##   saut=0.4                            fait sauter la joueuse, puis capture 0,4 s après le décollage
 ##   utiliser=manger|s_asseoir|s_allonger|allumer|toucher   Ma maison (avec meublee= ou empiler=) : la
 ##                                       joueuse se sert du premier objet de ce genre (ActionsMaison)
+##                                       Aussi « bonbon » (maison avec une bonbonnière, avec entrer=2)
+##                                       et, dans le village, « s_asseoir » (bancs) et « s_allonger » (transats)
+##   siege=banc:3                        …l'élément de cet identifiant (bancs « banc:N », transats « transat:N »)
 ##   apres=1.0                           …et la capture est prise 1 s après (temps du jeu) ; -1 : elle
 ##                                       s'approche seulement (le gros bouton propose l'action)
 ##   face=20                             …caméra devant elle (20° de côté), sans recentrage
@@ -76,10 +79,10 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
 		"resultats": "0", "coffre": "", "jeu": "", "coups": "0",
 		"niveau": "", "saisie": "", "valider": "0",
-		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0",
+		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
-		"voix_simulees": "0", "maison": "", "tourne": ""}
+		"voix_simulees": "0", "maison": "", "tourne": "", "siege": ""}
 
 
 func _initialize() -> void:
@@ -251,16 +254,18 @@ func _camera_maison(principal: Node) -> void:
 
 ## Retour iPad (manger, s'asseoir…) : la joueuse va près du premier objet de ce genre et s'en sert.
 func _utiliser(principal: Node) -> void:
-	var actions = principal.actions_maison
+	var actions = principal.actions_en_cours()
 	if actions == null:
-		print("ÉCHEC : utiliser= demande Ma maison (meublee= ou empiler=)")
+		print("ÉCHEC : utiliser= demande Ma maison, une maison avec une bonbonnière, ou le village")
 		return
 	var joueuse = principal.get_node("Joueuse")
 	for k in actions.elements.size():
 		var e: Dictionary = actions.elements[k]
 		if e["action"] != _options["utiliser"]:
 			continue
-		var b: AABB = e["boite"]
+		if _options["siege"] != "" and e["id"] != _options["siege"]:
+			continue
+		var b: AABB = e.get("support", e["boite"])
 		var devant: Vector3 = e["devant"]
 		joueuse.global_position = actions.to_global(Vector3(b.get_center().x, 0.0, b.get_center().z) + devant * (maxf(b.size.x, b.size.z) * 0.5 + 0.6))
 		joueuse.rotation.y = atan2(-devant.x, -devant.z)
@@ -292,7 +297,7 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 	if _options["temps"] != "":
 		var restant := float(_options["temps"])
 		sauvegarde.garder_temps_jeu({"date": temps_jeu.aujourdhui(),
-				"utilise": Reglages.TEMPS_JEU_OFFERT_MINUTES * 60.0 - restant, "achete": 0})
+				"utilise": Reglages.TEMPS_JEU_OFFERT_MINUTES * 60.0 - restant, "gagne": 0})
 	if _options["porte6"] == "1":
 		principal.demander_entree(6)
 		return
@@ -376,8 +381,6 @@ func _atelier(principal: Node) -> void:
 		for e in str(_options["essai"]).split(","):
 			var ci: PackedStringArray = e.split(":")
 			a.choisir(ci[0], ci[1])
-	if _options["acheter"] == "1":
-		a.demander_achat()
 
 
 ## Les options du mode « Apprendre » : cartes vues, carte ouverte, tableau, écran de fin.
@@ -466,6 +469,12 @@ func _coffre(principal: Node) -> void:
 	if _options["jeu"] == "":
 		return
 	jeu.commencer(str(_options["jeu"]), 7)
+	if _options["coups"] == "fin" and _options["jeu"] == "qcm":
+		var garde := 0
+		while jeu.ecran == "qcm" and garde < 40:
+			garde += 1
+			jeu.choisir(jeu.partie.indice_bonne())
+			jeu.suivant()
 	if _options["coups"] == "1":
 		if _options["jeu"] == "qcm":
 			jeu.choisir((jeu.partie.indice_bonne() + 1) % 4)

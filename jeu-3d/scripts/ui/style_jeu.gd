@@ -16,6 +16,8 @@ const VERT := Color(0.2, 0.55, 0.35)
 const TAILLE := 32
 ## Espace ajouté entre deux lignes, en pixels (≈ 1,4 × la taille du texte en tout).
 const INTERLIGNE := 13
+## Le son « minutes » part ce temps (s) après celui de l'écran de fin (les étoiles durent 0,95 s).
+const DELAI_SON_MINUTES := 1.0
 
 
 static func texte(contenu: String, taille := TAILLE, couleur := TEXTE) -> Label:
@@ -27,6 +29,24 @@ static func texte(contenu: String, taille := TAILLE, couleur := TEXTE) -> Label:
 	etiquette.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	etiquette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return etiquette
+
+
+## « +5 min » discret de fin de séance (temps par séance, 2 déc. 2026) : le temps de jeu gagné pour
+## Ma maison. Le son doux « minutes » part juste après (StyleJeu.annoncer_minutes()).
+static func minutes_gagnees(minutes: int) -> Label:
+	var etiquette := texte("+%d min de jeu" % minutes, 28, Color(0.26, 0.5, 0.46))
+	etiquette.name = "MinutesGagnees"
+	etiquette.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return etiquette
+
+
+## Le petit son des minutes gagnées, après le son de l'écran de fin (monde figé compris).
+static func annoncer_minutes(noeud: Node, delai := DELAI_SON_MINUTES) -> void:
+	if not noeud.is_inside_tree():
+		return
+	var sons := noeud.get_node_or_null("/root/Sons")
+	if sons:
+		noeud.get_tree().create_timer(delai, true).timeout.connect(sons.jouer.bind("minutes"))
 
 
 static func titre(contenu: String, taille := 44) -> Label:

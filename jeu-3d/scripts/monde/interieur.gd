@@ -53,6 +53,10 @@ var obstacles: Array[Dictionary] = []
 var miroir := Vector3.INF
 ## Rotation du miroir (radians) : il regarde vers Basis(UP, angle_miroir).z.
 var angle_miroir := 0.0
+## La bonbonnière (demande de l'enfant, 2 déc. 2026) : {} s'il n'y en a pas, sinon { position (centre
+## de sa base, repère de la pièce), boite (AABB du bocal), support (AABB du meuble qui la porte),
+## devant (direction du devant du meuble) }. Clé « bonbonniere » de la section de la pièce.
+var bonbonniere := {}
 var porte: Area3D
 ## Les pièces prévues par le fichier (seule la première est construite pour l'instant).
 var pieces: PackedStringArray = []
@@ -106,6 +110,7 @@ func _construire_piece(section: String) -> void:
 	_construire_meubles(section)
 	_construire_cachettes(section)
 	_construire_miroir(section)
+	_construire_bonbonniere(section)
 	_construire_collisions_murs()
 	_lire_tableaux(section)
 
@@ -382,6 +387,25 @@ func _construire_miroir(section: String) -> void:
 	noeud.rotation.y = angle
 	_collisions.add_child(noeud)
 	obstacles.append({"type": "boite", "centre": p, "demi": Vector2(0.48, 0.2), "angle": angle})
+
+
+# --- Bonbonnière (demande de l'enfant) ------------------------------------------------
+
+## « bonbonniere={"meuble": id du meuble qui la porte, "position": Vector3(x, hauteur du dessus, z)} ».
+func _construire_bonbonniere(section: String) -> void:
+	if not _cfg.has_section_key(section, "bonbonniere"):
+		return
+	var d: Dictionary = _cfg.get_value(section, "bonbonniere")
+	var p: Vector3 = d.get("position", Vector3.ZERO)
+	var support := meuble(str(d.get("meuble", "")))
+	var b := Bonbonniere.creer()
+	b.position = p
+	add_child(b)
+	var devant := Vector3.BACK
+	if not support.is_empty():
+		devant = (support["transformation"] as Transform3D).basis.z
+	var boite := Transform3D(Basis.IDENTITY, p) * Bonbonniere.boite()
+	bonbonniere = {"position": p, "boite": boite, "support": support.get("boite", boite), "devant": devant}
 
 
 # --- Places des tableaux (étape 4) -----------------------------------------------

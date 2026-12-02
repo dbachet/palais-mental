@@ -291,6 +291,21 @@ def sons():
     p = poser(p, note(SOL5, 0.45, 0.45, CLOCHETTE, attaque=0.02), 0.1)
     s["lampe"] = finir(p, -24, 0.6)
 
+    # Minutes de jeu gagnées (fin d'une séance, 2 déc. 2026) : deux notes douces et rondes qui se
+    # posent (sol 5 puis do 5, comme un « ding-dong » d'horloge feutré), plus bas que les étoiles.
+    p = silence(0.9)
+    p = poser(p, note(SOL5, 0.6, 0.7, DOUX, attaque=0.02, extinction=0.2), 0.0)
+    p = poser(p, note(DO5, 0.7, 0.8, DOUX, attaque=0.02, extinction=0.24), 0.16)
+    s["minutes"] = finir(p, -25, 0.9)
+
+    # Bonbon (bonbonnière, 2 déc. 2026) : le couvercle de verre qu'on soulève, un petit « tinc » de
+    # clochette très doux (mi 6) sur un souffle feutré, puis un sol 5 léger.
+    p = silence(0.5)
+    p = poser(p, bruit_feutre(0.05, 1600, 0.2, graine=51, attaque=0.012, extinction=0.01), 0.0)
+    p = poser(p, note(MI6, 0.35, 0.55, CLOCHETTE, attaque=0.012), 0.02)
+    p = poser(p, note(SOL5, 0.4, 0.4, DOUX, attaque=0.02), 0.1)
+    s["bonbon"] = finir(p, -27, 0.5)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

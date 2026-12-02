@@ -251,9 +251,7 @@ func test_formes_de_tete_au_catalogue() -> void:
 	verifier(formes.size() >= 3 and formes.size() <= 4, "3 ou 4 formes de tête (%d)" % formes.size())
 	for e: Dictionary in formes:
 		verifier(PersonnageQuaternius.FORMES_TETE.has(str(e["id"])), "forme %s connue du personnage" % e["id"])
-	verifier(GardeRobe.possede("tete", "ronde") or GardeRobe.prix("tete", "ronde") == 0, "la tête ronde (d'origine) est gratuite")
-	var payantes := formes.filter(func(e: Dictionary) -> bool: return int(e["prix"]) > 0)
-	verifier(not payantes.is_empty(), "des formes à acheter en étoiles")
+	verifier(formes.all(func(e: Dictionary) -> bool: return GardeRobe.possede("tete", str(e["id"]))), "toutes les formes sont gratuites")
 	verifier(GardeRobe.tenue_defaut()["tete"] == "ronde", "tenue de départ : tête ronde")
 	var ancienne := GardeRobe.tenue_defaut()
 	ancienne.erase("tete")
@@ -270,8 +268,7 @@ func test_formes_de_tete_au_catalogue() -> void:
 
 func test_forme_de_tete_sauvegardee_et_relue() -> void:
 	_rediriger()
-	Sauvegarde.ajouter_etoiles(20)
-	verifier(GardeRobe.acheter("tete", "coeur"), "la tête en cœur s'achète")
+	verifier(GardeRobe.possede("tete", "coeur"), "la tête en cœur est à elle (gratuite)")
 	var t := GardeRobe.tenue_portee()
 	t["tete"] = "coeur"
 	Sauvegarde.garder_tenue(GardeRobe.tenue_propre(t))
@@ -377,7 +374,7 @@ func _profondeur_tete(p: PersonnageQuaternius) -> float:
 	return (z_max - z_min) * p.scale.z
 
 
-## L'atelier : l'onglet « Visage » montre les formes ; essayer, acheter, garder.
+## L'atelier : l'onglet « Visage » montre les formes ; essayer, garder (tout est gratuit).
 func test_atelier_formes_de_tete() -> void:
 	_rediriger()
 	var principal: Node = await charger_principal()
@@ -398,17 +395,12 @@ func test_atelier_formes_de_tete() -> void:
 	verifier(p.forme_tete == "ovale", "essai immédiat de la forme ovale")
 	atelier.choisir("tete", "coeur")
 	verifier(p.forme_tete == "coeur", "essai de la forme en cœur")
-	verifier(not atelier.garder(), "pas de tenue gardée sans avoir acheté la forme en cœur")
-	Sauvegarde.ajouter_etoiles(GardeRobe.prix("tete", "coeur"))
-	atelier.demander_achat()
-	atelier.confirmer_achat()
-	verifier(GardeRobe.possede("tete", "coeur") and Sauvegarde.etoiles() == 0, "forme en cœur achetée")
-	verifier(atelier.garder(), "tenue gardée")
+	verifier(atelier.garder() and Sauvegarde.etoiles() == 0, "tenue gardée, sans étoiles")
 	verifier(GardeRobe.tenue_portee()["tete"] == "coeur", "la forme est gardée avec la tenue")
 	atelier.fermer()
 	verifier(p.forme_tete == "coeur", "elle garde sa tête en cœur après l'atelier")
 	principal.free()
 	_remettre()
-	# Les sons de l'achat ne doivent pas jouer encore à la sortie du lanceur.
+	# Les sons de l'atelier ne doivent pas jouer encore à la sortie du lanceur.
 	Sons.arreter()
 	await _attendre(0.2)

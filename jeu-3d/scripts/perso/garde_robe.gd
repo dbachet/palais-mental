@@ -1,7 +1,8 @@
 class_name GardeRobe
 extends RefCounted
-## La garde-robe de l'atelier (étape 6) : catalogue (donnees/garde_robe.cfg), prix, achats et
-## tenue portée. Les achats et la tenue sont dans la Sauvegarde (schéma 3, clé « garde_robe »).
+## La garde-robe de l'atelier (étape 6) : catalogue (donnees/garde_robe.cfg) et tenue portée.
+## Tout est gratuit (décision de Damien, 2 déc. 2026) : plus de prix ni d'achat. La tenue est dans
+## la Sauvegarde (clé « garde_robe »).
 ##
 ## Une tenue est un dictionnaire (identifiants du catalogue) :
 ##   { "haut": "tunique", "bas": "pantalon", "chaussures": "bottines", "coiffure": "chignons",
@@ -12,7 +13,7 @@ extends RefCounted
 ##     "peau": "claire",
 ##     "tete": "ronde",                                             (forme de la tête, retour iPad)
 ##     "maquillage": { "fard": "" ou id, "blush": id, "levres": "" ou id, "paillettes": bool } }
-## Catégories (et clés d'achat « catégorie:id ») : couleur, cheveux, peau, haut, bas, chaussures,
+## Catégories : couleur, cheveux, peau, haut, bas, chaussures,
 ## tenue, coiffure, accessoire, fard, blush, levres, paillettes, tete (forme de la tête).
 
 const FICHIER := "res://donnees/garde_robe.cfg"
@@ -64,38 +65,14 @@ static func existe(categorie: String, id: String) -> bool:
 	return not element(categorie, id).is_empty()
 
 
-static func prix(categorie: String, id: String) -> int:
-	return int(element(categorie, id).get("prix", 0))
-
-
 static func cle(categorie: String, id: String) -> String:
 	return "%s:%s" % [categorie, id]
 
 
-## Possédé : gratuit (kit de départ) ou acheté.
+## Tout est gratuit (décision de Damien, 2 déc. 2026) : chaque élément du catalogue est à elle.
+## Les achats d'avant (« garde_robe.achats » de la sauvegarde) sont gardés tels quels, sans effet.
 static func possede(categorie: String, id: String) -> bool:
-	if not existe(categorie, id):
-		return false
-	return prix(categorie, id) == 0 or sauvegarde().possede(cle(categorie, id))
-
-
-## Achète un élément avec les étoiles. Faux (rien ne change) s'il est déjà possédé, inconnu, ou
-## s'il n'y a pas assez d'étoiles. Une tenue complète donne aussi ses pièces et ses couleurs, un
-## accessoire sa couleur d'origine.
-static func acheter(categorie: String, id: String) -> bool:
-	if not existe(categorie, id) or possede(categorie, id):
-		return false
-	var cles := [cle(categorie, id)]
-	if categorie == "tenue":
-		var e := element(categorie, id)
-		for emplacement in PersonnageQuaternius.EMPLACEMENTS:
-			cles.append(cle(emplacement, str(e[emplacement])))
-		for partie: String in e.get("couleurs", {}):
-			cles.append(cle("couleur", str(e["couleurs"][partie])))
-	elif categorie == "accessoire" and existe("couleur", str(element(categorie, id).get("couleur", ""))):
-		# Un accessoire arrive avec sa couleur d'origine.
-		cles.append(cle("couleur", str(element(categorie, id)["couleur"])))
-	return sauvegarde().acheter(cles, prix(categorie, id))
+	return existe(categorie, id)
 
 
 # ---------------------------------------------------------------------------------------
@@ -186,22 +163,6 @@ static func elements_de(t: Dictionary) -> Array:
 	if mq["paillettes"]:
 		r.append(["paillettes", "paillettes"])
 	return r
-
-
-## Ce que la tenue utilise sans le posséder (à acheter avant de la garder), sans doublon.
-static func manquants(t: Dictionary) -> Array:
-	var r: Array = []
-	for e: Array in elements_de(t):
-		if not possede(e[0], e[1]) and not r.has(e):
-			r.append(e)
-	return r
-
-
-static func cout(elements: Array) -> int:
-	var total := 0
-	for e: Array in elements:
-		total += prix(e[0], e[1])
-	return total
 
 
 static func couleur(categorie: String, id: String, defaut := Color.WHITE) -> Color:

@@ -2,9 +2,11 @@ class_name MaMaison
 extends Node3D
 ## Ma maison meublée (jeu libre, étape 7 ; PLAN §3) : une grille posée sur le sol de la maison 6,
 ## où elle pose ses meubles et ses objets.
-## - L'inventaire : les meubles offerts d'emblée (`offerts` de la section [meubler] de
-##   maison_6.cfg, un de chaque), les meubles gagnés aux niveaux (Sauvegarde.meubles) et les
-##   objets vus en Apprendre ou dans un coffre rare (Sauvegarde.sac). On ne pose pas plus
+## - L'inventaire : tout est gratuit (décision de Damien, 2 déc. 2026). Chaque meuble (`offerts`
+##   de la section [meubler] de maison_6.cfg et tous les meubles de Recompenses.MEUBLES) et chaque
+##   gourmandise du Food Kit est à elle en Reglages.EXEMPLAIRES_GRATUITS exemplaires ; un meuble
+##   gagné à un niveau (Sauvegarde.meubles) ou un objet vu en Apprendre ou dans un coffre rare
+##   (Sauvegarde.sac) en ajoute un de plus : la récompense reste visible. On ne pose pas plus
 ##   d'exemplaires qu'on en a.
 ## - Une case porte un seul objet au sol. Les cases prises par un meuble fixe, le miroir et la place
 ##   de l'atelier devant lui, la porte et l'entrée ne sont jamais proposées au sol.
@@ -196,7 +198,8 @@ func _calculer_dessus_fixes() -> void:
 	var section := interieur.pieces[0] if not interieur.pieces.is_empty() else "rez"
 	var echelle_generale: float = cfg.get_value(section, "echelle_meubles", 1.7)
 	for m: Dictionary in cfg.get_value(section, "meubles", []):
-		if not SUPPORTS.has(str(m["modele"])):
+		# « support »: false (la table de la bonbonnière) : rien ne se pose dessus.
+		if not SUPPORTS.has(str(m["modele"])) or not bool(m.get("support", true)):
 			continue
 		var chemin := Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
 		var t := interieur.transformation_meuble(m, Assembleur.boite_modele(chemin), echelle_generale * float(m.get("echelle", 1.0)))
@@ -271,11 +274,11 @@ func total(cle: String) -> int:
 	var gi := decouper(cle)
 	match gi[0]:
 		"offert":
-			return 1 if offerts.has(gi[1]) else 0
+			return Reglages.EXEMPLAIRES_GRATUITS if offerts.has(gi[1]) else 0
 		"meuble":
-			return Sauvegarde.nombre_meubles(gi[1]) if Recompenses.MEUBLES.has(gi[1]) else 0
+			return Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.nombre_meubles(gi[1]) if Recompenses.MEUBLES.has(gi[1]) else 0
 		"objet":
-			return Sauvegarde.quantite(gi[1]) if ObjetsATrouver.NOMS.has(gi[1]) else 0
+			return Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.quantite(gi[1]) if ObjetsATrouver.NOMS.has(gi[1]) else 0
 	return 0
 
 
@@ -292,7 +295,8 @@ func disponibles(cle: String) -> int:
 	return total(cle) - poses(cle)
 
 
-## Tout ce qu'elle a : [{ cle, nom, total, libres }], meubles offerts, puis gagnés, puis objets.
+## Tout ce qu'elle a (tout est gratuit) : [{ cle, nom, total, libres }], les meubles de la maison
+## (offerts), puis les autres meubles, puis les gourmandises.
 func inventaire() -> Array[Dictionary]:
 	var cles: Array[String] = []
 	for id in offerts:
@@ -300,11 +304,9 @@ func inventaire() -> Array[Dictionary]:
 	var meubles := Recompenses.MEUBLES.keys()
 	meubles.sort()
 	for id: String in meubles:
-		if Sauvegarde.nombre_meubles(id) > 0:
-			cles.append("meuble:" + id)
+		cles.append("meuble:" + id)
 	for id: String in ObjetsATrouver.catalogue():
-		if Sauvegarde.quantite(id) > 0:
-			cles.append("objet:" + id)
+		cles.append("objet:" + id)
 	var liste: Array[Dictionary] = []
 	for cle in cles:
 		liste.append({"cle": cle, "nom": nom(cle), "total": total(cle), "libres": disponibles(cle)})

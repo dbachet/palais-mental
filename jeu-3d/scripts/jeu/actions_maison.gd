@@ -18,6 +18,15 @@ extends Node3D
 ## Rien n'est écrit dans la sauvegarde (lampes allumées comprises : c'est du jeu libre). Figer le
 ## monde (décorer, atelier, panneau du temps…) ou sortir arrête l'action en cours (arreter()).
 ## Le nœud est un enfant de l'intérieur, sans transformation : ses positions sont celles de la pièce.
+##
+## Demandes de l'enfant (2 déc. 2026) : la même logique sert aussi
+## - dans le village (creer_village()) : s'asseoir sur les bancs de la place (« S'asseoir », face à
+##   la fontaine) et s'allonger sur les transats (près de la mare et dans le jardin de Ma maison) ;
+##   le nœud est alors un enfant du village (repère du monde) ;
+## - pour les bonbonnières (Interieur.bonbonniere) : « Prendre un bonbon » (animation Manger, un
+##   bonbon dans la main, son doux « bonbon »), dans Ma maison et dans les maisons de révision
+##   qui en ont une (creer_maison() : seulement la bonbonnière, rien d'autre ne change dans la
+##   révision). Rien n'est écrit, rien ne change dans le sac ni dans la révision.
 ## Se lever (retour iPad : sur une chaise face au mur, elle se relevait dans le mur et tombait
 ## dans le vide) : la place où elle se relève est cherchée au moment de se lever (place_debout()),
 ## devant le siège, puis sur les côtés, derrière, puis là où elle était avant de s'asseoir, et
@@ -26,9 +35,15 @@ extends Node3D
 
 ## Les actions, et le texte du gros bouton.
 const LIBELLES := {"manger": "Manger", "s_asseoir": "S'asseoir", "s_allonger": "S'allonger",
-		"allumer": "Allumer", "eteindre": "Éteindre", "toucher": "Toucher", "se_lever": "Se lever"}
+		"allumer": "Allumer", "eteindre": "Éteindre", "toucher": "Toucher", "se_lever": "Se lever",
+		"bonbon": "Prendre un bonbon"}
+## Les actions qui passent avant le meuble qui porte l'objet (gros bouton) : PRIORITE.
+const AVANT_LE_MEUBLE: PackedStringArray = ["manger", "bonbon"]
 ## Distance (m, à plat) à l'objet en dessous de laquelle le bouton apparaît.
 const PORTEE := 2.0
+## Dehors (bancs, transats) : plus près, pour que « S'asseoir » ne s'affiche pas dès qu'on traverse
+## la place (le départ est à 1,7 m d'un banc).
+const PORTEE_DEHORS := 1.3
 ## Avance (m) donnée aux gourmandises et aux objets posés sur un meuble pour le gros bouton.
 const PRIORITE := 0.4
 ## Les modèles (Furniture Kit) de chaque action ; les tapis n'en ont pas.
@@ -64,12 +79,24 @@ const RESTE_BOUCHEES: Array[float] = [0.72, 0.48, 0.25]
 const LAMPES_MAX := 3
 const COULEUR_LAMPE := Color(1.0, 0.8, 0.52)
 
+## Ma maison (objets posés et meubles fixes), ou null (maison de révision, village).
 var ma_maison: MaMaison
+## La pièce (null dans le village).
 var interieur: Interieur
 var joueuse: Joueuse
+## Où elle peut se relever (x, z dans le repère du nœud) : la pièce moins une marge le long des
+## murs, ou le village moins une marge le long de ses bords.
+var zone := Rect2()
+## Les éléments donnés de l'extérieur (bancs et transats du village), même format que `elements`.
+var externes: Array[Dictionary] = []
+## Distance (m) en dessous de laquelle le gros bouton apparaît (PORTEE, PORTEE_DEHORS dans le village).
+var portee := PORTEE
 ## Ce dont on peut se servir : [{ id, action, modele, boite (AABB, repère de la pièce), devant,
 ## tete (direction de l'oreiller, lit), dessus (hauteur du siège, du lit), objet (indice dans
-## ma_maison.objets, -1 pour un meuble fixe) }].
+## ma_maison.objets, -1 pour un meuble fixe), et pour certains : taille (Vector2 : largeur sur le
+## côté, profondeur vers le devant ; lit et transat : largeur, longueur vers la tête ; pour un
+## meuble tourné, la boîte alignée sur les axes serait trop grande), support (AABB du meuble qui
+## porte la bonbonnière : elle se place devant lui) }].
 var elements: Array[Dictionary] = []
 ## L'action en cours (« manger », « s_asseoir »…, "" : aucune) et son élément.
 var action := ""
@@ -89,6 +116,8 @@ var _retour := -1.0
 var _en_main: Node3D
 var _cachee := ""
 var _tween: Tween
+## Bonbons pris depuis l'entrée dans la pièce (tests ; la couleur du suivant en dépend).
+var bonbons_pris := 0
 
 
 ## Les actions de Ma maison `m`, pour la joueuse `j`.
@@ -98,10 +127,47 @@ static func creer(m: MaMaison, j: Joueuse) -> ActionsMaison:
 	a.ma_maison = m
 	a.interieur = m.interieur
 	a.joueuse = j
+	a._zone_piece()
 	a._construire_elements()
 	m.change.connect(a._objets_changes)
-	j.veut_bouger.connect(a.terminer)
 	return a
+
+
+## Les actions d'une maison de révision : seulement sa bonbonnière (null s'il n'y en a pas).
+static func creer_maison(i: Interieur, j: Joueuse) -> ActionsMaison:
+	if i == null or i.bonbonniere.is_empty():
+		return null
+	var a := ActionsMaison.new()
+	a.name = "ActionsMaison"
+	a.interieur = i
+	a.joueuse = j
+	a._zone_piece()
+	a._construire_elements()
+	return a
+
+
+## Les actions du village : les bancs et les transats (Village.sieges), repère du village.
+static func creer_village(v: Village, j: Joueuse) -> ActionsMaison:
+	var a := ActionsMaison.new()
+	a.name = "ActionsVillage"
+	a.joueuse = j
+	var demi := v.cote * 0.5 - 1.0
+	a.zone = Rect2(-demi, -demi, demi * 2.0, demi * 2.0)
+	a.portee = PORTEE_DEHORS
+	for e: Dictionary in v.sieges:
+		a.externes.append(e.duplicate())
+	a._construire_elements()
+	return a
+
+
+func _zone_piece() -> void:
+	var demi := Vector2(interieur.taille.x, interieur.taille.z) * 0.5 - Vector2(MARGE_MUR, MARGE_MUR)
+	zone = Rect2(-demi, demi * 2.0)
+
+
+func _enter_tree() -> void:
+	if is_instance_valid(joueuse) and not joueuse.veut_bouger.is_connected(terminer):
+		joueuse.veut_bouger.connect(terminer)
 
 
 func _exit_tree() -> void:
@@ -131,6 +197,19 @@ static func action_de(genre: String, modele: String) -> String:
 
 func _construire_elements() -> void:
 	elements.clear()
+	if ma_maison:
+		_elements_ma_maison()
+	if interieur and not interieur.bonbonniere.is_empty():
+		var bb: Dictionary = interieur.bonbonniere
+		elements.append({"id": "bonbonniere", "action": "bonbon", "modele": "bonbonniere", "objet": -1, "sur_meuble": true,
+				"boite": bb["boite"], "support": bb["support"], "devant": _horizontal(bb["devant"]),
+				"tete": -_horizontal(bb["devant"]), "dessus": (bb["boite"] as AABB).end.y})
+	for e in externes:
+		elements.append(e)
+
+
+## Les objets posés et les meubles fixes de Ma maison.
+func _elements_ma_maison() -> void:
 	for i in ma_maison.objets.size():
 		var o: Dictionary = ma_maison.objets[i]
 		var gi := MaMaison.decouper(o["cle"])
@@ -146,6 +225,8 @@ func _construire_elements() -> void:
 			e["dessus"] = ma_maison.hauteur_dessus_meuble(o["cle"]) + (ma_maison.hauteur_dessus(o["case"]) if o["dessus"] else 0.0)
 		elements.append(e)
 	for m: Dictionary in interieur.meubles:
+		if not interieur.bonbonniere.is_empty() and m["boite"] == interieur.bonbonniere["support"]:
+			continue  # la table de la bonbonnière : c'est la bonbonnière qu'on utilise
 		var a := action_de("meuble", str(m["modele"]))
 		if a == "":
 			continue
@@ -156,6 +237,17 @@ func _construire_elements() -> void:
 		if a == "s_allonger" or a == "s_asseoir":
 			e["dessus"] = _dessus_fixe(boite)
 		elements.append(e)
+
+
+## Largeur et profondeur de l'élément `e` (Vector2) : sa « taille » quand il est tourné (banc,
+## transat), sinon sa boîte vue depuis son devant (siège) ou depuis sa tête (lit : largeur, longueur).
+static func dimensions(e: Dictionary) -> Vector2:
+	if e.has("taille"):
+		return e["taille"]
+	var b: AABB = e["boite"]
+	var axe: Vector3 = e["tete"] if e["action"] == "s_allonger" else e["devant"]
+	var cote := axe.cross(Vector3.UP).normalized()
+	return Vector2(absf(cote.x) * b.size.x + absf(cote.z) * b.size.z, absf(axe.x) * b.size.x + absf(axe.z) * b.size.z)
 
 
 ## Hauteur du dessus d'un meuble fixe (le matelas du lit) : celle des cases de la grille qu'il couvre.
@@ -218,18 +310,30 @@ func cible_proche(position_monde: Vector3) -> Dictionary:
 	var p := to_local(position_monde)
 	var meilleur := {}
 	for k in elements.size():
-		var b: AABB = elements[k]["boite"]
-		var dx := maxf(maxf(b.position.x - p.x, p.x - b.end.x), 0.0)
-		var dz := maxf(maxf(b.position.z - p.z, p.z - b.end.z), 0.0)
-		var d := Vector2(dx, dz).length()
-		if d >= PORTEE:
+		var d := distance_a(elements[k], p)
+		if d >= portee:
 			continue
 		# Une gourmandise ou un petit objet posé sur un meuble passe avant le meuble qui le porte
 		# (sa boîte est dans celle du meuble, qui serait toujours aussi proche).
-		var rang := d - (PRIORITE if elements[k]["action"] == "manger" or elements[k]["sur_meuble"] else 0.0)
+		var rang := d - (PRIORITE if elements[k]["action"] in AVANT_LE_MEUBLE or elements[k]["sur_meuble"] else 0.0)
 		if meilleur.is_empty() or rang < meilleur["rang"]:
 			meilleur = {"indice": k, "distance": d, "texte": libelle(k), "rang": rang}
 	return meilleur
+
+
+## Distance à plat de `p` (repère du nœud) à l'élément `e` : à sa boîte, ou, s'il est tourné (banc,
+## transat : « taille »), à son rectangle dans son propre repère.
+static func distance_a(e: Dictionary, p: Vector3) -> float:
+	var b: AABB = e["boite"]
+	if e.has("taille"):
+		var axe: Vector3 = e["tete"] if e["action"] == "s_allonger" else e["devant"]
+		var cote := axe.cross(Vector3.UP).normalized()
+		var v := Vector3(p.x - b.get_center().x, 0.0, p.z - b.get_center().z)
+		var demi: Vector2 = (e["taille"] as Vector2) * 0.5
+		return Vector2(maxf(absf(v.dot(cote)) - demi.x, 0.0), maxf(absf(v.dot(axe)) - demi.y, 0.0)).length()
+	var dx := maxf(maxf(b.position.x - p.x, p.x - b.end.x), 0.0)
+	var dz := maxf(maxf(b.position.z - p.z, p.z - b.end.z), 0.0)
+	return Vector2(dx, dz).length()
 
 
 ## Les cibles à toucher à l'écran : [{ type « utiliser », indice, position (repère de la pièce) }].
@@ -284,7 +388,7 @@ func utiliser(k: int) -> bool:
 			_jouer("bouton")
 		"s_allonger":
 			var tete: Vector3 = element["tete"]
-			var longueur := absf(tete.x) * b.size.x + absf(tete.z) * b.size.z
+			var longueur := dimensions(element).y
 			var place_tete := centre + tete * (longueur * 0.5 - ALLONGEE["oreiller"])
 			var pieds := place_tete - tete * ALLONGEE["taille"]
 			# La place où elle se relèvera est cherchée au moment de se lever (place_debout()).
@@ -292,7 +396,11 @@ func utiliser(k: int) -> bool:
 			_animer("allongee")
 			_jouer("bouton")
 		_:
-			# Devant l'objet, du côté d'où elle vient, tournée vers lui.
+			# Devant l'objet, du côté d'où elle vient, tournée vers lui. La bonbonnière : devant le
+			# meuble qui la porte (pas dedans), tournée vers le bocal.
+			if element.has("support"):
+				b = element["support"]
+				centre = Vector3(b.get_center().x, 0.0, b.get_center().z)
 			var vers := _horizontal(to_local(joueuse.global_position) - centre)
 			if (to_local(joueuse.global_position) - centre).length() < 0.05:
 				vers = element["devant"]
@@ -338,9 +446,11 @@ func arreter(sortie := false) -> void:
 		if modele:
 			modele.position = Vector3.ZERO
 			modele.rotation.x = 0.0
-		if action in TENUES:
+		# À la fermeture du jeu, la joueuse peut déjà avoir quitté l'arbre : rien à replacer.
+		var dans_le_monde := is_inside_tree() and joueuse.is_inside_tree()
+		if action in TENUES and dans_le_monde:
 			_debout = place_debout()
-		if action in TENUES or action == "se_lever":
+		if (action in TENUES or action == "se_lever") and dans_le_monde:
 			joueuse.global_position = to_global(_debout)
 			joueuse.velocity = Vector3.ZERO
 			joueuse.reset_physics_interpolation()
@@ -379,8 +489,8 @@ func places_pour_se_lever() -> Array[Vector3]:
 		var cote := tete.cross(Vector3.UP).normalized()
 		if cote.dot(avant - centre) < 0.0:
 			cote = -cote
-		var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
-		var longueur := absf(tete.x) * b.size.x + absf(tete.z) * b.size.z
+		var largeur := dimensions(element).x
+		var longueur := dimensions(element).y
 		for k: float in [0.0, -0.35, 0.35]:
 			places.append(centre + cote * (largeur * 0.5 + ECART_LEVER) - tete * k)
 		for k: float in [0.0, -0.35, 0.35]:
@@ -389,8 +499,8 @@ func places_pour_se_lever() -> Array[Vector3]:
 	else:
 		var devant: Vector3 = element["devant"]
 		var cote := devant.cross(Vector3.UP).normalized()
-		var profondeur := absf(devant.x) * b.size.x + absf(devant.z) * b.size.z
-		var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
+		var profondeur := dimensions(element).y
+		var largeur := dimensions(element).x
 		var avancee := maxf(ASSISE["recul"] + ECART_LEVER, profondeur * 0.5 + ECART_LEVER * 0.6)
 		places.append(centre + devant * avancee)
 		places.append(centre + cote * (largeur * 0.5 + ECART_LEVER))
@@ -403,13 +513,12 @@ func places_pour_se_lever() -> Array[Vector3]:
 
 
 ## Vrai si la joueuse peut se tenir debout en `place` (repère de la pièce, au sol) : dans la pièce,
-## loin des murs, et sa capsule ne touche ni mur ni meuble (requête physique). `objets_poses` : les
+## loin des murs (ou dans le village, loin de ses bords : `zone`), et sa capsule ne touche ni mur ni meuble (requête physique). `objets_poses` : les
 ## objets posés de Ma maison, sans collision, sont aussi évités (on ne se relève pas dans une table).
 func place_libre(place: Vector3, objets_poses := true) -> bool:
-	if not is_instance_valid(joueuse) or not is_inside_tree():
+	if not is_instance_valid(joueuse) or not is_inside_tree() or not joueuse.is_inside_tree():
 		return false
-	var demi := Vector2(interieur.taille.x, interieur.taille.z) * 0.5 - Vector2(MARGE_MUR, MARGE_MUR)
-	if absf(place.x) > demi.x or absf(place.z) > demi.y:
+	if not zone.has_point(Vector2(place.x, place.z)):
 		return false
 	if objets_poses:
 		for e: Dictionary in elements:
@@ -494,8 +603,21 @@ func _process(delta: float) -> void:
 		_commence = true
 		if action == "manger":
 			_commencer_manger()
+		elif action == "bonbon":
+			_commencer_bonbon()
 		else:
 			_animer("interagir")
+	if action == "bonbon":
+		var instants_bonbon := AnimationManger.BOUCHEES
+		if _bouchees < instants_bonbon.size() and _temps >= instants_bonbon[_bouchees]:
+			if is_instance_valid(_en_main):
+				_en_main.scale = _en_main.get_meta("echelle") * RESTE_BOUCHEES[_bouchees]
+			_bouchees += 1
+		if _temps >= AnimationManger.DUREE - 0.45:
+			_lacher_gourmandise()
+		if _temps >= AnimationManger.DUREE:
+			_liberer()
+		return
 	if action == "manger":
 		var instants := AnimationManger.BOUCHEES
 		if _bouchees < instants.size() and _temps >= instants[_bouchees]:
@@ -564,6 +686,26 @@ func _commencer_manger() -> void:
 	if gourmandise == null:
 		return
 	gourmandise.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Taille dans le monde : TAILLE_EN_MAIN, quelle que soit l'échelle de l'os.
+	_en_main = _dans_la_main(personnage, gourmandise, maxf(boite.size.x, maxf(boite.size.y, boite.size.z)), 1.0)
+
+
+## Prendre un bonbon : le petit « tinc » du couvercle, un bonbon de couleur dans la main droite,
+## porté à la bouche (animation Manger) ; il fond un peu à chaque « bouchée ». Le bocal reste plein.
+func _commencer_bonbon() -> void:
+	_jouer("bonbon")
+	bonbons_pris += 1
+	_animer("manger")
+	var personnage := _personnage()
+	if personnage == null:
+		return
+	var couleur := Bonbonniere.COULEURS[(bonbons_pris - 1) % Bonbonniere.COULEURS.size()]
+	_en_main = _dans_la_main(personnage, Bonbonniere.bonbon(couleur), Bonbonniere.RAYON_EN_MAIN * 2.0, 0.42)
+
+
+## Pose `objet` (centré sur son origine, de taille `taille` dans son repère) dans la main droite
+## (os hand_r), à `taille_monde` × TAILLE_EN_MAIN dans le monde. Renvoie le nœud porteur.
+func _dans_la_main(personnage: PersonnageQuaternius, objet: Node3D, taille: float, taille_monde: float) -> Node3D:
 	var sq := personnage.squelette
 	var attache := BoneAttachment3D.new()
 	attache.name = "EnMain"
@@ -575,14 +717,12 @@ func _commencer_manger() -> void:
 	var porte := Node3D.new()
 	porte.position = repos_main.affine_inverse() * sq.get_bone_global_rest(doigt).origin * 0.9
 	attache.add_child(porte)
-	porte.add_child(gourmandise)
-	# Taille dans le monde : TAILLE_EN_MAIN, quelle que soit l'échelle de l'os.
+	porte.add_child(objet)
 	var echelle_os := sq.global_basis.get_scale().x * personnage.echelle_buste
-	var plus_grand := maxf(boite.size.x, maxf(boite.size.y, boite.size.z))
-	var echelle := Vector3.ONE * TAILLE_EN_MAIN / maxf(plus_grand * maxf(echelle_os, 0.01), 0.001)
+	var echelle := Vector3.ONE * TAILLE_EN_MAIN * taille_monde / maxf(taille * maxf(echelle_os, 0.01), 0.001)
 	porte.scale = echelle
 	porte.set_meta("echelle", echelle)
-	_en_main = porte
+	return porte
 
 
 func _lacher_gourmandise() -> void:

@@ -40,6 +40,8 @@ var tuiles := {}
 var textes: PackedStringArray = []
 ## Mettre à 0 dans les tests : la suite vient tout de suite (pas de minuterie).
 var delai := 1.0
+## Minutes de jeu gagnées par la dernière partie terminée (temps par séance), 0 au plafond.
+var minutes_gagnees := 0
 
 var _contenu: VBoxContainer
 var _haut: Label
@@ -48,6 +50,8 @@ var _bas: HBoxContainer
 var _jeton := 0
 ## Le « magasin » de la partie : étoiles dans la Sauvegarde, boîtes dans Listes.
 var _magasin: Magasin
+## La partie déjà comptée comme séance (une seule fois, même si l'écran de fin revient).
+var _partie_comptee: PartieCartes
 
 
 ## Relie PartieCartes à la sauvegarde : étoiles et boîtes de la maison.
@@ -472,6 +476,12 @@ func afficher_resultats() -> void:
 	if gagnees > 0:
 		var gain := _ajouter(StyleJeu.titre("+%d étoiles gagnées" % gagnees, 40))
 		gain.add_theme_color_override("font_color", Color(0.78, 0.5, 0.05))
+	# Temps par séance : une partie du coffre terminée est une séance (+5 min, 45 par jour au plus).
+	if partie != _partie_comptee:
+		_partie_comptee = partie
+		minutes_gagnees = TempsJeu.gagner_seance()
+	if minutes_gagnees > 0:
+		_ajouter(StyleJeu.minutes_gagnees(minutes_gagnees))
 	if partie.devenue_ninja:
 		var ninja := _ajouter(StyleJeu.titre("Liste Ninja ! Tu connais toutes les cartes de cette liste.", 36))
 		ninja.add_theme_color_override("font_color", Color(0.62, 0.38, 0.02))
@@ -510,3 +520,5 @@ func afficher_resultats() -> void:
 	rangee.add_child(changer)
 	_contenu.add_child(rangee)
 	_jouer("etoiles")
+	if minutes_gagnees > 0:
+		StyleJeu.annoncer_minutes(self)

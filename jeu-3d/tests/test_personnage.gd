@@ -126,10 +126,11 @@ func test_vitesse_change_animation() -> void:
 	verifier_proche(p.lecteur.speed_scale, 0.95 / p.vitesse_nominale("Walk"), 0.01, "rythme de la marche")
 	modele.definir_vitesse(0.6)
 	verifier(p.lecteur.speed_scale < 0.95 / p.vitesse_nominale("Walk"), "plus lent : rythme plus lent")
-	modele.definir_vitesse(3.0)
-	verifier(p.animation_jouee() == "Jog_Fwd" and modele.etat() == "course", "3 m/s : Jog_Fwd (%s)" % p.animation_jouee())
-	verifier_proche(p.lecteur.speed_scale, 3.0 / p.vitesse_nominale("Jog_Fwd"), 0.01, "rythme de la course")
-	verifier(p.lecteur.speed_scale > 0.8 and p.lecteur.speed_scale < 1.3,
+	# Course : 3,7 m/s depuis la demande de l'enfant (« courir un peu plus vite », +23 %).
+	modele.definir_vitesse(3.7)
+	verifier(p.animation_jouee() == "Jog_Fwd" and modele.etat() == "course", "3,7 m/s : Jog_Fwd (%s)" % p.animation_jouee())
+	verifier_proche(p.lecteur.speed_scale, 3.7 / p.vitesse_nominale("Jog_Fwd"), 0.01, "rythme de la course")
+	verifier(p.lecteur.speed_scale > 1.2 and p.lecteur.speed_scale < 1.5 and p.lecteur.speed_scale < p.rythme_max,
 			"la course de la joueuse est proche de la foulée de l'animation (%.2f)" % p.lecteur.speed_scale)
 	# Hystérésis : un peu sous le seuil, on reste en course.
 	modele.definir_vitesse(p.seuil_course - 0.05)

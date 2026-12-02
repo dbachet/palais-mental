@@ -11,10 +11,11 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 5 :
+## Schéma 6 :
 ##   {
-##     "schema": 5,
-##     "etoiles": 0,                                  étoiles gagnées (dépensées à l'atelier, étape 6)
+##     "schema": 6,
+##     "etoiles": 0,                                  étoiles gagnées (plus rien ne s'achète : elles
+##                                                    serviront plus tard à débloquer des compagnons)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
 ##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
 ##     "vus": { "1": [3, 5, …], … },                  éléments déjà vus une fois, par maison
@@ -32,7 +33,7 @@ extends Node
 ##         "niveau": 0, "ninja": false,               niveau de la liste (jamais de descente)
 ##         "elements": [{ "id", "cachette", "boite", "cle" }] } },
 ##     "garde_robe": {                                atelier (étape 6, schéma 3, GardeRobe)
-##         "achats": ["accessoire:lunettes", …],      éléments achetés (« catégorie:id »)
+##         "achats": ["accessoire:lunettes", …],      anciens achats (« catégorie:id » ; tout est gratuit)
 ##         "tenue": { "haut": "tunique", … } },       tenue gardée, portée partout ({} : celle de départ)
 ##     "maison": {                                    Ma maison meublée (étape 7, schéma 4, MaMaison)
 ##         "objets": [{ "cle": "meuble:radio",        ce qui est posé : « meuble:id », « offert:id »
@@ -40,8 +41,8 @@ extends Node
 ##                      "angle": 1,                   rangée), son quart de tour (0 à 3) et, depuis
 ##                      "dessus": false }] },         le schéma 5, s'il est sur le meuble de sa case
 ##     "temps_jeu": { "date": "2026-12-02",           temps de jeu libre du jour (TempsJeu) : jour,
-##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes achetées
-##                    "achete": 5 }                   (economy.tempsJeu de l'app web)
+##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes gagnées
+##                    "gagne": 5 }                    par les séances terminées (schéma 6)
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -57,6 +58,9 @@ extends Node
 ## ajoutées ; rien d'autre ne change.
 ## Migration du schéma 4 (objets empilés, retour iPad) : chaque objet posé reçoit « dessus »: false
 ## (tout était au sol) ; rien d'autre ne change.
+## Migration du schéma 5 (tout gratuit, temps par séance, 2 déc. 2026) : dans « temps_jeu »,
+## « achete » (minutes achetées avec des étoiles) devient « gagne » (minutes gagnées par les
+## séances) : les minutes achetées le jour même restent à elle. Rien d'autre ne change.
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -66,7 +70,7 @@ signal rechargee
 ## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
 signal tenue_changee
 
-const SCHEMA := 5
+const SCHEMA := 6
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -104,7 +108,7 @@ static func vide() -> Dictionary:
 			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT,
 			"debit_voix": DEBIT_VOIX_DEFAUT, "voix": {}}, "listes": {},
 			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
-			"temps_jeu": {"date": "", "utilise": 0.0, "achete": 0}}
+			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -195,9 +199,11 @@ func _adopter(lu: Dictionary) -> void:
 	donnees["garde_robe"]["tenue"] = _dico(garde_robe.get("tenue")).duplicate(true)
 	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour ; schéma 5 : « dessus ».
 	donnees["maison"]["objets"] = placements_propres(_dico(lu.get("maison")).get("objets", []))
+	# Schéma 6 : « achete » (minutes achetées) devient « gagne » (minutes gagnées par les séances).
 	var temps := _dico(lu.get("temps_jeu"))
+	var gagne: Variant = temps.get("gagne", temps.get("achete", 0))
 	donnees["temps_jeu"] = {"date": str(temps.get("date", "")), "utilise": maxf(0.0, float(temps.get("utilise", 0.0))),
-			"achete": maxi(0, int(temps.get("achete", 0)))}
+			"gagne": maxi(0, int(gagne))}
 	donnees["schema"] = SCHEMA
 
 
@@ -276,7 +282,8 @@ func ajouter_etoiles(n: int) -> void:
 	etoiles_changees.emit(etoiles())
 
 
-## Dépense `n` étoiles (temps de jeu acheté). Faux, sans rien changer, s'il n'y en a pas assez.
+## Dépense `n` étoiles (plus rien ne s'achète aujourd'hui ; gardé pour les compagnons à venir).
+## Faux, sans rien changer, s'il n'y en a pas assez.
 func depenser_etoiles(n: int) -> bool:
 	if n < 0 or etoiles() < n:
 		return false
@@ -299,14 +306,14 @@ func garder_placements(objets: Array) -> void:
 	enregistrer()
 
 
-## Le temps de jeu enregistré tel quel (TempsJeu en tire celui du jour) : { date, utilise, achete }.
+## Le temps de jeu enregistré tel quel (TempsJeu en tire celui du jour) : { date, utilise, gagne }.
 func temps_jeu() -> Dictionary:
 	return donnees["temps_jeu"].duplicate()
 
 
 func garder_temps_jeu(t: Dictionary) -> void:
 	donnees["temps_jeu"] = {"date": str(t.get("date", "")), "utilise": maxf(0.0, float(t.get("utilise", 0.0))),
-			"achete": maxi(0, int(t.get("achete", 0)))}
+			"gagne": maxi(0, int(t.get("gagne", 0)))}
 	enregistrer()
 
 
@@ -363,25 +370,12 @@ func ouvrir_coffre_rare(alea: RandomNumberGenerator = null) -> Dictionary:
 	return {"etoiles": Reglages.ETOILES_COFFRE_RARE, "objet": objet}
 
 
-# --- Atelier : achats et tenue (étape 6) ---------------------------------------------------
+# --- Atelier : tenue (étape 6) --------------------------------------------------------------
 
-## Vrai si l'élément « catégorie:id » a été acheté (GardeRobe.possede compte aussi le kit gratuit).
+## Vrai si l'élément « catégorie:id » avait été acheté avant que tout devienne gratuit (2 déc. 2026).
+## Gardé pour relire les anciennes sauvegardes ; GardeRobe.possede() ne s'en sert plus.
 func possede(cle: String) -> bool:
 	return donnees["garde_robe"]["achats"].has(cle)
-
-
-## Achète d'un coup les éléments `cles` pour `prix` étoiles. Faux (rien ne change) s'il n'y a pas
-## assez d'étoiles. Écrit tout de suite.
-func acheter(cles: Array, prix: int) -> bool:
-	if prix < 0 or etoiles() < prix:
-		return false
-	for c in cles:
-		if not possede(str(c)):
-			donnees["garde_robe"]["achats"].append(str(c))
-	donnees["etoiles"] = etoiles() - prix
-	enregistrer()
-	etoiles_changees.emit(etoiles())
-	return true
 
 
 ## La tenue gardée ({} : jamais choisie, GardeRobe.tenue_propre() donne celle de départ).

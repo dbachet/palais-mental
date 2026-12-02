@@ -1,7 +1,8 @@
 extends "res://tests/cas_de_test.gd"
 ## L'étape 7 : le jeu libre. Ma maison meublée (grille, poser, glisser, appui long pour ranger,
-## placement sauvegardé et relu) et le temps de jeu du jour (5 min offertes, +5 min pour 5 étoiles,
-## 20 min au plus, décompte seulement en jeu libre, nouveau jour, retour doux sur la place).
+## placement sauvegardé et relu ; tout est gratuit depuis le 2 déc. 2026) et le temps de jeu du jour
+## (15 min offertes, +5 min par séance terminée, 45 min au plus, décompte seulement en jeu libre,
+## nouveau jour, retour doux sur la place).
 ## La Sauvegarde est redirigée vers user://tests_jeu_libre/… ; l'horloge et le passage du temps de
 ## TempsJeu sont pilotés par le test (avancer()).
 
@@ -76,10 +77,14 @@ func test_grille_et_inventaire() -> void:
 		verifier(i.dans_la_piece(p, 0.3), "case %s dans la pièce" % c)
 		verifier(not grille.chemin(Vector2(i.point_entree.x, i.point_entree.z), Vector2(p.x, p.z)).is_empty(),
 				"case %s atteignable" % c)
-	# L'inventaire : les 6 meubles offerts ; puis ce qu'elle a gagné.
+	# L'inventaire : tout est gratuit (2 déc. 2026) : les 6 meubles de la maison, tous les autres
+	# meubles et toutes les gourmandises, en EXEMPLAIRES_GRATUITS exemplaires.
 	var inv := m.inventaire()
-	verifier(inv.size() == 6 and inv.all(func(e: Dictionary) -> bool: return str(e["cle"]).begins_with("offert:")),
-			"au départ : les 6 meubles offerts (%d)" % inv.size())
+	var tout := 6 + Recompenses.MEUBLES.size() + ObjetsATrouver.catalogue().size()
+	verifier(inv.size() == tout and inv.slice(0, 6).all(func(e: Dictionary) -> bool: return str(e["cle"]).begins_with("offert:")),
+			"au départ : tout, les 6 meubles de la maison d'abord (%d sur %d)" % [inv.size(), tout])
+	verifier(inv.all(func(e: Dictionary) -> bool: return int(e["total"]) == Reglages.EXEMPLAIRES_GRATUITS and int(e["libres"]) == Reglages.EXEMPLAIRES_GRATUITS),
+			"chacun en %d exemplaires, sans rien acheter" % Reglages.EXEMPLAIRES_GRATUITS)
 	for e in inv:
 		verifier(ResourceLoader.exists(MaMaison.chemin_modele(e["cle"])), "modèle de %s" % e["cle"])
 		verifier(MaMaison.vignette(e["cle"]) != null, "vignette de %s" % e["cle"])
@@ -87,8 +92,9 @@ func test_grille_et_inventaire() -> void:
 	Sauvegarde.ajouter_meuble("radio")
 	Sauvegarde.ajouter_au_sac("cupcake", 2)
 	inv = m.inventaire()
-	verifier(inv.size() == 8, "avec un meuble gagné et un objet trouvé : 8 (%d)" % inv.size())
-	verifier(m.total("objet:cupcake") == 2 and m.total("meuble:radio") == 1, "quantités du sac et des meubles")
+	verifier(inv.size() == tout, "un meuble gagné et un objet trouvé ne changent pas la liste (%d)" % inv.size())
+	var g := Reglages.EXEMPLAIRES_GRATUITS
+	verifier(m.total("objet:cupcake") == g + 2 and m.total("meuble:radio") == g + 1, "ce qu'elle a gagné s'ajoute (récompense visible)")
 	for id: String in Recompenses.MEUBLES:
 		verifier(MaMaison.vignette("meuble:" + id) != null, "vignette du meuble gagné %s" % id)
 	for id: String in ObjetsATrouver.catalogue():
@@ -99,7 +105,6 @@ func test_grille_et_inventaire() -> void:
 
 func test_poser_glisser_ranger_au_doigt() -> void:
 	_rediriger()
-	Sauvegarde.ajouter_au_sac("cupcake", 2)
 	var principal: Node = await _principal_dans_ma_maison()
 	var m: MaMaison = principal.ma_maison
 	var joueuse: Joueuse = principal.joueuse
@@ -116,6 +121,7 @@ func test_poser_glisser_ranger_au_doigt() -> void:
 	var a: Vector2i = cases[0]
 	var b: Vector2i = cases[cases.size() / 2]
 	var cb: Vector2i = cases[cases.size() - 1]
+	var c3: Vector2i = cases[1]
 	verifier(d.case_a_l_ecran(d.ecran_de_case(a)) == a and d.case_a_l_ecran(d.ecran_de_case(cb)) == cb,
 			"le doigt sur une case vise cette case")
 	# Toucher une case sans rien choisir : rien.
@@ -127,9 +133,11 @@ func test_poser_glisser_ranger_au_doigt() -> void:
 	verifier(d.choix == "objet:cupcake", "vignette choisie")
 	await _clic(d.ecran_de_case(a))
 	verifier(m.objets.size() == 1 and m.objet_en(a) == 0 and m.objets[0]["cle"] == "objet:cupcake", "toucher une case : posé")
-	verifier(d.choix == "objet:cupcake" and m.disponibles("objet:cupcake") == 1, "encore un cupcake à poser")
+	verifier(d.choix == "objet:cupcake" and m.disponibles("objet:cupcake") == 2, "encore deux cupcakes à poser (3, gratuits)")
 	await _clic(d.ecran_de_case(b))
-	verifier(m.objets.size() == 2 and d.choix == "", "le deuxième posé ; plus rien de choisi")
+	verifier(m.objets.size() == 2 and d.choix == "objet:cupcake", "le deuxième posé, encore un")
+	await _clic(d.ecran_de_case(c3))
+	verifier(m.objets.size() == 3 and d.choix == "", "le troisième posé ; plus rien de choisi")
 	d.choisir("objet:cupcake")
 	verifier(d.choix == "", "on ne choisit pas ce qu'on n'a plus")
 	verifier(d.vignette_de("objet:cupcake").disabled, "vignette grisée quand tout est posé")
@@ -138,7 +146,7 @@ func test_poser_glisser_ranger_au_doigt() -> void:
 	var bloquee := m.case_de(m.interieur.point_entree)
 	d.appui(d.ecran_de_case(bloquee))
 	d.relacher(d.ecran_de_case(bloquee))
-	verifier(m.objet_en(bloquee) < 0 and m.disponibles("offert:tableCoffee") == 1, "rien sur une case prise")
+	verifier(m.objet_en(bloquee) < 0 and m.disponibles("offert:tableCoffee") == Reglages.EXEMPLAIRES_GRATUITS, "rien sur une case prise")
 	# Glisser pour déplacer : l'objet suit le doigt, puis reste où on le lâche.
 	d.appui(d.ecran_de_case(a))
 	d.glisser(d.ecran_de_case(a) + Vector2(30, 0))
@@ -158,14 +166,14 @@ func test_poser_glisser_ranger_au_doigt() -> void:
 	# Appui long : rangé.
 	d.appui(d.ecran_de_case(cb))
 	d.avancer(0.3)
-	verifier(m.objets.size() == 2, "0,3 s : pas encore rangé")
+	verifier(m.objets.size() == 3, "0,3 s : pas encore rangé")
 	d.avancer(0.4)
-	verifier(m.objets.size() == 1 and m.objet_en(cb) < 0, "appui long : rangé")
+	verifier(m.objets.size() == 2 and m.objet_en(cb) < 0, "appui long : rangé")
 	verifier(m.disponibles("objet:cupcake") == 1 and not d.vignette_de("objet:cupcake").disabled, "il revient dans le panneau")
 	d.relacher(d.ecran_de_case(cb))
-	verifier(m.objets.size() == 1, "lever le doigt après : rien de plus")
+	verifier(m.objets.size() == 2, "lever le doigt après : rien de plus")
 	# Écrit tout de suite.
-	verifier(Sauvegarde.placements().size() == 1, "sauvegardé tout de suite")
+	verifier(Sauvegarde.placements().size() == 2, "sauvegardé tout de suite")
 	verifier(m.surfaces() >= 1, "objet dessiné")
 	# Le monde repart en fermant.
 	d.bouton_fini.pressed.emit()
@@ -201,8 +209,11 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	verifier(m.poser("meuble:radio", cases[3], 2), "radio posée")
 	verifier(m.poser("objet:sundae", cases[10]), "coupe de glace posée")
 	verifier(m.poser("offert:rugSquare", cases[20], 1), "tapis posé")
-	verifier(not m.poser("meuble:radio", cases[4]), "pas deux radios quand on n'en a qu'une")
-	verifier(not m.poser("meuble:lampSquareFloor", cases[5]), "pas un meuble qu'elle n'a pas")
+	# Tout est gratuit : 3 radios, plus celle gagnée ; pas une de plus.
+	for k in Reglages.EXEMPLAIRES_GRATUITS:
+		verifier(m.poser("meuble:radio", cases[4 + k]), "radio gratuite %d posée" % (k + 1))
+	verifier(not m.poser("meuble:radio", cases[8]), "pas plus de radios qu'elle n'en a (%d)" % m.total("meuble:radio"))
+	verifier(not m.poser("meuble:inconnu", cases[9]), "pas un meuble qui n'existe pas")
 	var attendu := m.objets.duplicate(true)
 	principal.free()
 	# Relance : la sauvegarde est relue depuis le fichier, puis Ma maison est reconstruite.
@@ -210,7 +221,7 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	relue.demarrage_auto = false
 	add_child(relue)
 	relue.utiliser(Sauvegarde.chemin)
-	verifier(relue.placements().size() == 3, "3 objets dans le fichier")
+	verifier(relue.placements().size() == 3 + Reglages.EXEMPLAIRES_GRATUITS, "%d objets dans le fichier" % (3 + Reglages.EXEMPLAIRES_GRATUITS))
 	relue.free()
 	Sauvegarde.utiliser(Sauvegarde.chemin)
 	principal = await _principal_dans_ma_maison()
@@ -219,21 +230,21 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	# La gourmandise a ses couleurs dans les sommets (sans texture) : une seule surface pour tout.
 	verifier(m.surfaces() == 1, "meubles et gourmandise dessinés (1 surface : %d)" % m.surfaces())
 	principal.free()
-	# Une entrée devenue impossible est oubliée : objet qu'elle n'a plus, case prise d'office.
+	# Une entrée devenue impossible est oubliée : objet inconnu, case prise d'office.
 	var bruts := Sauvegarde.placements()
-	bruts.append({"cle": "meuble:speakerSmall", "case": [1, 1], "angle": 0})
+	bruts.append({"cle": "meuble:inconnu", "case": [1, 1], "angle": 0})
 	bruts.append({"cle": "offert:books", "case": [3, 7], "angle": 0})
 	bruts.append({"cle": "offert:chairCushion", "case": [3, 7], "angle": 0})
 	Sauvegarde.garder_placements(bruts)
 	principal = await _principal_dans_ma_maison()
 	m = principal.ma_maison
 	verifier(m.objets == attendu, "les entrées impossibles sont oubliées")
-	verifier(Sauvegarde.placements().size() == 3, "et la sauvegarde est nettoyée")
+	verifier(Sauvegarde.placements().size() == 3 + Reglages.EXEMPLAIRES_GRATUITS, "et la sauvegarde est nettoyée")
 	principal.free()
 	_remettre()
 
 
-func test_migration_schema_3_vers_5() -> void:
+func test_migration_schema_3_vers_6() -> void:
 	var chemin := _dossier + "schema3.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 3, "etoiles": 9, "sac": {"cupcake": 1}, "meubles": {"radio": 1},
@@ -243,21 +254,21 @@ func test_migration_schema_3_vers_5() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 5, "schéma actuel : 5 (objets empilés)")
-	verifier(s.schema_lu == 3 and s.donnees["schema"] == 5, "schéma 3 lu, migré en 5")
+	verifier(SauvegardeScript.SCHEMA == 6, "schéma actuel : 6 (temps par séance)")
+	verifier(s.schema_lu == 3 and s.donnees["schema"] == 6, "schéma 3 lu, migré en 6")
 	verifier(s.etoiles() == 9 and s.nombre_meubles("radio") == 1 and s.possede("accessoire:sac")
 			and s.tenue()["coiffure"] == "longs", "le reste est gardé")
 	verifier(s.placements().is_empty(), "rien de posé dans Ma maison")
-	verifier(s.temps_jeu() == {"date": "", "utilise": 0.0, "achete": 0}, "temps de jeu : un jour neuf")
+	verifier(s.temps_jeu() == {"date": "", "utilise": 0.0, "gagne": 0}, "temps de jeu : un jour neuf")
 	s.garder_placements([{"cle": "meuble:radio", "case": [2, 1], "angle": 5}])
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
 	var o: Dictionary = lu["maison"]["objets"][0]
-	verifier(int(lu["schema"]) == 5 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
-			and o["dessus"] == false, "écrite en schéma 5 (angle ramené de 0 à 3, au sol)")
+	verifier(int(lu["schema"]) == 6 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
+			and o["dessus"] == false, "écrite en schéma 6 (angle ramené de 0 à 3, au sol)")
 
 
-func test_migration_schema_4_vers_5() -> void:
+func test_migration_schema_4_vers_6() -> void:
 	var chemin := _dossier + "schema4.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 4, "etoiles": 3, "sac": {"cupcake": 1}, "meubles": {"sideTable": 1},
@@ -273,7 +284,8 @@ func test_migration_schema_4_vers_5() -> void:
 	var p: Array = s.placements()
 	verifier(p.size() == 2 and p.all(func(o: Dictionary) -> bool: return o["dessus"] == false), "tout ce qui était posé est au sol")
 	verifier(p[0]["cle"] == "meuble:sideTable" and p[0]["case"] == [2, 3] and p[0]["angle"] == 1, "rien d'autre ne change")
-	verifier(s.temps_jeu()["achete"] == 5 and s.etoiles() == 3, "temps de jeu et étoiles gardés")
+	verifier(s.temps_jeu()["gagne"] == 5 and not s.temps_jeu().has("achete") and s.etoiles() == 3,
+			"temps de jeu (minutes achetées devenues gagnées) et étoiles gardés")
 	s.free()
 
 
@@ -377,7 +389,8 @@ func test_ranger_le_meuble_du_dessous() -> void:
 	# Ranger la table : ce qu'elle porte revient aussi dans la réserve.
 	verifier(m.ranger(m.objet_en(table)) == "offert:tableCoffee", "table rangée")
 	verifier(m.objets.size() == 1 and m.objets[0]["cle"] == "offert:books", "le cupcake est rangé avec elle")
-	verifier(m.disponibles("objet:cupcake") == 1 and m.disponibles("offert:tableCoffee") == 1, "les deux reviennent dans le panneau")
+	verifier(m.disponibles("objet:cupcake") == m.total("objet:cupcake") and m.disponibles("offert:tableCoffee") == Reglages.EXEMPLAIRES_GRATUITS,
+			"les deux reviennent dans le panneau")
 	verifier(Sauvegarde.placements().size() == 1, "écrit tout de suite")
 	d.fermer()
 	principal.free()
@@ -512,7 +525,7 @@ func test_defilement_au_doigt_atelier() -> void:
 	var principal: Node = await _principal_dans_ma_maison()
 	principal.ouvrir_atelier()
 	var a: Atelier = principal.atelier
-	a.montrer_onglet("vetements")
+	a.montrer_onglet("maquillage")  # l'onglet le plus long (Visage)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var dt: DefilementTactile = a.find_child("DefilementTactile", true, false)
@@ -548,7 +561,7 @@ func test_tourner_la_fille_au_doigt_atelier() -> void:
 	var principal: Node = await _principal_dans_ma_maison()
 	principal.ouvrir_atelier()
 	var a: Atelier = principal.atelier
-	a.montrer_onglet("vetements")
+	a.montrer_onglet("maquillage")  # l'onglet le plus long (Visage)
 	for i in 30:
 		await get_tree().process_frame
 	verifier(a.angle() == 0.0, "à l'ouverture : de face, immobile (%.3f rad après 30 images)" % a.angle())
@@ -652,66 +665,66 @@ func test_tourner_la_fille_au_doigt_atelier() -> void:
 
 func test_temps_seulement_en_jeu_libre() -> void:
 	_rediriger()
-	verifier(TempsJeu.restant() == 300.0, "5 minutes offertes (%.1f)" % TempsJeu.restant())
+	verifier(TempsJeu.restant() == 900.0, "15 minutes offertes (%.1f)" % TempsJeu.restant())
 	var principal: Node = await charger_principal()
 	principal.duree_fondu = 0.0
 	# Dehors (promenade jusqu'aux maisons de révision) : rien ne compte.
 	_jouer(20.0)
-	verifier(TempsJeu.restant() == 300.0, "sur la place : le temps ne baisse pas")
+	verifier(TempsJeu.restant() == 900.0, "sur la place : le temps ne baisse pas")
 	# Révision : Apprendre, Interrogation (carte ouverte ou non), le coffre.
 	for mode in ["decouvrir", "rappel", "coffre"]:
 		await principal.entrer(1, mode)
 		_jouer(30.0)
-		verifier(TempsJeu.restant() == 300.0, "%s : le temps ne baisse pas" % mode)
+		verifier(TempsJeu.restant() == 900.0, "%s : le temps ne baisse pas" % mode)
 		await principal.sortir()
 	await principal.entrer(1, "rappel")
 	principal.rappeler_cachette(0)
 	verifier(get_tree().paused, "carte de rappel ouverte")
 	_jouer(30.0)
-	verifier(TempsJeu.restant() == 300.0, "carte de rappel : le temps ne baisse pas")
+	verifier(TempsJeu.restant() == 900.0, "carte de rappel : le temps ne baisse pas")
 	principal.carte_rappel.fermer()
 	await principal.sortir()
 	# Ma maison, monde libre : il compte.
 	await principal.entrer(6)
 	_jouer(10.0)
-	verifier_proche(TempsJeu.restant(), 290.0, 0.01, "Ma maison : 10 s de jeu")
-	verifier(principal.bouton_temps.visible and principal.bouton_temps.text == "Encore 5 min", "temps discret en haut à gauche")
+	verifier_proche(TempsJeu.restant(), 890.0, 0.01, "Ma maison : 10 s de jeu")
+	verifier(principal.bouton_temps.visible and principal.bouton_temps.text == "Encore 15 min", "temps discret en haut à gauche")
 	# En pause : atelier, panneau du temps, espace parents, carte du monde figé.
 	principal.ouvrir_atelier()
 	_jouer(30.0)
-	verifier_proche(TempsJeu.restant(), 290.0, 0.01, "atelier : le temps ne baisse pas")
+	verifier_proche(TempsJeu.restant(), 890.0, 0.01, "atelier : le temps ne baisse pas")
 	principal.atelier.fermer()
 	principal.bouton_temps.pressed.emit()
 	verifier(principal.panneau_temps.visible and get_tree().paused, "panneau du temps (info), monde figé")
 	_jouer(30.0)
-	verifier_proche(TempsJeu.restant(), 290.0, 0.01, "panneau du temps : pas de décompte")
+	verifier_proche(TempsJeu.restant(), 890.0, 0.01, "panneau du temps : pas de décompte")
 	principal.panneau_temps.bouton_ok.pressed.emit()
 	verifier(not get_tree().paused, "« Continuer » : le monde repart")
 	principal.espace_parents.ouvrir()
 	_jouer(30.0)
-	verifier_proche(TempsJeu.restant(), 290.0, 0.01, "espace parents : pas de décompte")
+	verifier_proche(TempsJeu.restant(), 890.0, 0.01, "espace parents : pas de décompte")
 	principal.espace_parents.fermer()
 	principal.figer(true)
 	_jouer(30.0)
-	verifier_proche(TempsJeu.restant(), 290.0, 0.01, "monde figé : pas de décompte")
+	verifier_proche(TempsJeu.restant(), 890.0, 0.01, "monde figé : pas de décompte")
 	principal.figer(false)
 	# Décorer : c'est du jeu, le temps compte même si le monde est figé.
 	principal.ouvrir_decoration()
 	_jouer(10.0)
-	verifier_proche(TempsJeu.restant(), 280.0, 0.01, "décorer : le temps compte")
+	verifier_proche(TempsJeu.restant(), 880.0, 0.01, "décorer : le temps compte")
 	principal.meubler.fermer()
 	# App en arrière-plan : rien.
 	TempsJeu.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	_jouer(30.0)
-	verifier_proche(TempsJeu.restant(), 280.0, 0.01, "app en arrière-plan : pas de décompte")
+	verifier_proche(TempsJeu.restant(), 880.0, 0.01, "app en arrière-plan : pas de décompte")
 	TempsJeu.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	# Plus d'une minute sans toucher l'écran : plus rien.
 	TempsJeu.activite()
 	for i in 70:
 		TempsJeu.avancer(1.0)
-	verifier_proche(TempsJeu.restant(), 220.0, 0.01, "sans toucher l'écran, le temps s'arrête après 60 s")
+	verifier_proche(TempsJeu.restant(), 820.0, 0.01, "sans toucher l'écran, le temps s'arrête après 60 s")
 	_jouer(5.0)
-	verifier_proche(TempsJeu.restant(), 215.0, 0.01, "un toucher : il repart")
+	verifier_proche(TempsJeu.restant(), 815.0, 0.01, "un toucher : il repart")
 	# Écrit dans la sauvegarde (toutes les 5 s et en sortant).
 	await principal.sortir()
 	verifier_proche(float(Sauvegarde.temps_jeu()["utilise"]), 85.0, 0.01, "temps joué écrit dans la sauvegarde")
@@ -720,43 +733,50 @@ func test_temps_seulement_en_jeu_libre() -> void:
 	_remettre()
 
 
-func test_plafond_et_achat() -> void:
+## Règle de Damien (2 déc. 2026) : 15 minutes offertes, +5 par séance terminée, 45 par jour au plus
+## (offertes comprises) ; plus aucun achat avec des étoiles.
+func test_plafond_et_seances() -> void:
 	_rediriger()
-	verifier(not TempsJeu.acheter() and TempsJeu.achat_possible()["raison"] == "etoiles", "sans étoiles : pas d'achat")
-	verifier(PanneauTemps.raison(TempsJeu.achat_possible()).contains("Il faut 5 étoiles"), "phrase de l'app web")
 	Sauvegarde.ajouter_etoiles(23)
-	for k in 3:
-		verifier(TempsJeu.acheter(), "achat %d" % (k + 1))
-	verifier(TempsJeu.minutes_du_jour() == 20 and TempsJeu.restant() == 1200.0, "20 minutes au plus (%d)" % TempsJeu.minutes_du_jour())
-	verifier(Sauvegarde.etoiles() == 8, "15 étoiles dépensées (%d)" % Sauvegarde.etoiles())
-	verifier(not TempsJeu.acheter() and TempsJeu.achat_possible()["raison"] == "max", "pas plus de 20 minutes")
-	verifier(Sauvegarde.etoiles() == 8 and TempsJeu.minutes_du_jour() == 20, "rien de débité au-delà")
-	verifier(PanneauTemps.raison(TempsJeu.achat_possible()).contains("À demain"), "« Tu as assez joué pour aujourd'hui »")
+	verifier(TempsJeu.minutes_du_jour() == 15 and TempsJeu.restant() == 900.0, "15 minutes offertes")
+	verifier(not TempsJeu.has_method("acheter") and not TempsJeu.has_method("achat_possible"), "plus d'achat de minutes")
+	verifier(PanneauTemps.raison(TempsJeu.minutes_a_gagner()).contains("séance"), "le panneau propose une séance")
+	for k in 6:
+		verifier(TempsJeu.gagner_seance() == 5, "séance %d : +5 min" % (k + 1))
+	verifier(TempsJeu.minutes_du_jour() == 45 and TempsJeu.restant() == 2700.0, "45 minutes au plus (%d)" % TempsJeu.minutes_du_jour())
+	verifier(TempsJeu.gagner_seance() == 0 and TempsJeu.minutes_du_jour() == 45, "une séance de plus : rien au-delà de 45")
+	verifier(TempsJeu.minutes_a_gagner() == 0, "plus rien à gagner aujourd'hui")
+	verifier(Sauvegarde.etoiles() == 23, "aucune étoile dépensée (%d)" % Sauvegarde.etoiles())
+	verifier(int(Sauvegarde.temps_jeu()["gagne"]) == 30 and Sauvegarde.temps_jeu()["date"] == JOUR, "30 minutes gagnées, écrites avec le jour")
+	verifier(PanneauTemps.raison(0).contains("À demain"), "« Tu as assez joué pour aujourd'hui »")
+	# Près du plafond : seulement ce qui manque (une ancienne sauvegarde avec 28 minutes gagnées).
+	Sauvegarde.garder_temps_jeu({"date": JOUR, "utilise": 0.0, "gagne": 28})
+	verifier(TempsJeu.minutes_a_gagner() == 2 and TempsJeu.gagner_seance() == 2 and TempsJeu.minutes_du_jour() == 45,
+			"28 minutes gagnées : la séance n'en donne que 2")
 	# Le décompte ne dépasse jamais ce qu'il reste.
 	var principal: Node = await _principal_dans_ma_maison()
-	for i in 30:
+	for i in 60:
 		_jouer(50.0)
 	verifier(TempsJeu.restant() == 0.0, "tout est joué")
-	verifier(float(Sauvegarde.temps_jeu()["utilise"]) <= 1200.0, "jamais plus de 20 minutes comptées")
+	verifier(float(Sauvegarde.temps_jeu()["utilise"]) <= 2700.0, "jamais plus de 45 minutes comptées")
 	principal.free()
 	_remettre()
 
 
 func test_nouveau_jour() -> void:
 	_rediriger()
-	Sauvegarde.ajouter_etoiles(10)
 	var principal: Node = await _principal_dans_ma_maison()
 	_jouer(4.0)
 	_jouer(4.0)
-	TempsJeu.acheter()
-	verifier_proche(TempsJeu.restant(), 600.0 - 8.0, 0.01, "10 minutes, 8 s jouées")
+	verifier(TempsJeu.gagner_seance() == 5, "une séance")
+	verifier_proche(TempsJeu.restant(), 1200.0 - 8.0, 0.01, "20 minutes, 8 s jouées")
 	# Minuit passe.
 	_jour = "2026-12-03"
-	verifier(TempsJeu.restant() == 300.0 and TempsJeu.minutes_du_jour() == 5, "nouveau jour : 5 minutes offertes de nouveau")
-	verifier(TempsJeu.achat_possible()["ok"], "on peut de nouveau acheter")
+	verifier(TempsJeu.restant() == 900.0 and TempsJeu.minutes_du_jour() == 15, "nouveau jour : 15 minutes offertes de nouveau")
+	verifier(TempsJeu.minutes_a_gagner() == 5, "les séances donnent de nouveau du temps")
 	_jouer(6.0)
 	var t := Sauvegarde.temps_jeu()
-	verifier(t["date"] == "2026-12-03" and is_equal_approx(float(t["utilise"]), 6.0) and int(t["achete"]) == 0,
+	verifier(t["date"] == "2026-12-03" and is_equal_approx(float(t["utilise"]), 6.0) and int(t["gagne"]) == 0,
 			"le jour d'avant est oublié dans la sauvegarde (%s)" % str(t))
 	principal.free()
 	_remettre()
@@ -766,7 +786,7 @@ func test_fin_du_temps_retour_sur_la_place() -> void:
 	_rediriger()
 	Sauvegarde.ajouter_au_sac("cupcake")
 	var principal: Node = await _principal_dans_ma_maison()
-	_jouer(290.0)
+	_jouer(890.0)
 	principal.ouvrir_decoration()
 	principal.meubler.choisir("objet:cupcake")
 	verifier(principal.meubler.est_ouvert(), "en train de décorer")
@@ -781,7 +801,8 @@ func test_fin_du_temps_retour_sur_la_place() -> void:
 	var panneau: PanneauTemps = principal.panneau_temps
 	verifier(panneau.visible and panneau.mode == "fin" and get_tree().paused, "message doux, monde figé")
 	verifier(Sons.dernier == "reveler", "un son doux (%s)" % Sons.dernier)
-	verifier(not panneau.bouton_acheter.visible, "sans étoiles, pas d'achat proposé")
+	verifier(not panneau.bouton_reviser.visible and panneau.find_child("Acheter", true, false) == null, "plus d'achat proposé")
+	verifier(panneau._raison.text.contains("séance"), "il propose une séance pour 5 minutes de plus (%s)" % panneau._raison.text)
 	verifier(panneau.bouton_ok.get_combined_minimum_size().y >= 64, "gros bouton")
 	_jouer(10.0)
 	verifier(vu.size() == 1, "signalé une seule fois")
@@ -796,6 +817,7 @@ func test_fin_du_temps_retour_sur_la_place() -> void:
 	principal.demander_entree(6)
 	verifier(principal.maison_actuelle == 0 and panneau.visible and panneau.mode == "ferme", "Ma maison se repose")
 	verifier(panneau.bouton_atelier.visible, "l'atelier reste possible")
+	verifier(panneau.bouton_reviser.visible and panneau.bouton_reviser.text == "Aller réviser", "« Aller réviser » proposé")
 	# Les maisons de révision restent ouvertes.
 	panneau.bouton_ok.pressed.emit()
 	principal.demander_entree(1)
@@ -813,15 +835,18 @@ func test_fin_du_temps_retour_sur_la_place() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	verifier(principal.maison_actuelle == 0, "fermer l'atelier : on ressort")
-	# Avec des étoiles : +5 minutes et on entre.
-	Sauvegarde.ajouter_etoiles(5)
+	# « Aller réviser » : sur la place ; une séance terminée donne 5 minutes, et on entre.
 	principal.demander_entree(6)
-	verifier(panneau.bouton_acheter.visible, "+5 min proposé")
-	panneau.bouton_acheter.pressed.emit()
+	panneau.bouton_reviser.pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	verifier(principal.maison_actuelle == 0 and not panneau.visible and not get_tree().paused, "« Aller réviser » : sur la place")
+	verifier(TempsJeu.gagner_seance() == 5, "une séance terminée : +5 min")
+	principal.demander_entree(6)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	verifier(principal.maison_actuelle == 6 and TempsJeu.restant() == 300.0 and Sauvegarde.etoiles() == 0,
-			"5 minutes de plus, on entre")
+			"5 minutes de plus, on entre (sans étoiles)")
 	_jouer(300.0)
 	verifier(vu.size() == 2 and panneau.visible, "le nouvel épuisement est signalé")
 	principal.free()

@@ -303,6 +303,11 @@ Il ne s'arrête que pour une action manuelle de Damien.
 
 - **2 déc. 2026, refaire le personnage en vraie chibi (plus tard, quand Damien aura des tokens en réserve)** : modèle visé : image de référence copiée dans les fichiers du projet (`jeu-3d/reference_chibi.png`, hors dépôt). Reproches sur l'actuel (ios-etape9) : « tête de lézard » de profil (devant du visage aplati), nuque et long cou bizarres, pas de menton (la référence a un menton très anguleux, presque 90°), personnage trop grand. Piste proposée et acceptée sur le principe : garder squelette, animations, tenues et atelier ; tête beaucoup plus grosse et sphérique avec le visage dessiné sur la sphère, menton marqué ; corps d'environ 2,5 à 3 têtes (torse, jambes et bras raccourcis) ; cou caché sous le col ; cheveux volumineux. **Commencer par un prototype en captures seulement** (face, profil, trois quarts, pied, marche, course), sans toucher au jeu, à faire valider avant toute intégration. Risque : vêtements du pack déformés par le raccourcissement.
 
+- **2 déc. 2026, demandes de l'enfant (relayées par Damien, prototype chibi jugé « très bien »)** :
+  - Petites : courir un peu plus vite ; s'asseoir sur les bancs du village, s'allonger sur des transats ; bonbonnières dans certaines maisons ; « tout gratuit » (proposé : interrupteur parent « Tout gratuit », éteint par défaut, pour garder l'intérêt des étoiles).
+  - Moyennes : animaux (pack CC0 à télécharger sur le Mac) ; un magasin d'objets et un magasin d'habits.
+  - Grosses : enfants avec qui jouer (balançoire, toboggan) ; école avec un prof et une enquête ; promenade en montagne avec feu de camp pour dormir ; piscine municipale avec des enfants (ballon, plongeons).
+
 ## 8 ter. Retours de Damien sur l'iPad (version ios-etape4, 2 déc. 2026)
 
 - Découvrir : certains objets sont difficiles à toucher, cachés par une table ou par le personnage, ou en hauteur. Correction confiée à l'étape 5 : sélection au toucher en espace écran, bouton à 2 m en distance horizontale, et repère visible à travers les meubles.

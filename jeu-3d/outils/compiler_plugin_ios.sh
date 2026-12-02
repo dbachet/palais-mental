@@ -10,10 +10,10 @@
 #   1. télécharge les sources de Godot 4.7.2 dans .outils/ (pour les en-têtes) ;
 #   2. génère les quelques en-têtes que Godot fabrique à la compilation (avec SCons, installé
 #      au besoin dans .outils/venv-scons) ;
-#   3. compile plugins_ios/selecteur_photos/ pour l'iPad (arm64), deux fois : « debug » et
-#      « release » (la disposition des objets de Godot diffère entre les deux modèles d'export) ;
-#   4. copie SelecteurPhotos.gdip, SelecteurPhotos.debug.a et SelecteurPhotos.release.a dans
-#      ios/plugins/selecteur_photos/.
+#   3. compile plugins_ios/selecteur_photos/ pour l'iPad (arm64) et pour le simulateur d'Xcode
+#      (arm64, x86_64), en « debug » et « release » (la disposition des objets de Godot diffère
+#      entre les deux modèles d'export), réunis en SelecteurPhotos.{debug,release}.xcframework ;
+#   4. copie SelecteurPhotos.gdip et les deux .xcframework dans ios/plugins/selecteur_photos/.
 # Ensuite : TEAM_ID=... REEXPORTER=1 ./outils/installer_ipad.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -94,45 +94,67 @@ else
 fi
 
 # --- 3. Compilation -----------------------------------------------------------------------
-echo "== 3/4 Compilation pour l'iPad (arm64, iOS $IOS_MIN au moins)"
+# Deux plateformes : l'iPad (iphoneos, arm64) et le simulateur d'Xcode (iphonesimulator, arm64 et
+# x86_64), réunies dans un .xcframework par variante (debug, release) : Xcode choisit la bonne.
+echo "== 3/4 Compilation pour l'iPad et le simulateur (iOS $IOS_MIN au moins)"
 rm -rf "$TRAVAIL"
 mkdir -p "$TRAVAIL"
-CXX=(xcrun --sdk iphoneos clang++)
-COMMUN=(-arch arm64 -isysroot "$SDK" -miphoneos-version-min="$IOS_MIN" -std=gnu++17 -O2
-	-fvisibility=hidden -fno-exceptions -Wall -Wno-ambiguous-macro -Wno-unused-parameter)
+SDK_SIM="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" || true
+[ -n "$SDK_SIM" ] && [ -d "$SDK_SIM" ] || echec "SDK du simulateur iOS introuvable (Xcode > Settings > Platforms : installer iOS)."
+COMMUN=(-std=gnu++17 -O2 -fvisibility=hidden -fno-exceptions -Wall -Wno-ambiguous-macro -Wno-unused-parameter)
 # Mêmes définitions que les modèles d'export iOS de Godot (SConstruct et platform/ios/detect.py).
 GODOT=(-DNDEBUG -DTHREADS_ENABLED -DIOS_ENABLED -DAPPLE_EMBEDDED_ENABLED -DUNIX_ENABLED -DCOREAUDIO_ENABLED
 	-I"$SOURCES" -I"$SOURCES/platform/ios")
 
-# Partie iOS : Objective-C++ avec ARC, sans en-tête de Godot : la même pour debug et release.
-"${CXX[@]}" "${COMMUN[@]}" -fobjc-arc -c "$PLUGIN/selecteur_photos_ios.mm" -o "$TRAVAIL/selecteur_photos_ios.o" \
-	|| echec "compilation de selecteur_photos_ios.mm"
-
-for variante in release debug; do
-	EN_PLUS=()
-	if [ "$variante" = "debug" ]; then EN_PLUS=(-DDEBUG_ENABLED); fi
-	echo "   $variante"
-	"${CXX[@]}" "${COMMUN[@]}" "${GODOT[@]}" ${EN_PLUS[@]+"${EN_PLUS[@]}"} -c "$PLUGIN/selecteur_photos.cpp" \
-		-o "$TRAVAIL/selecteur_photos.$variante.o" || echec "compilation de selecteur_photos.cpp ($variante)"
-	xcrun --sdk iphoneos libtool -static -o "$TRAVAIL/SelecteurPhotos.$variante.a" \
-		"$TRAVAIL/selecteur_photos.$variante.o" "$TRAVAIL/selecteur_photos_ios.o" || echec "libtool ($variante)"
-	# Vérifie que les fonctions appelées par le code généré par l'export sont bien là.
-	SYMBOLES="$(xcrun nm "$TRAVAIL/SelecteurPhotos.$variante.a" 2>/dev/null || true)"
-	for symbole in selecteur_photos_init selecteur_photos_deinit; do
-		case "$SYMBOLES" in
-			*"$symbole"*) ;;
-			*) echec "symbole $symbole absent de SelecteurPhotos.$variante.a" ;;
-		esac
+# compiler <plateforme> <sdk> <cible clang>… : produit $TRAVAIL/<plateforme>/SelecteurPhotos.{debug,release}.a
+compiler() {
+	local plateforme=$1 sdk_nom=$2 sdk_chemin=$3; shift 3
+	local cibles=("$@") dossier="$TRAVAIL/$plateforme"
+	mkdir -p "$dossier"
+	local variante cible
+	for variante in release debug; do
+		local EN_PLUS=() objets=()
+		if [ "$variante" = "debug" ]; then EN_PLUS=(-DDEBUG_ENABLED); fi
+		for cible in "${cibles[@]}"; do
+			local o="$dossier/$cible"
+			mkdir -p "$o"
+			xcrun --sdk "$sdk_nom" clang++ -target "$cible" -isysroot "$sdk_chemin" "${COMMUN[@]}" -fobjc-arc \
+				-c "$PLUGIN/selecteur_photos_ios.mm" -o "$o/ios.o" || echec "selecteur_photos_ios.mm ($cible)"
+			xcrun --sdk "$sdk_nom" clang++ -target "$cible" -isysroot "$sdk_chemin" "${COMMUN[@]}" "${GODOT[@]}" \
+				${EN_PLUS[@]+"${EN_PLUS[@]}"} -c "$PLUGIN/selecteur_photos.cpp" -o "$o/godot.$variante.o" \
+				|| echec "selecteur_photos.cpp ($cible, $variante)"
+			xcrun --sdk "$sdk_nom" libtool -static -o "$o/SelecteurPhotos.$variante.a" "$o/godot.$variante.o" "$o/ios.o" \
+				|| echec "libtool ($cible, $variante)"
+			objets+=("$o/SelecteurPhotos.$variante.a")
+		done
+		xcrun lipo -create "${objets[@]}" -output "$dossier/SelecteurPhotos.$variante.a" || echec "lipo ($plateforme, $variante)"
+		local SYMBOLES
+		SYMBOLES="$(xcrun nm "$dossier/SelecteurPhotos.$variante.a" 2>/dev/null || true)"
+		for symbole in selecteur_photos_init selecteur_photos_deinit; do
+			case "$SYMBOLES" in
+				*"$symbole"*) ;;
+				*) echec "symbole $symbole absent de SelecteurPhotos.$variante.a ($plateforme)" ;;
+			esac
+		done
+		echo "   $plateforme $variante"
 	done
+}
+compiler appareil iphoneos "$SDK" "arm64-apple-ios$IOS_MIN"
+compiler simulateur iphonesimulator "$SDK_SIM" "arm64-apple-ios$IOS_MIN-simulator" "x86_64-apple-ios$IOS_MIN-simulator"
+for variante in release debug; do
+	xcodebuild -create-xcframework \
+		-library "$TRAVAIL/appareil/SelecteurPhotos.$variante.a" \
+		-library "$TRAVAIL/simulateur/SelecteurPhotos.$variante.a" \
+		-output "$TRAVAIL/SelecteurPhotos.$variante.xcframework" >/dev/null || echec "xcframework ($variante)"
 done
 
 # --- 4. Installation dans le projet -------------------------------------------------------
 echo "== 4/4 Installation dans ios/plugins/selecteur_photos/"
+rm -rf "$SORTIE"
 mkdir -p "$SORTIE"
-cp "$TRAVAIL/SelecteurPhotos.release.a" "$TRAVAIL/SelecteurPhotos.debug.a" "$SORTIE/"
+cp -R "$TRAVAIL/SelecteurPhotos.release.xcframework" "$TRAVAIL/SelecteurPhotos.debug.xcframework" "$SORTIE/"
 cp "$PLUGIN/SelecteurPhotos.gdip" "$SORTIE/"
-xcrun lipo -info "$SORTIE/SelecteurPhotos.release.a" || true
-ls -l "$SORTIE"
+ls "$SORTIE" "$SORTIE/SelecteurPhotos.release.xcframework"
 echo
-echo "PLUGIN PRÊT. Il est activé dans export_presets.cfg (plugins/SelecteurPhotos=true)."
+echo "PLUGIN PRÊT (iPad et simulateur). Il est activé dans export_presets.cfg (plugins/SelecteurPhotos=true)."
 echo "Réexporter et installer : TEAM_ID=<équipe> REEXPORTER=1 ./outils/installer_ipad.sh"

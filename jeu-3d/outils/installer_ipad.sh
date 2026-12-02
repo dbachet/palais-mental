@@ -70,7 +70,7 @@ echo "Godot : $GODOT"
 
 # --- 3. Le plugin de la photothèque ------------------------------------------------------
 etape "3/7 Plugin de la photothèque (SelecteurPhotos)"
-if [ -f "$PLUGIN/SelecteurPhotos.gdip" ] && [ -f "$PLUGIN/SelecteurPhotos.release.a" ] && [ -f "$PLUGIN/SelecteurPhotos.debug.a" ]; then
+if [ -f "$PLUGIN/SelecteurPhotos.gdip" ] && [ -d "$PLUGIN/SelecteurPhotos.release.xcframework" ] && [ -d "$PLUGIN/SelecteurPhotos.debug.xcframework" ]; then
 	echo "Déjà compilé dans $PLUGIN/."
 else
 	echo "Absent : compilation (quelques minutes la première fois)."

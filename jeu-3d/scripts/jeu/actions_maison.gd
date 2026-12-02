@@ -9,7 +9,8 @@ extends Node3D
 ##   (animation Manger, AnimationManger), trois bouchées avec un petit « croc » doux, la
 ##   gourmandise diminue dans sa main ; puis elle revient à sa place : rien n'est perdu ;
 ## - chaise, fauteuil, chaise longue, pouf : « S'asseoir » (Sitting_Idle, posée sur le siège) ;
-## - lit : « S'allonger » (couchée sur le dos, la tête sur l'oreiller, Idle ralenti) ;
+## - lit : « S'allonger » (couchée sur le dos, la tête sur l'oreiller, Idle ralenti avec la pose
+##   PoseAllongee : dos et jambes à plat ; place et hauteur prises au profil réel du lit : pose_allongee()) ;
 ## - lampe : « Allumer » / « Éteindre » (Interact, une lumière chaude s'allume ; 3 au plus) ;
 ## - les autres objets (sauf les tapis) : « Toucher » (Interact, petit son).
 ## Assise ou allongée, le bouton devient « Se lever » ; pousser le joystick ou « Sauter » la fait
@@ -58,9 +59,20 @@ const TENUES: PackedStringArray = ["s_asseoir", "s_allonger"]
 ## Fille chibi assise (Sitting_Idle) : hauteur des fesses au-dessus des pieds, et recul des
 ## hanches derrière la position de la joueuse (m, mesurés sur PersonnageQuaternius).
 const ASSISE := {"fesses": 0.17, "recul": 0.23}
-## Allongée : épaisseur du dos sous le repère du modèle, de ses pieds au haut de sa tête (m), et
-## place de la tête depuis le bout du lit côté oreiller.
-const ALLONGEE := {"dos": 0.1, "taille": 1.08, "oreiller": 0.3}
+## Allongée (PoseAllongee : dos et jambes droits), mesurés sur la fille chibi couchée (m) :
+## « dos » : hauteur du repère du modèle (ses pieds) au-dessus du matelas pour que le dos, les
+## jambes et les talons le frôlent ; « taille » : des pieds au haut de la tête ; « tete » : de la
+## nuque (pivot du cou) au haut de la tête ; « marge » : entre le haut de la tête et le bout du
+## lit (ou son dossier) ; « dossier » : un dessus plus haut que le matelas d'autant est le dossier
+## du lit (la tête s'arrête avant) ; « jeu » : marge gardée sous l'arrière de la tête ; « cou » : le
+## dos s'arrête à tant de la nuque (le cou, mince, passe au-dessus du bord de l'oreiller).
+const ALLONGEE := {"dos": 0.1, "taille": 1.15, "tete": 0.27, "marge": 0.03, "dossier": 0.12, "jeu": 0.02,
+		"cou": 0.06}
+## Le cou se penche au plus de tant (radians) pour poser la tête sur l'oreiller.
+const RELEVER_MAX := 0.6
+## Pas (m) du profil des lits et des transats : la hauteur réelle de leur dessus le long de leur
+## milieu, d'un bout (pieds) à l'autre (tête). Clé « profil » des éléments « s_allonger ».
+const PAS_PROFIL := 0.025
 ## Où elle se tient devant un objet (m), et la durée du petit déplacement pour s'y mettre (s).
 const DISTANCE_OBJET := 0.45
 const DUREE_PLACEMENT := 0.3
@@ -236,6 +248,8 @@ func _elements_ma_maison() -> void:
 				"boite": boite, "devant": _horizontal(t.basis.z), "tete": -_horizontal(t.basis.z), "dessus": boite.end.y}
 		if a == "s_allonger" or a == "s_asseoir":
 			e["dessus"] = _dessus_fixe(boite)
+		if a == "s_allonger":
+			e["profil"] = _profil_fixe(e, str(m["modele"]), t)
 		elements.append(e)
 
 
@@ -258,6 +272,87 @@ func _dessus_fixe(boite: AABB) -> float:
 		if p.x > boite.position.x and p.x < boite.end.x and p.z > boite.position.z and p.z < boite.end.z:
 			h = maxf(h, float(ma_maison.dessus_fixes[c]))
 	return h if h > 0.0 else boite.size.y * 0.5
+
+
+## Profil d'un lit fixe (PAS_PROFIL) : le dessus réel de son modèle (les triangles, comme les cases
+## de Décorer) le long de son milieu, du pied à la tête. `t` : rotation et place du meuble ; son
+## échelle se déduit de sa boîte.
+func _profil_fixe(e: Dictionary, modele: String, t: Transform3D) -> PackedFloat32Array:
+	var chemin := Interieur.DOSSIER_MEUBLES + modele + ".glb"
+	var boite_modele := Assembleur.boite_modele(chemin)
+	var boite: AABB = e["boite"]
+	var base := t.basis.orthonormalized().scaled(Vector3.ONE * boite.size.y / maxf(boite_modele.size.y, 0.001))
+	var centre_bas := Vector3(boite_modele.get_center().x, boite_modele.position.y, boite_modele.get_center().z)
+	var inverse := Transform3D(base, t.origin - base * centre_bas).affine_inverse()
+	var tete: Vector3 = e["tete"]
+	var longueur := dimensions(e).y
+	var centre := Vector3(boite.get_center().x, 0.0, boite.get_center().z)
+	var profil := PackedFloat32Array()
+	for k in int(floor(longueur / PAS_PROFIL)) + 1:
+		var p := centre + tete * (-longueur * 0.5 + k * PAS_PROFIL)
+		var local := inverse * p
+		var d := MaMaison.dessus_local(chemin, local.x, local.z)
+		profil.append(0.0 if is_nan(d.x) else (inverse.affine_inverse() * Vector3(local.x, d.x, local.z)).y)
+	return profil
+
+
+## Hauteur réelle du dessus de l'élément `e` à `a` m de son milieu vers la tête (son profil, ou à
+## défaut son « dessus »).
+static func hauteur_profil(e: Dictionary, a: float) -> float:
+	var profil: PackedFloat32Array = e.get("profil", PackedFloat32Array())
+	if profil.is_empty():
+		return float(e["dessus"])
+	var k := clampi(int(round((a + dimensions(e).y * 0.5) / PAS_PROFIL)), 0, profil.size() - 1)
+	return profil[k]
+
+
+## Où et comment elle s'allonge sur `e` (repère de la pièce) : `pieds` (au sol, sous ses pieds),
+## `dessus` (le matelas sous son dos et ses jambes), `relever` (cou penché, PoseAllongee), et
+## `sommet`, `nuque` (distances au milieu du meuble, vers la tête). La tête va contre le bout (ou
+## le dossier), sur l'oreiller ; le corps repose sur la partie la plus haute du matelas sous lui ;
+## le cou se penche juste assez pour que l'arrière de la tête passe au-dessus de l'oreiller.
+static func pose_allongee(e: Dictionary) -> Dictionary:
+	var tete: Vector3 = e["tete"]
+	var longueur := dimensions(e).y
+	var b: AABB = e["boite"]
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	# Le matelas : le plus haut de la moitié du milieu ; l'oreiller commence où le dessus le dépasse.
+	var milieu := 0.0
+	var a := -longueur * 0.25
+	while a <= longueur * 0.25:
+		milieu = maxf(milieu, hauteur_profil(e, a))
+		a += PAS_PROFIL
+	var bout := longueur * 0.5
+	var oreiller := bout
+	a = 0.0
+	while a <= longueur * 0.5:
+		var h := hauteur_profil(e, a)
+		if h > milieu + 0.005:
+			oreiller = minf(oreiller, a)
+		if h > milieu + ALLONGEE["dossier"]:
+			bout = a
+			break
+		a += PAS_PROFIL
+	# Le haut de la tête contre le bout (ou le dossier), la nuque pas plus loin que le bord de
+	# l'oreiller (le cou et le col passent au-dessus du matelas, pas dans l'oreiller).
+	var sommet: float = minf(bout - ALLONGEE["marge"], oreiller + ALLONGEE["tete"])
+	var nuque: float = sommet - ALLONGEE["tete"]
+	var debut: float = maxf(sommet - ALLONGEE["taille"], -longueur * 0.5)
+	var dessus := 0.0
+	a = debut
+	while a <= nuque - ALLONGEE["cou"]:
+		dessus = maxf(dessus, hauteur_profil(e, a))
+		a += PAS_PROFIL
+	# L'arrière de la tête, couchée à plat, frôle le matelas ; penchée de r, un point à d de la
+	# nuque monte de d × sin(r) : assez pour passer au-dessus de l'oreiller partout sous la tête.
+	var relever := 0.0
+	a = nuque + 0.08
+	while a <= sommet:
+		var montee: float = hauteur_profil(e, a) - dessus + ALLONGEE["jeu"]
+		relever = maxf(relever, asin(clampf(montee / (a - nuque), 0.0, 1.0)))
+		a += PAS_PROFIL
+	return {"pieds": centre + tete * (sommet - ALLONGEE["taille"]), "dessus": dessus, "relever": minf(relever, RELEVER_MAX),
+			"sommet": sommet, "nuque": nuque}
 
 
 static func _horizontal(v: Vector3) -> Vector3:
@@ -388,12 +483,14 @@ func utiliser(k: int) -> bool:
 			_jouer("bouton")
 		"s_allonger":
 			var tete: Vector3 = element["tete"]
-			var longueur := dimensions(element).y
-			var place_tete := centre + tete * (longueur * 0.5 - ALLONGEE["oreiller"])
-			var pieds := place_tete - tete * ALLONGEE["taille"]
+			var pose := pose_allongee(element)
+			var pieds: Vector3 = pose["pieds"]
 			# La place où elle se relèvera est cherchée au moment de se lever (place_debout()).
-			_placer(Vector3(pieds.x, sol, pieds.z), -tete, Vector3(0, float(element["dessus"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
+			_placer(Vector3(pieds.x, sol, pieds.z), -tete, Vector3(0, float(pose["dessus"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
 			_animer("allongee")
+			var personnage := _personnage()
+			if personnage and personnage.pose_allongee:
+				personnage.pose_allongee.relever_tete = pose["relever"]
 			_jouer("bouton")
 		_:
 			# Devant l'objet, du côté d'où elle vient, tournée vers lui. La bonbonnière : devant le

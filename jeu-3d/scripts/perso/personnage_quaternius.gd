@@ -87,7 +87,8 @@ const ANIMATIONS := {
 	"assise": "Sitting_Idle", "manger": AnimationManger.NOM,
 }
 ## Actions du jeu libre (Ma maison : manger, s'asseoir, s'allonger, toucher un objet), jouées par
-## jouer_action() : action -> animation. « allongee » : Idle (la fille est couchée par ActionsMaison).
+## jouer_action() : action -> animation. « allongee » : Idle (la fille est couchée par ActionsMaison),
+## avec PoseAllongee par-dessus (bassin, dos et jambes droits).
 ## Les actions d'un coup (manger, interagir) reviennent seules au repos ; les autres attendent
 ## finir_action().
 const ACTIONS := {"manger": "Manger", "interagir": "Interact", "assise": "Sitting_Idle", "allongee": "Idle"}
@@ -145,6 +146,9 @@ var corps: Node3D
 var squelette: Skeleton3D
 var lecteur: AnimationPlayer
 var modificateur: ModificateurChibi
+## Pose couchée (dos et jambes droits), active seulement pendant l'action « allongee ».
+var pose_allongee: PoseAllongee
+var _fondu_pose: Tween
 ## La source (« paysanne », « exploratrice ») de chaque emplacement.
 var pieces := {"haut": "paysanne", "bas": "paysanne", "chaussures": "paysanne"}
 ## Les accessoires portés : [[nom, couleur], …].
@@ -202,6 +206,11 @@ func assembler() -> bool:
 	modificateur.echelle_jambes = echelle_jambes
 	modificateur.echelle_buste = echelle_buste
 	squelette.add_child(modificateur)
+	pose_allongee = PoseAllongee.new()
+	pose_allongee.name = "PoseAllongee"
+	pose_allongee.influence = 0.0
+	pose_allongee.active = false
+	squelette.add_child(pose_allongee)
 	definir_forme_tete(forme_tete)
 	_preparer_animations()
 	for partie in COULEURS_DEFAUT:
@@ -475,6 +484,7 @@ func jouer_action(action: String) -> bool:
 	if not ACTIONS.has(action):
 		return false
 	_etat = action
+	_poser_allongee(action == "allongee")
 	if lecteur == null:
 		return true
 	lecteur.play(ACTIONS[action], 0.2)
@@ -487,9 +497,30 @@ func finir_action() -> void:
 	if not ACTIONS.has(_etat):
 		return
 	_etat = "repos"
+	_poser_allongee(false)
 	if lecteur:
 		lecteur.play(ANIMATIONS["repos"], fondu)
 		lecteur.speed_scale = 1.0
+
+
+## Pose couchée (PoseAllongee) : en fondu de 0,2 s, comme l'animation.
+func _poser_allongee(oui: bool) -> void:
+	if pose_allongee == null:
+		return
+	if _fondu_pose and _fondu_pose.is_valid():
+		_fondu_pose.kill()
+	if oui:
+		pose_allongee.active = true
+	elif not pose_allongee.active:
+		return
+	if not is_inside_tree():
+		pose_allongee.influence = 1.0 if oui else 0.0
+		pose_allongee.active = oui
+		return
+	_fondu_pose = create_tween()
+	_fondu_pose.tween_property(pose_allongee, "influence", 1.0 if oui else 0.0, 0.2)
+	if not oui:
+		_fondu_pose.tween_callback(func() -> void: pose_allongee.active = false)
 
 
 func en_action() -> bool:

@@ -32,6 +32,11 @@ const HAUTEUR_CLOTURE_SAUT := 2.5
 const HAUTEUR_FONTAINE_SAUT := 1.9
 ## Un transat (m) : longueur, largeur, hauteur du matelas.
 const TRANSAT := {"longueur": 1.85, "largeur": 0.66, "dessus": 0.38}
+## Son coussin : épaisseur et longueur (y, z), hauteur de son centre au-dessus du matelas (x),
+## et sa pente (radians, autour de x) : il part du matelas et monte vers la tête, comme l'oreiller du
+## lit, pour que la tête de la fille allongée s'y pose (ActionsMaison.pose_allongee()).
+const COUSSIN := Vector3(0.005, 0.07, 0.28)
+const PENTE_COUSSIN := 0.25
 
 ## Palette pastel du décor : remplace les couleurs des matériaux Kenney (par nom).
 const PALETTE := {
@@ -436,13 +441,41 @@ func _transat(p: Vector2, angle: float, couleur: Color) -> void:
 		var z := -demi_l + 0.04 + pas * (k + 0.5)
 		ajouter.call(Vector3(TRANSAT["largeur"] - 0.06, TRANSAT["dessus"] - 0.32, pas), Vector3(0, (TRANSAT["dessus"] + 0.32) * 0.5, z),
 				couleur if k % 2 == 0 else Color(1.0, 1.0, 1.0))
-	# Le petit coussin, un peu relevé, côté tête.
-	ajouter.call(Vector3(TRANSAT["largeur"] - 0.14, 0.07, 0.28), Vector3(0, TRANSAT["dessus"] + 0.03, -demi_l + 0.2), couleur.lightened(0.35), -0.25)
+	# Le petit coussin, côté tête, qui monte vers le bout (comme l'oreiller du lit : la tête s'y pose).
+	ajouter.call(Vector3(TRANSAT["largeur"] - 0.14, COUSSIN.y, COUSSIN.z), Vector3(0, TRANSAT["dessus"] + COUSSIN.x, -demi_l + 0.2),
+			couleur.lightened(0.35), PENTE_COUSSIN)
 	_boite(p, Vector2(demi_w, demi_l), angle, TRANSAT["dessus"])
 	var tete := base * Vector3.FORWARD
 	sieges.append({"id": "transat:%d" % sieges.size(), "action": "s_allonger", "modele": "transat", "objet": -1,
 			"sur_meuble": false, "boite": Transform3D(base, centre) * AABB(Vector3(-demi_w, 0, -demi_l), Vector3(demi_w * 2.0, TRANSAT["dessus"], demi_l * 2.0)),
-			"devant": -tete, "tete": tete, "dessus": TRANSAT["dessus"], "taille": Vector2(TRANSAT["largeur"], TRANSAT["longueur"])})
+			"devant": -tete, "tete": tete, "dessus": TRANSAT["dessus"], "taille": Vector2(TRANSAT["largeur"], TRANSAT["longueur"]),
+			"profil": profil_transat()})
+
+
+## Le dessus réel d'un transat le long de son milieu, des pieds à la tête, tous les
+## ActionsMaison.PAS_PROFIL : le matelas, puis le coussin penché (coupe de la boîte tournée).
+static func profil_transat() -> PackedFloat32Array:
+	var longueur: float = TRANSAT["longueur"]
+	var centre := Vector2(longueur * 0.5 - 0.2, TRANSAT["dessus"] + COUSSIN.x)  # (vers la tête, hauteur)
+	var coins: Array[Vector2] = []
+	for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		# Coin (z, y) du coussin dans le repère du transat (« vers la tête » = -z), tourné autour de x.
+		var z := -c.x * COUSSIN.z * 0.5
+		var y := c.y * COUSSIN.y * 0.5
+		var zr := y * sin(PENTE_COUSSIN) + z * cos(PENTE_COUSSIN)
+		var yr := y * cos(PENTE_COUSSIN) - z * sin(PENTE_COUSSIN)
+		coins.append(centre + Vector2(-zr, yr))
+	var profil := PackedFloat32Array()
+	for k in int(floor(longueur / ActionsMaison.PAS_PROFIL)) + 1:
+		var a := -longueur * 0.5 + k * ActionsMaison.PAS_PROFIL
+		var h: float = TRANSAT["dessus"]
+		for i in 4:
+			var p: Vector2 = coins[i]
+			var q: Vector2 = coins[(i + 1) % 4]
+			if absf(q.x - p.x) > 0.0001 and a >= minf(p.x, q.x) and a <= maxf(p.x, q.x):
+				h = maxf(h, lerpf(p.y, q.y, (a - p.x) / (q.x - p.x)))
+		profil.append(h)
+	return profil
 
 
 ## Clôture du kit le long d'un segment (pièces étirées pour tomber juste).

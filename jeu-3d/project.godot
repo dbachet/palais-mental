@@ -25,8 +25,6 @@ Sauvegarde="*res://scripts/autoload/sauvegarde.gd"
 ; Les listes des maisons : saisies dans l'espace parents, listes d'exemple (PLAN §5).
 Listes="*res://scripts/autoload/listes.gd"
 Voix="*res://scripts/autoload/voix.gd"
-; Les petits sons doux (assets/sons/, synthétisés par outils/sons.py) et leurs réglages.
-Sons="*res://scripts/autoload/sons.gd"
 
 [audio]
 
@@ -40,7 +38,7 @@ window/size/viewport_width=1180
 window/size/viewport_height=820
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-; Paysage, dans les deux sens (bouton à gauche ou à droite).
+; Paysage fixe : ne tourne jamais (Damien : la tentative de rotation était agaçante).
 window/handheld/orientation=0
 
 [input_devices]

@@ -12,8 +12,8 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 
 | Étape | Contenu | État |
 |---|---|---|
-| 0 | Plan validé par Damien | ⏳ en attente |
-| 1 | Personnage qui marche dans un village vide, sur l'iPad | à faire |
+| 0 | Plan validé par Damien | ✅ validé le 2 décembre 2026 |
+| 1 | Personnage qui marche dans un village vide, sur l'iPad | 🔨 en cours |
 | 2 | Le village : 6 maisons, nature, entrer et sortir | à faire |
 | 3 | Les listes : lecture du format, téléchargement, cache | à faire |
 | 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |

@@ -52,6 +52,12 @@ static func formes(categorie: String, id: String, c: Color, c2: Color, c3: Color
 				"chignons":
 					f.append(["cercle", c, Vector2(0.24, 0.24), 0.13])
 					f.append(["cercle", c, Vector2(0.76, 0.24), 0.13])
+				"couettes":
+					f.append(["cercle", c, Vector2(0.24, 0.24), 0.13])
+					f.append(["cercle", c, Vector2(0.76, 0.24), 0.13])
+					for cote in [-1.0, 1.0]:
+						f.append(["poly", c.darkened(0.08), [Vector2(0.5 + cote * 0.26, 0.36), Vector2(0.5 + cote * 0.38, 0.4),
+								Vector2(0.5 + cote * 0.4, 0.94), Vector2(0.5 + cote * 0.3, 0.6)]])
 				"longs":
 					f.append(["poly", c, [Vector2(0.2, 0.4), Vector2(0.8, 0.4), Vector2(0.84, 0.92), Vector2(0.16, 0.92)]])
 				"raie":

@@ -1,10 +1,11 @@
 extends SceneTree
 ## Prépare, une fois pour toutes, les ressources dérivées des packs Quaternius
 ## (dans assets/quaternius/genere/, versionnées avec le dépôt) :
-##   - tete.res        : la tête kawaii : la tête et le cou du corps de base (le reste du corps
-##                       est retiré, voir scripts/perso/masque_corps.gd), visage lissé et yeux
-##                       fusionnés, coordonnées du visage en UV2 (scripts/perso/visage_kawaii.gd) ;
-##   - tete_coeur.res  : la même tête en forme de cœur (menton fin), pour l'atelier ;
+##   - tete.res        : la grosse tête chibi construite par code (scripts/perso/tete_chibi.gd),
+##                       coordonnées du visage dessiné en UV2 (scripts/perso/visage_kawaii.gd) ;
+##   - tete_coeur.res  : la même tête en forme de cœur (menton pointu), pour l'atelier ;
+##   - cheveux/<coiffure>.res : les coiffures du pack regonflées autour de la grosse tête
+##                       (« couettes » : les chignons et deux couettes) ;
 ##   - pieces/<emplacement>_<tenue>.res : les pièces des tenues Peasant (« paysanne ») et Ranger
 ##                       (« exploratrice ») : haut, bras (manches puis mains), bas, chaussures ;
 ##   - pieces/skin.res : le Skin commun (poses de liaison du corps, les mêmes pour les tenues) ;
@@ -34,6 +35,9 @@ func _initialize() -> void:
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_tete(), DOSSIER + "tete.res")
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_tete(true), PersonnageQuaternius.TETE_COEUR_RES)
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_skin(), PersonnageQuaternius.SKIN_RES)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PersonnageQuaternius.CHEVEUX))
+	for nom in PersonnageQuaternius.COIFFURES:
+		erreurs += _enregistrer(PersonnageQuaternius.calculer_cheveux(nom), PersonnageQuaternius.chemin_cheveux(nom))
 	for source in PersonnageQuaternius.SOURCES:
 		for emplacement in ["haut", "bras", "bas", "chaussures"]:
 			erreurs += _enregistrer(PersonnageQuaternius.calculer_piece(emplacement, source),

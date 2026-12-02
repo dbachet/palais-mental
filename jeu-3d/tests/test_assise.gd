@@ -108,7 +108,8 @@ func _verifier_assise(principal: Node, actions: ActionsMaison, k: int) -> void:
 	verifier(personnage.pose_assise.active and personnage.pose_assise.influence > 0.99, "%s : pose assise" % nom)
 	verifier_proche(personnage.pose_assise.mollets, float(pose["mollets"]), 0.001, "%s : mollets réglés" % nom)
 	verifier_proche(personnage.pose_assise.bras, float(pose["bras"]), 0.001, "%s : bras réglés" % nom)
-	print("    %s : assise %.2f m, mollets %.2f rad, bras %.2f rad" % [nom, pose["assise"], pose["mollets"], pose["bras"]])
+	verifier_proche(personnage.couettes_devant, float(pose["couettes"]), 0.001, "%s : couettes réglées" % nom)
+	print("    %s : assise %.2f m, mollets %.2f rad, bras %.2f rad, couettes %.0f" % [nom, pose["assise"], pose["mollets"], pose["bras"], pose["couettes"]])
 	var poses := await _poses(sq)
 	if not verifier(poses.size() == sq.get_bone_count(), "%s : poses du squelette lues" % nom):
 		return
@@ -167,6 +168,7 @@ func _verifier_assise(principal: Node, actions: ActionsMaison, k: int) -> void:
 	principal.bouton_action.pressed.emit()
 	await _attendre(0.6)
 	verifier(not joueuse.occupee and not personnage.pose_assise.active, "%s : debout, pose assise finie" % nom)
+	verifier(is_zero_approx(personnage.couettes_devant), "%s : debout, les couettes pendent" % nom)
 
 
 ## Profondeur (m) du siège `e`, vers son devant.

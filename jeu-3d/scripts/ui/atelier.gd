@@ -149,8 +149,9 @@ func _poser_camera(monde: Node3D) -> void:
 	_camera.name = "CameraAtelier"
 	_camera.fov = 34.0
 	_scene3d.add_child(_camera)
-	var oeil: Vector3 = pied + devant * 2.8 + Vector3(0, 0.78, 0)
-	_camera.look_at_from_position(oeil, pied + Vector3(0, 0.62, 0))
+	# Visée au milieu du corps chibi (environ 0,93 m) : de la tête aux pieds dans le miroir.
+	var oeil: Vector3 = pied + devant * 2.5 + Vector3(0, 0.66, 0)
+	_camera.look_at_from_position(oeil, pied + Vector3(0, 0.5, 0))
 	# Décalée : la fille est à gauche de l'écran, le panneau à droite.
 	_camera.h_offset = 0.5
 	_camera.make_current()

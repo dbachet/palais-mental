@@ -64,25 +64,34 @@ const TENUES: PackedStringArray = ["s_asseoir", "s_allonger"]
 ## travers le banc ou le fauteuil ») : « fesses » : le dessous des fesses et des cuisses ; « genou »,
 ## « cheville » : (z, y) des articulations (le mollet tourne autour du genou, PoseAssise.mollets) ;
 ## « recul » : le bassin est à tant derrière la position de la joueuse.
-const ASSISE := {"fesses": 0.192, "genou": Vector2(-0.034, 0.228), "cheville": Vector2(-0.026, -0.01), "recul": 0.235}
+## Mesurées sur la « vraie chibi » (lot 2 : tenues paysanne et exploratrice, couettes et chignons),
+## tous les sommets skinnés, boîtes élargies de 5 mm.
+const ASSISE := {"fesses": 0.178, "genou": Vector2(0.006, 0.206), "cheville": Vector2(0.011, 0.039), "recul": 0.136}
 ## Le corps assis en boîtes (repère du modèle) : [z de l'arrière, z de l'avant, y du bas, demi-largeur] :
 ## cuisses et fesses (la première : elle repose sur le siège), bas du dos, dos, épaules, bras,
-## avant-bras, mains, tête et cheveux. Rien du siège ne doit monter dans ces boîtes.
+## avant-bras, mains, tête et cheveux, mèches sous la tête, puis les couettes (la dernière boîte).
+## Rien du siège ne doit monter dans ces boîtes.
 ## Le 5e nombre : de combien la demi-largeur diminue, par sinus de l'angle des bras rapprochés
 ## (PoseAssise.bras ; mesuré : bras, avant-bras, mains).
-const CORPS_ASSIS := [[-0.285, -0.03, 0.192, 0.148, 0.0], [-0.3, -0.138, 0.285, 0.116, 0.0],
-		[-0.256, -0.133, 0.376, 0.085, 0.0], [-0.25, -0.105, 0.448, 0.125, 0.0], [-0.24, -0.14, 0.394, 0.166, 0.14],
-		[-0.236, -0.085, 0.288, 0.164, 0.13], [-0.115, 0.025, 0.264, 0.125, 0.24], [-0.25, 0.02, 0.577, 0.17, 0.0]]
+const CORPS_ASSIS := [[-0.191, 0.013, 0.174, 0.131, 0.0], [-0.186, -0.057, 0.257, 0.092, 0.0],
+		[-0.156, -0.034, 0.3, 0.067, 0.0], [-0.149, -0.017, 0.368, 0.104, 0.0], [-0.143, -0.061, 0.327, 0.123, 0.1],
+		[-0.14, 0.01, 0.234, 0.123, 0.11], [-0.05, 0.064, 0.232, 0.093, 0.19], [-0.239, 0.135, 0.514, 0.252, 0.0],
+		[-0.129, 0.113, 0.392, 0.151, 0.0], [-0.226, -0.001, 0.203, 0.242, 0.0]]
 ## Les bras essayés (radians, PoseAssise.bras) : comme dans Sitting_Idle, puis un peu rapprochés du
 ## corps (entre les accoudoirs serrés de la chaise longue).
 const BRAS_ASSIS: Array[float] = [0.0, 0.15]
+## Les couettes essayées (PersonnageQuaternius.couettes_devant) : elles pendent (dernière boîte de
+## CORPS_ASSIS), puis, entre des accoudoirs serrés, ramenées devant les épaules (cette boîte-ci).
+const COUETTES_ASSISES: Array[float] = [0.0, 1.0]
+const COUETTES_DEVANT_ASSISE := [-0.116, 0.081, 0.204, 0.136, 0.0]
 ## Le bas des jambes (repère du modèle, Sitting_Idle) : points du mollet (z, y), tournés autour du genou,
-## et du pied (z, y), qui suit la cheville en restant à plat ; demi-largeur des deux jambes.
-const MOLLETS_ASSIS: Array[Vector2] = [Vector2(-0.093, 0.19), Vector2(-0.093, 0.13), Vector2(-0.093, 0.07),
-		Vector2(-0.093, 0.01), Vector2(0.011, 0.19), Vector2(0.011, 0.1), Vector2(0.011, 0.01), Vector2(-0.04, -0.017)]
-const PIEDS_ASSIS: Array[Vector2] = [Vector2(-0.058, -0.06), Vector2(0.0, -0.06), Vector2(0.05, -0.06), Vector2(0.093, -0.058),
-		Vector2(-0.058, 0.03), Vector2(0.093, -0.028), Vector2(0.045, 0.03)]
-const LARGEUR_JAMBES := 0.18
+## et du pied (z, y), qui suit la cheville en restant à plat (enveloppes mesurées, élargies de 4 mm) ;
+## demi-largeur des deux jambes.
+const MOLLETS_ASSIS: Array[Vector2] = [Vector2(-0.029, 0.064), Vector2(-0.01, 0.03), Vector2(0.024, 0.029),
+		Vector2(0.047, 0.045), Vector2(0.051, 0.193), Vector2(0.014, 0.228), Vector2(-0.019, 0.207), Vector2(-0.039, 0.177)]
+const PIEDS_ASSIS: Array[Vector2] = [Vector2(-0.015, 0.046), Vector2(-0.014, 0.012), Vector2(0.062, 0.001),
+		Vector2(0.099, 0.009), Vector2(0.097, 0.024), Vector2(0.038, 0.071), Vector2(0.027, 0.07), Vector2(-0.012, 0.051)]
+const LARGEUR_JAMBES := 0.145
 ## Pas (m) de la carte du dessus d'un siège (assise), et sa demi-largeur autour du milieu du siège.
 const PAS_CARTE := 0.01
 const DEMI_CARTE := 0.24
@@ -91,17 +100,29 @@ const JEU_ASSISE := 0.006
 ## Les mollets avancent au plus de tant (radians), par pas de PAS_MOLLETS.
 const MOLLETS_MAX := 1.5
 const PAS_MOLLETS := 0.0873
-## Allongée (PoseAllongee : dos et jambes droits), mesurés sur la fille chibi couchée (m) :
-## « dos » : hauteur du repère du modèle (ses pieds) au-dessus du matelas pour que le dos, les
-## jambes et les talons le frôlent ; « taille » : des pieds au haut de la tête ; « tete » : de la
-## nuque (pivot du cou) au haut de la tête ; « marge » : entre le haut de la tête et le bout du
-## lit (ou son dossier) ; « dossier » : un dessus plus haut que le matelas d'autant est le dossier
-## du lit (la tête s'arrête avant) ; « jeu » : marge gardée sous l'arrière de la tête ; « cou » : le
-## dos s'arrête à tant de la nuque (le cou, mince, passe au-dessus du bord de l'oreiller).
-const ALLONGEE := {"dos": 0.1, "taille": 1.15, "tete": 0.27, "marge": 0.03, "dossier": 0.12, "jeu": 0.02,
-		"cou": 0.06}
-## Le cou se penche au plus de tant (radians) pour poser la tête sur l'oreiller.
-const RELEVER_MAX := 0.6
+## Allongée (PoseAllongee : dos et jambes droits), mesurés sur la vraie chibi couchée (lot 2, m ; repère
+## du modèle couché : « s » le long du corps, des pieds vers la tête, « u » au-dessus du plan du dos) :
+## « dos » : hauteur du repère du modèle (ses pieds) au-dessus du matelas pour que le dos, les jambes
+## et les talons le frôlent ; « marge » : entre le haut de la tête et le bout du lit (ou son
+## dossier) ; « dossier » : un dessus plus haut que le matelas d'autant est le dossier du lit (la tête
+## s'arrête avant) ; « jeu » : marge gardée sous le haut du corps et la tête.
+const ALLONGEE := {"dos": 0.1, "marge": 0.03, "dossier": 0.12, "jeu": 0.01}
+## La grosse tête dépasse de 9 cm sous le plan du dos : couchée à plat, elle passerait dans le matelas.
+## Le haut du corps se relève donc (PoseAllongee.relever_dos : l'os spine_01 tourne autour de son
+## origine PIVOT_ALLONGEE, (s, u)), juste assez pour que la tête repose sur l'oreiller (ou le haut du
+## transat) : comme une enfant calée sur son oreiller. HAUT_ALLONGE : le dessous du haut du corps
+## (os spine_01 et ses enfants : dos, bras, tête, cheveux, couettes ramenées sur sa poitrine,
+## PersonnageQuaternius.couettes_devant : sinon, le haut du corps relevé, elles passeraient sous
+## elle), (s, u) tous les 3 cm, et son point le plus loin vers la tête (le haut des cheveux).
+const PIVOT_ALLONGEE := Vector2(0.424, 0.083)
+const HAUT_ALLONGE: Array[Vector2] = [Vector2(0.36, 0.141), Vector2(0.39, 0.104), Vector2(0.414, 0.017),
+		Vector2(0.425, 0.03), Vector2(0.48, 0.045), Vector2(0.507, 0.043), Vector2(0.54, 0.039), Vector2(0.568, 0.025),
+		Vector2(0.599, 0.017), Vector2(0.614, 0.014), Vector2(0.657, -0.006), Vector2(0.686, -0.049), Vector2(0.712, -0.054),
+		Vector2(0.734, -0.067), Vector2(0.775, -0.079), Vector2(0.795, -0.081), Vector2(0.835, -0.092), Vector2(0.854, -0.09),
+		Vector2(0.877, -0.076), Vector2(0.903, -0.013), Vector2(0.931, 0.082), Vector2(0.935, 0.089)]
+## Le haut du corps se relève au plus de tant (radians), par pas de PAS_RELEVER.
+const RELEVER_MAX := 0.7
+const PAS_RELEVER := 0.025
 ## Pas (m) du profil des lits et des transats : la hauteur réelle de leur dessus le long de leur
 ## milieu, d'un bout (pieds) à l'autre (tête). Clé « profil » des éléments « s_allonger ».
 const PAS_PROFIL := 0.025
@@ -354,52 +375,60 @@ static func hauteur_profil(e: Dictionary, a: float) -> float:
 
 
 ## Où et comment elle s'allonge sur `e` (repère de la pièce) : `pieds` (au sol, sous ses pieds),
-## `dessus` (le matelas sous son dos et ses jambes), `relever` (cou penché, PoseAllongee), et
-## `sommet`, `nuque` (distances au milieu du meuble, vers la tête). La tête va contre le bout (ou
-## le dossier), sur l'oreiller ; le corps repose sur la partie la plus haute du matelas sous lui ;
-## le cou se penche juste assez pour que l'arrière de la tête passe au-dessus de l'oreiller.
+## `dessus` (le matelas sous son dos et ses jambes), `relever` (haut du corps relevé, PoseAllongee),
+## `soulever` (m : tout le corps plus haut, si relever ne suffit pas) et `sommet` (distance au milieu
+## du meuble du haut de la tête, vers la tête). Le haut de la tête va contre le bout (ou le dossier) ;
+## les jambes et les fesses reposent sur la partie la plus haute du matelas sous elles ; le haut du
+## corps se relève juste assez pour que la grosse tête repose sur l'oreiller sans y entrer.
 static func pose_allongee(e: Dictionary) -> Dictionary:
 	var tete: Vector3 = e["tete"]
 	var longueur := dimensions(e).y
 	var b: AABB = e["boite"]
 	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
-	# Le matelas : le plus haut de la moitié du milieu ; l'oreiller commence où le dessus le dépasse.
+	# Le matelas : le plus haut de la moitié du milieu ; le dossier, où le dessus le dépasse de beaucoup.
 	var milieu := 0.0
 	var a := -longueur * 0.25
 	while a <= longueur * 0.25:
 		milieu = maxf(milieu, hauteur_profil(e, a))
 		a += PAS_PROFIL
 	var bout := longueur * 0.5
-	var oreiller := bout
 	a = 0.0
 	while a <= longueur * 0.5:
-		var h := hauteur_profil(e, a)
-		if h > milieu + 0.005:
-			oreiller = minf(oreiller, a)
-		if h > milieu + ALLONGEE["dossier"]:
+		if hauteur_profil(e, a) > milieu + ALLONGEE["dossier"]:
 			bout = a
 			break
 		a += PAS_PROFIL
-	# Le haut de la tête contre le bout (ou le dossier), la nuque pas plus loin que le bord de
-	# l'oreiller (le cou et le col passent au-dessus du matelas, pas dans l'oreiller).
-	var sommet: float = minf(bout - ALLONGEE["marge"], oreiller + ALLONGEE["tete"])
-	var nuque: float = sommet - ALLONGEE["tete"]
-	var debut: float = maxf(sommet - ALLONGEE["taille"], -longueur * 0.5)
-	var dessus := 0.0
-	a = debut
-	while a <= nuque - ALLONGEE["cou"]:
-		dessus = maxf(dessus, hauteur_profil(e, a))
-		a += PAS_PROFIL
-	# L'arrière de la tête, couchée à plat, frôle le matelas ; penchée de r, un point à d de la
-	# nuque monte de d × sin(r) : assez pour passer au-dessus de l'oreiller partout sous la tête.
-	var relever := 0.0
-	a = nuque + 0.08
-	while a <= sommet:
-		var montee: float = hauteur_profil(e, a) - dessus + ALLONGEE["jeu"]
-		relever = maxf(relever, asin(clampf(montee / (a - nuque), 0.0, 1.0)))
-		a += PAS_PROFIL
-	return {"pieds": centre + tete * (sommet - ALLONGEE["taille"]), "dessus": dessus, "relever": minf(relever, RELEVER_MAX),
-			"sommet": sommet, "nuque": nuque}
+	var pivot := PIVOT_ALLONGEE
+	var meilleur := {}
+	var r := 0.0
+	while r <= RELEVER_MAX + 0.001:
+		# Le haut du corps tourné de r autour du pivot (vers le haut) ; le plus loin vers la tête.
+		var points: Array[Vector2] = []
+		var plus_loin := -INF
+		for p in HAUT_ALLONGE:
+			var q := pivot + (p - pivot).rotated(r)
+			points.append(q)
+			plus_loin = maxf(plus_loin, q.x)
+		# Les pieds : le haut de la tête contre le bout, sans sortir du lit par les pieds.
+		var pieds := maxf(bout - ALLONGEE["marge"] - plus_loin, -longueur * 0.5)
+		# Le matelas sous les jambes et les fesses (jusqu'au pivot) : sa partie la plus haute.
+		var dessus := 0.0
+		a = pieds
+		while a <= pieds + pivot.x:
+			dessus = maxf(dessus, hauteur_profil(e, a))
+			a += PAS_PROFIL
+		# Ce qu'il manque au haut du corps (relevé) pour passer au-dessus du dessus réel.
+		var manque := 0.0
+		for q in points:
+			manque = maxf(manque, hauteur_profil(e, pieds + q.x) + ALLONGEE["jeu"] - (dessus + q.y))
+		if meilleur.is_empty() or manque < float(meilleur["soulever"]) - 0.002:
+			meilleur = {"pieds": centre + tete * pieds, "dessus": dessus, "relever": r, "soulever": manque,
+					"sommet": pieds + plus_loin}
+		if manque <= 0.0:
+			break
+		r += PAS_RELEVER
+	meilleur["soulever"] = maxf(float(meilleur["soulever"]), 0.0)
+	return meilleur
 
 
 ## La carte du dessus réel du siège `e` (ses triangles, comme les cases de Décorer), dans son propre
@@ -497,16 +526,34 @@ static func _plus_bas(carte: Dictionary, bande: PackedFloat32Array, a0: float, a
 
 
 ## Comment elle s'assoit sur `e` (repère de la pièce) : `place` (au sol, sous ses pieds debout),
-## `hauteur` (du modèle : ses pieds debout), `mollets` et `bras` (PoseAssise), `assise` (le dessus
+## `hauteur` (du modèle : ses pieds debout), `mollets` et `bras` (PoseAssise), `couettes` (PersonnageQuaternius.couettes_devant), `assise` (le dessus
 ## sous ses cuisses) et `ecart` (m : le plus qu'une partie du corps entre dans le siège ; 0 ou moins :
-## rien). Sur la carte du dessus réel du siège, on cherche la pose la plus simple (bras comme dans
-## Sitting_Idle, puis rapprochés ; mollets verticaux si possible, puis avancés), puis la plus au fond :
+## rien). Sur la carte du dessus réel du siège, on cherche la pose la plus simple (couettes qui
+## pendent, puis ramenées devant les épaules ; bras comme dans Sitting_Idle, puis rapprochés ; mollets
+## verticaux si possible, puis avancés), puis la plus au fond :
 ## les cuisses posées sur l'assise (pas sur le dossier), le dos devant le dossier, les bras au-dessus
 ## des accoudoirs ou entre eux, les mollets devant le bord du siège (ou au-dessus d'un repose-jambes),
 ## les pieds au-dessus du sol.
 static func pose_assise(e: Dictionary) -> Dictionary:
 	var carte := carte_siege(e)
 	var bandes := {}
+	var meilleur := {}
+	for couettes: float in COUETTES_ASSISES:
+		for bras: float in BRAS_ASSIS:
+			var trouvee := _pose_assise_essai(e, carte, bandes, couettes, bras, meilleur)
+			if not trouvee.is_empty():
+				return _pose_assise_trouvee(e, trouvee)
+	if meilleur.is_empty():
+		# Rien qui ressemble à une assise (ne devrait pas arriver) : l'ancienne place, au milieu.
+		meilleur = {"s": ASSISE["recul"], "hauteur": float(e["dessus"]) - ASSISE["fesses"], "mollets": 0.0, "bras": 0.0,
+				"couettes": 0.0, "assise": float(e["dessus"]), "ecart": 0.0}
+	return _pose_assise_trouvee(e, meilleur)
+
+
+## Un essai de pose_assise() avec ces couettes et ces bras : la pose sans écart la plus simple puis la
+## plus au fond, ou {} (`meilleur` garde la pose au plus petit écart vue jusque-là).
+static func _pose_assise_essai(e: Dictionary, carte: Dictionary, bandes: Dictionary, couettes: float, bras: float,
+		meilleur: Dictionary) -> Dictionary:
 	var jambes := _bande(carte, LARGEUR_JAMBES)
 	var milieu := _bande(carte, 0.1)
 	# L'assise : le dessus au milieu du siège (pas le haut du dossier ni des accoudoirs).
@@ -514,44 +561,39 @@ static func pose_assise(e: Dictionary) -> Dictionary:
 	var profondeur := dimensions(e).y
 	var cuisses: Array = CORPS_ASSIS[0]
 	var cuisses_bande := _bande(carte, cuisses[3])
-	var meilleur := {}
-	for bras: float in BRAS_ASSIS:
-		# Les boîtes du haut du corps (bras rapprochés : moins larges) et le profil sous chacune.
-		var boites: Array = []
-		for k in range(1, CORPS_ASSIS.size()):
-			var boite: Array = CORPS_ASSIS[k]
-			var demi: float = snappedf(boite[3] - boite[4] * sin(bras), 0.001)
-			if not bandes.has(demi):
-				bandes[demi] = _bande(carte, demi)
-			boites.append([boite[0], boite[1], boite[2], bandes[demi]])
-		var mollets := 0.0
-		while mollets <= MOLLETS_MAX + 0.001:
-			var points := _bas_des_jambes(mollets)
-			var s := -profondeur * 0.5
-			while s <= profondeur * 0.5 + 0.3:
-				var assise := _plus_haut(carte, cuisses_bande, s + cuisses[0], s + cuisses[1])
-				var bassin := _plus_bas(carte, milieu, s - ASSISE["recul"] - 0.05, s - ASSISE["recul"] + 0.03)
-				# Assise sur le siège : son dessus partout sous les fesses, pas plus haut que l'assise du milieu.
-				if assise > 0.1 and assise <= niveau + 0.03 and bassin >= assise - 0.02:
-					var hauteur: float = assise - ASSISE["fesses"] + JEU_ASSISE * 0.5
-					var ecart := -INF
-					for boite: Array in boites:
-						var h := _plus_haut(carte, boite[3], s + boite[0] - JEU_ASSISE, s + boite[1])
-						ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + boite[2]))
-					for p in points:
-						var h := maxf(_plus_haut(carte, jambes, s + p.x - JEU_ASSISE, s + p.x + JEU_ASSISE), 0.0)
-						ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + p.y))
-					if meilleur.is_empty() or ecart < meilleur["ecart"] - 0.001:
-						meilleur = {"s": s, "hauteur": hauteur, "mollets": mollets, "bras": bras, "assise": assise, "ecart": ecart}
-					if ecart <= 0.0:
-						return _pose_assise_trouvee(e, meilleur)
-				s += 0.01
-			mollets += PAS_MOLLETS
-	if meilleur.is_empty():
-		# Rien qui ressemble à une assise (ne devrait pas arriver) : l'ancienne place, au milieu.
-		meilleur = {"s": ASSISE["recul"], "hauteur": float(e["dessus"]) - ASSISE["fesses"], "mollets": 0.0, "bras": 0.0,
-				"assise": float(e["dessus"]), "ecart": 0.0}
-	return _pose_assise_trouvee(e, meilleur)
+	# Les boîtes du haut du corps (bras rapprochés : moins larges) et le profil sous chacune.
+	var boites: Array = []
+	for k in range(1, CORPS_ASSIS.size()):
+		var boite: Array = CORPS_ASSIS[k] if k < CORPS_ASSIS.size() - 1 or couettes == 0.0 else COUETTES_DEVANT_ASSISE
+		var demi: float = snappedf(boite[3] - boite[4] * sin(bras), 0.001)
+		if not bandes.has(demi):
+			bandes[demi] = _bande(carte, demi)
+		boites.append([boite[0], boite[1], boite[2], bandes[demi]])
+	var mollets := 0.0
+	while mollets <= MOLLETS_MAX + 0.001:
+		var points := _bas_des_jambes(mollets)
+		var s := -profondeur * 0.5
+		while s <= profondeur * 0.5 + 0.3:
+			var assise := _plus_haut(carte, cuisses_bande, s + cuisses[0], s + cuisses[1])
+			var bassin := _plus_bas(carte, milieu, s - ASSISE["recul"] - 0.05, s - ASSISE["recul"] + 0.03)
+			# Assise sur le siège : son dessus partout sous les fesses, pas plus haut que l'assise du milieu.
+			if assise > 0.1 and assise <= niveau + 0.03 and bassin >= assise - 0.02:
+				var hauteur: float = assise - ASSISE["fesses"] + JEU_ASSISE * 0.5
+				var ecart := -INF
+				for boite: Array in boites:
+					var h := _plus_haut(carte, boite[3], s + boite[0] - JEU_ASSISE, s + boite[1])
+					ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + boite[2]))
+				for p in points:
+					var h := maxf(_plus_haut(carte, jambes, s + p.x - JEU_ASSISE, s + p.x + JEU_ASSISE), 0.0)
+					ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + p.y))
+				if meilleur.is_empty() or ecart < meilleur["ecart"] - 0.001:
+					meilleur.merge({"s": s, "hauteur": hauteur, "mollets": mollets, "bras": bras, "couettes": couettes,
+							"assise": assise, "ecart": ecart}, true)
+				if ecart <= 0.0:
+					return meilleur
+			s += 0.01
+		mollets += PAS_MOLLETS
+	return {}
 
 
 ## Les points du bas des jambes (repère du modèle, (z, y)) quand les mollets avancent de `mollets`
@@ -704,17 +746,21 @@ func utiliser(k: int) -> bool:
 			if personnage and personnage.pose_assise:
 				personnage.pose_assise.mollets = pose["mollets"]
 				personnage.pose_assise.bras = pose["bras"]
+				personnage.ramener_couettes(pose["couettes"])
 			_jouer("bouton")
 		"s_allonger":
 			var tete: Vector3 = element["tete"]
 			var pose := pose_allongee(element)
 			var pieds: Vector3 = pose["pieds"]
 			# La place où elle se relèvera est cherchée au moment de se lever (place_debout()).
-			_placer(Vector3(pieds.x, sol, pieds.z), -tete, Vector3(0, float(pose["dessus"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
+			_placer(Vector3(pieds.x, sol, pieds.z), -tete,
+					Vector3(0, float(pose["dessus"]) + float(pose["soulever"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
 			_animer("allongee")
 			var personnage := _personnage()
 			if personnage and personnage.pose_allongee:
-				personnage.pose_allongee.relever_tete = pose["relever"]
+				personnage.pose_allongee.relever_dos = pose["relever"]
+				personnage.pose_allongee.relever_tete = 0.0
+				personnage.ramener_couettes(1.0)
 			_jouer("bouton")
 		_:
 			# Devant l'objet, du côté d'où elle vient, tournée vers lui. La bonbonnière : devant le

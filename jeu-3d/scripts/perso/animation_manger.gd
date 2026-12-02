@@ -9,24 +9,23 @@ extends RefCounted
 ## avance de quelques centimètres vers la bouche), puis le bras redescend à la pose de Idle.
 ##
 ## La pose « main à la bouche » est calculée et non réglée à la main : une cinématique inverse à
-## deux os (épaule, coude) sur les poses de Idle, avec les échelles de l'effet chibi (buste,
-## cou, grosse tête : ModificateurChibi), pour que la main arrive devant la bouche de la grosse
-## tête kawaii et non devant celle du modèle adulte. La main est ensuite tournée pour que les
+## deux os (épaule, coude) sur les poses de Idle, avec les échelles de l'effet chibi (bassin, buste,
+## bras, cou, grosse tête : ModificateurChibi), pour que la main arrive devant la bouche de la grosse
+## tête chibi et non devant celle du modèle adulte. La main est ensuite tournée pour que les
 ## doigts (et la gourmandise qu'ils tiennent) pointent vers la bouche.
 
 const NOM := "Manger"
 const DUREE := 2.5
 ## Instants (s) où la gourmandise touche la bouche (sons « croquer », gourmandise qui diminue).
 const BOUCHEES: Array[float] = [0.65, 1.05, 1.45]
-## La bouche dessinée du visage kawaii, dans le repère du modèle adulte au repos (m) : y de la
-## bouche de outils/visages.py (ligne 334 sur 512 de la fenêtre du visage), z de la surface lissée.
-const BOUCHE := Vector3(0.0, 1.60, 0.073)
-## Où va le poignet, par rapport à la bouche (repère du modèle, avant l'échelle globale) : un peu
-## sur la droite de la fille (-x), dessous et devant ; la bouchée avance de AVANCE_BOUCHEE.
-const POIGNET := Vector3(-0.05, -0.08, 0.1)
+## La bouche dessinée, dans la fenêtre du visage (VisageKawaii.FENETRE : y de la bouche de
+## outils/visages.py, ligne 334 sur 512) ; posée sur la grosse tête par TeteChibi.point_visage().
+const BOUCHE_DESSIN := Vector2(0.0, 1.6026)
+## Où va le poignet, par rapport à la bouche (repère du modèle, avant l'échelle globale et celle du
+## buste) : un peu sur la droite de la fille (-x), dessous et devant ; la bouchée avance de
+## AVANCE_BOUCHEE.
+const POIGNET := Vector3(-0.07, -0.1, 0.13)
 const AVANCE_BOUCHEE := 0.03
-## Les échelles d'os de l'effet chibi par défaut (ModificateurChibi, PersonnageQuaternius).
-const ECHELLES := {"spine_01": 0.9, "neck_01": 0.8, "Head": 1.5 / (0.9 * 0.8)}
 const OS_BRAS: PackedStringArray = ["upperarm_r", "lowerarm_r", "hand_r"]
 const PREFIXE_PISTE := "Armature/Skeleton3D:"
 
@@ -38,7 +37,7 @@ static func composer(idle: Animation, squelette: Skeleton3D, skin: Skin) -> Anim
 	anim.loop_mode = Animation.LOOP_NONE
 	var repos := poses_globales(squelette, idle, 0.0)
 	var bouche := bouche_posee(squelette, skin, repos)
-	var poignet := bouche + POIGNET * ECHELLES["spine_01"]
+	var poignet := bouche + POIGNET * float(ModificateurChibi.cibles_defaut()["spine_01"])
 	var loin := _pose_bras(squelette, repos, poignet, bouche)
 	var pres := _pose_bras(squelette, repos, poignet + (bouche - poignet).normalized() * AVANCE_BOUCHEE, bouche)
 	var fin := fmod(DUREE, idle.length)
@@ -71,9 +70,17 @@ static func composer(idle: Animation, squelette: Skeleton3D, skin: Skin) -> Anim
 	return anim
 
 
+## La bouche dessinée sur la grosse tête, dans le repère du modèle adulte au repos (m).
+static func bouche() -> Vector3:
+	return TeteChibi.point_visage(BOUCHE_DESSIN)
+
+
 ## Poses globales (repère du squelette) de chaque os à l'instant `t` de `anim`, avec les échelles
-## de l'effet chibi (ECHELLES), comme les affiche ModificateurChibi.
+## de l'effet chibi par défaut, comme les affiche ModificateurChibi (bassin compris).
 static func poses_globales(squelette: Skeleton3D, anim: Animation, t: float) -> Array[Transform3D]:
+	var cibles := ModificateurChibi.cibles_defaut()
+	var locales := ModificateurChibi.echelles_locales(squelette, cibles)
+	var jambes: float = cibles["thigh_l"]
 	var poses: Array[Transform3D] = []
 	for i in squelette.get_bone_count():
 		var repos := squelette.get_bone_rest(i)
@@ -87,7 +94,9 @@ static func poses_globales(squelette: Skeleton3D, anim: Animation, t: float) -> 
 		piste = anim.find_track(chemin, Animation.TYPE_ROTATION_3D)
 		if piste != -1:
 			rotation = anim.rotation_track_interpolate(piste, t)
-		var echelle: float = ECHELLES.get(nom, 1.0)
+		if nom == "pelvis":
+			position = repos.origin + (position - repos.origin) * jambes
+		var echelle: float = locales.get(i, 1.0)
 		var locale := Transform3D(Basis(rotation).scaled(Vector3.ONE * echelle), position)
 		var parent := squelette.get_bone_parent(i)
 		poses.append(poses[parent] * locale if parent != -1 else locale)
@@ -99,8 +108,8 @@ static func bouche_posee(squelette: Skeleton3D, skin: Skin, poses: Array[Transfo
 	var tete := squelette.find_bone("Head")
 	for i in skin.get_bind_count():
 		if String(skin.get_bind_name(i)) == "Head":
-			return poses[tete] * skin.get_bind_pose(i) * BOUCHE
-	return poses[tete] * squelette.get_bone_global_rest(tete).affine_inverse() * BOUCHE
+			return poses[tete] * skin.get_bind_pose(i) * bouche()
+	return poses[tete] * squelette.get_bone_global_rest(tete).affine_inverse() * bouche()
 
 
 ## Rotations locales [épaule, coude, main] qui mettent le poignet en `cible` (coude vers le bas et

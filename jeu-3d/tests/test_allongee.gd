@@ -105,6 +105,7 @@ func _verifier_allongee(principal: Node, actions: ActionsMaison, k: int) -> void
 	if not verifier(poses.size() == sq.get_bone_count(), "%s : poses du squelette lues" % nom):
 		return
 	var pose := ActionsMaison.pose_allongee(e)
+	print("    %s : haut du corps relevé de %.2f rad, soulevée de %.3f m" % [nom, pose["relever"], pose["soulever"]])
 	var a_os := func(nom_os: String) -> Vector3:
 		return actions.to_local(sq.global_transform * (poses[sq.find_bone(nom_os)] as Transform3D).origin)
 	# Bassin, genoux, chevilles : juste au-dessus du matelas (0 à 8 cm), dans l'emprise du meuble.

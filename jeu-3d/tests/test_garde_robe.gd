@@ -197,10 +197,10 @@ func test_visage_kawaii() -> void:
 	verifier(float(peau.get_shader_parameter("force_blush")) > 0.0, "joues roses par défaut")
 
 
-## Retour iPad : « le visage reste visible quand on tourne la caméra ». Le lissage du visage
-## ramenait aussi l'arrière du crâne et les côtés de la tête sur le dôme de devant. La tête
-## préparée doit garder son arrière (comme le corps d'origine) et aucun sommet tourné vers
-## l'arrière ne doit porter le visage (UV2 dans [0, 1]).
+## Retour iPad : « le visage reste visible quand on tourne la caméra ». Depuis la vraie chibi
+## (lot 2), la tête est une sphère construite (TeteChibi) : aucun sommet tourné vers l'arrière ne
+## doit porter le visage (UV2 dans [0, 1]), et la tête est pleine de dos (l'arrière du crâne au fond
+## de la sphère, avec ses sommets, et aucun trou : chaque arête de la sphère a deux triangles).
 func test_tete_pleine_de_dos() -> void:
 	var tete := load(PersonnageQuaternius.TETE_RES) as Mesh
 	var a := tete.surface_get_arrays(0)
@@ -210,32 +210,34 @@ func test_tete_pleine_de_dos() -> void:
 	var visage_derriere := 0
 	for v in sommets.size():
 		var dedans := uv2[v].x >= 0.0 and uv2[v].x <= 1.0 and uv2[v].y >= 0.0 and uv2[v].y <= 1.0
-		# Tourné vers l'arrière, ou derrière les oreilles (les tempes, vers z = -0,04, en sont).
+		# Tourné vers l'arrière, ou derrière les oreilles.
 		if dedans and (normales[v].z < 0.0 or sommets[v].z < -0.06):
 			visage_derriere += 1
 	verifier(visage_derriere == 0, "aucun sommet de l'arrière de la tête ne porte le visage (%d)" % visage_derriere)
-	# La même tête découpée dans le corps d'origine, sans visage kawaii.
-	var instance := (load(PersonnageQuaternius.CORPS) as PackedScene).instantiate()
-	var corps := instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D
-	var origine := MasqueCorps.garder_os(corps.mesh, corps.skin).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
-	instance.free()
-	# Dans la zone du visage (en x et y), la tête va toujours aussi loin vers l'arrière, et y a
-	# autant de sommets (rien n'a été tiré vers l'avant).
-	var zone := func(p: Vector3) -> bool: return absf(p.x) < 0.05 and p.y > 1.56 and p.y < 1.68
-	var etendue := func(liste: PackedVector3Array) -> Vector2:
-		var z_min := INF
-		var derriere := 0
-		for p in liste:
-			if zone.call(p):
-				z_min = minf(z_min, p.z)
-				if p.z < -0.03:
-					derriere += 1
-		return Vector2(z_min, derriere)
-	var avant: Vector2 = etendue.call(origine)
-	var apres: Vector2 = etendue.call(sommets)
-	verifier(avant.x < -0.08, "repère : l'arrière du crâne d'origine est derrière z = -0,08 (%.3f)" % avant.x)
-	verifier_proche(apres.x, avant.x, 0.005, "l'arrière du crâne reste à sa place")
-	verifier(apres.y >= avant.y * 0.95, "l'arrière du crâne garde ses sommets (%d sur %d)" % [apres.y, avant.y])
+	# Dans la zone du visage (en x et y), la tête va jusqu'au fond de la sphère, avec des sommets.
+	var z_min := INF
+	var derriere := 0
+	for p in sommets:
+		if absf(p.x) < 0.05 and p.y > 1.56 and p.y < 1.68:
+			z_min = minf(z_min, p.z)
+			if p.z < TeteChibi.C.z - 0.05:
+				derriere += 1
+	verifier_proche(z_min, TeteChibi.surface(Vector3.FORWARD).z, 0.006, "l'arrière du crâne est au fond de la sphère")
+	verifier(derriere >= 20, "l'arrière du crâne a ses sommets (%d)" % derriere)
+	# Aucun trou dans la sphère (les arêtes du bord sont celles du cou, ouvert en bas et en haut).
+	var index: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var aretes := {}
+	for t in range(0, index.size(), 3):
+		for k in 3:
+			var i0 := index[t + k]
+			var i1 := index[t + (k + 1) % 3]
+			var cle := Vector2i(mini(i0, i1), maxi(i0, i1))
+			aretes[cle] = int(aretes.get(cle, 0)) + 1
+	var bords := 0
+	for cle: Vector2i in aretes:
+		if aretes[cle] != 2 and sommets[cle.x].y > 1.565 and sommets[cle.y].y > 1.565:
+			bords += 1
+	verifier(bords == 0, "la tête est fermée (%d arêtes de bord)" % bords)
 
 
 # ---------------------------------------------------------------------------------------

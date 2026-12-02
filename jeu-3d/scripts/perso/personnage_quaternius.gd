@@ -3,14 +3,14 @@ extends Node3D
 ## La fille chibi, assemblée par code à partir des packs Quaternius (CC0, voir ASSETS.md).
 ##
 ## Arbre construit par `assembler()` :
-##   PersonnageQuaternius (échelle globale : environ 1,1 m de haut)
+##   PersonnageQuaternius (échelle globale : environ 0,95 m de haut, 2,7 têtes)
 ##   └── Corps (scène importée Superhero_Female_FullBody, descendue pour les jambes courtes)
 ##       ├── Armature/Skeleton3D  (le seul squelette : 65 os, nommage UE5)
-##       │   ├── Tete                        (tête kawaii : visage lissé, yeux fusionnés, VisageKawaii)
+##       │   ├── Tete                        (grosse tête ronde construite, visage dessiné : TeteChibi)
 ##       │   ├── Tenue_Haut, Tenue_Bras, Tenue_Bas, Tenue_Pieds   (pièces de tenue, étape 6)
-##       │   ├── Cheveux                     (une des 4 coiffures du pack)
+##       │   ├── Cheveux                     (une coiffure du pack, regonflée autour de la tête)
 ##       │   ├── Accessoires                 (tous les accessoires portés, fusionnés : Accessoires)
-##       │   └── ModificateurChibi           (tête × 1,5, cuisses × 0,72, buste × 0,9)
+##       │   └── ModificateurChibi           (tête × 1,9, cou × 1,35, buste × 0,62, cuisses × 0,5…)
 ##       └── AnimationPlayer (bibliothèque assets/quaternius/genere/animations.res)
 ##
 ## Tous les maillages des packs sont skinnés sur le même squelette de 65 os, avec les mêmes poses
@@ -24,8 +24,10 @@ extends Node3D
 ## definir_maquillage({…}).
 
 const CORPS := "res://assets/quaternius/base/Superhero_Female_FullBody.gltf"
-## Les coiffures du pack (« Rigged to Head Bone »), et leur texture éclaircie.
+## Les coiffures du pack (« Rigged to Head Bone »), et leur texture éclaircie. « couettes » : les
+## chignons avec deux couettes (TeteChibi), comme le prototype validé.
 const COIFFURES := {
+	"couettes": "res://assets/quaternius/base/Hair_Buns.gltf",
 	"chignons": "res://assets/quaternius/base/Hair_Buns.gltf",
 	"longs": "res://assets/quaternius/base/Hair_Long.gltf",
 	"raie": "res://assets/quaternius/base/Hair_SimpleParted.gltf",
@@ -64,16 +66,18 @@ const ANIMATIONS_GLB := "res://assets/quaternius/animations/UAL1_Standard.glb"
 ## Ressources préparées par outils/preparer_personnage.gd.
 const GENERE := "res://assets/quaternius/genere/"
 const TETE_RES := GENERE + "tete.res"
-## La tête en forme de cœur (menton fin, VisageKawaii.en_coeur()), préparée à côté de tete.res.
+## La tête en forme de cœur (pommettes larges, menton pointu : TeteChibi.FORMES), préparée à côté.
 const TETE_COEUR_RES := GENERE + "tete_coeur.res"
+## Les coiffures regonflées autour de la grosse tête (TeteChibi.cheveux), préparées une fois.
+const CHEVEUX := GENERE + "cheveux/"
 ## Formes de tête de l'atelier (identifiants de la section [visage] de garde_robe.cfg) : le maillage
 ## de la tête, et une échelle de plus de l'os Head par axe du modèle (x largeur, y hauteur,
-## z profondeur ; cheveux et accessoires suivent). Ronde : la tête kawaii d'origine.
+## z profondeur ; cheveux et accessoires suivent). Ronde : la tête chibi du prototype validé.
 const FORMES_TETE := {
 	"ronde": {"maillage": TETE_RES, "echelle": Vector3.ONE},
-	"ovale": {"maillage": TETE_RES, "echelle": Vector3(0.9, 1.1, 0.97)},
-	"coeur": {"maillage": TETE_COEUR_RES, "echelle": Vector3(1.02, 1.02, 1.0)},
-	"petite": {"maillage": TETE_RES, "echelle": Vector3(0.88, 0.88, 0.88)},
+	"ovale": {"maillage": TETE_RES, "echelle": Vector3(0.92, 1.08, 0.97)},
+	"coeur": {"maillage": TETE_COEUR_RES, "echelle": Vector3.ONE},
+	"petite": {"maillage": TETE_RES, "echelle": Vector3(0.9, 0.9, 0.9)},
 }
 const PIECES := GENERE + "pieces/"
 const SKIN_RES := GENERE + "pieces/skin.res"
@@ -126,11 +130,16 @@ const COULEURS_DEFAUT := {
 	"peau": Color(1.0, 0.88, 0.8),          # peau claire (teinte de la texture éclaircie)
 }
 
-@export var echelle_globale := 0.71
-@export var echelle_tete := 1.5
-@export var echelle_jambes := 0.72
-@export var echelle_buste := 0.9
-@export var coiffure := "chignons"
+## Échelles de la « vraie chibi » (prototype validé, ModificateurChibi) : absolues, par rapport au
+## modèle adulte d'origine ; puis tout le personnage × echelle_globale.
+@export var echelle_globale := 0.72
+@export var echelle_tete := 1.9
+@export var echelle_cou := 1.35
+@export var echelle_buste := 0.62
+@export var echelle_bras := 0.66
+@export var echelle_bassin := 0.85
+@export var echelle_jambes := 0.5
+@export var coiffure := "couettes"
 ## Forme de la tête (FORMES_TETE).
 var forme_tete := "ronde"
 ## Durée du fondu entre deux animations (s).
@@ -139,9 +148,10 @@ var forme_tete := "ronde"
 @export var seuil_marche := 0.15
 @export var seuil_course := 1.9
 @export var hysteresis := 0.15
-## Limites du rythme de lecture (pour que les pieds ne glissent pas, il suit la vitesse).
+## Limites du rythme de lecture (pour que les pieds ne glissent pas, il suit la vitesse ; les
+## jambes courtes de la vraie chibi font des pas plus rapides).
 @export var rythme_min := 0.6
-@export var rythme_max := 2.0
+@export var rythme_max := 3.0
 
 var corps: Node3D
 var squelette: Skeleton3D
@@ -165,6 +175,15 @@ var _materiaux := {}
 var _couleurs := {}
 var _cheveux: MeshInstance3D
 var _skin: Skin
+## Pose de liaison de l'os Head dans le Skin des cheveux (base de celle des couettes).
+var _liaison_tete := Transform3D.IDENTITY
+## Couettes ramenées devant les épaules, de 0 (elles pendent) à 1 (TeteChibi.pose_couettes) : assise
+## entre des accoudoirs serrés (ActionsMaison.pose_assise()).
+var couettes_devant := 0.0:
+	set(v):
+		couettes_devant = clampf(v, 0.0, 1.0)
+		_poser_couettes()
+var _fondu_couettes: Tween
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +196,7 @@ func assembler() -> bool:
 	if not COIFFURES.has(coiffure):
 		push_warning("Personnage Quaternius : coiffure inconnue « %s »." % coiffure)
 		return false
-	var necessaires := [CORPS, COIFFURES[coiffure], TETE_RES, TETE_COEUR_RES, SKIN_RES, ANIMATIONS_RES, VisageKawaii.SHADER,
+	var necessaires := [CORPS, COIFFURES[coiffure], chemin_cheveux(coiffure), TETE_RES, TETE_COEUR_RES, SKIN_RES, ANIMATIONS_RES, VisageKawaii.SHADER,
 			VisageKawaii.TEXTURE_PEAU]
 	for source in SOURCES:
 		necessaires.append(SOURCES[source]["claire"])
@@ -195,8 +214,9 @@ func assembler() -> bool:
 		return false
 	corps.name = "Corps"
 	scale = Vector3.ONE * echelle_globale
-	# Les cuisses réduites remontent les pieds : on descend tout le corps d'autant.
-	corps.position.y = SOULEVEMENT - (1.0 - echelle_jambes) * HAUTEUR_HANCHES
+	# Les cuisses réduites remontent les pieds : on descend tout le corps d'autant (le bassin des
+	# animations est descendu de SOULEVEMENT, réduit comme les jambes par ModificateurChibi).
+	corps.position.y = SOULEVEMENT * echelle_jambes - (1.0 - echelle_jambes) * HAUTEUR_HANCHES
 	add_child(corps)
 	_skin = load(SKIN_RES) as Skin
 	_creer_materiaux()
@@ -207,8 +227,11 @@ func assembler() -> bool:
 	modificateur = ModificateurChibi.new()
 	modificateur.name = "ModificateurChibi"
 	modificateur.echelle_tete = echelle_tete
-	modificateur.echelle_jambes = echelle_jambes
+	modificateur.echelle_cou = echelle_cou
 	modificateur.echelle_buste = echelle_buste
+	modificateur.echelle_bras = echelle_bras
+	modificateur.echelle_bassin = echelle_bassin
+	modificateur.echelle_jambes = echelle_jambes
 	squelette.add_child(modificateur)
 	pose_allongee = PoseAllongee.new()
 	pose_allongee.name = "PoseAllongee"
@@ -231,6 +254,10 @@ static func chemin_piece(emplacement: String, source: String) -> String:
 	return PIECES + "%s_%s.res" % [emplacement, source]
 
 
+static func chemin_cheveux(nom: String) -> String:
+	return CHEVEUX + "%s.res" % nom
+
+
 func _creer_materiaux() -> void:
 	for partie in ["haut", "manches", "bas", "chaussures", "mains", "cheveux"]:
 		var m := StandardMaterial3D.new()
@@ -239,12 +266,14 @@ func _creer_materiaux() -> void:
 		if partie == "cheveux":
 			m.roughness = 0.6
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			# Les couettes sont un peu plus sombres (couleur de sommet, TeteChibi).
+			m.vertex_color_use_as_albedo = true
 		_materiaux[partie] = m
 	_materiaux["peau"] = VisageKawaii.materiau()
 
 
-## Remplace le corps entier par la tête kawaii précalculée ; les yeux y sont fusionnés, les
-## sourcils et cils d'origine (réalistes) sont retirés : le visage est dessiné par le shader.
+## Remplace le corps entier par la grosse tête chibi précalculée (TeteChibi) ; yeux, sourcils et
+## cils d'origine (réalistes) sont retirés : le visage est dessiné par le shader.
 func _preparer_tete() -> void:
 	var original := squelette.get_node("Superhero_Female") as MeshInstance3D
 	original.name = "Tete"
@@ -305,9 +334,11 @@ func definir_forme_tete(forme: String) -> bool:
 	return true
 
 
-## Change de coiffure (« chignons », « longs », « raie », « courts ») en gardant la couleur.
+## Change de coiffure (« couettes », « chignons », « longs », « raie », « courts ») en gardant la
+## couleur : le maillage regonflé autour de la grosse tête (genere/cheveux/), skinné par le Skin
+## de la coiffure du pack.
 func definir_coiffure(nom: String) -> bool:
-	if not COIFFURES.has(nom) or squelette == null:
+	if not COIFFURES.has(nom) or squelette == null or not ResourceLoader.exists(chemin_cheveux(nom)):
 		push_warning("Coiffure inconnue : %s" % nom)
 		return false
 	var scene := (load(COIFFURES[nom]) as PackedScene).instantiate()
@@ -321,7 +352,18 @@ func definir_coiffure(nom: String) -> bool:
 		_cheveux.queue_free()
 	_cheveux = nouveaux[0]
 	var origine := _cheveux.mesh.surface_get_material(0) as BaseMaterial3D
+	_cheveux.mesh = load(chemin_cheveux(nom)) as Mesh
+	if _cheveux.skin and _cheveux.skin.get_bind_count() == TeteChibi.BIND_COUETTES:
+		# La liaison des couettes (TeteChibi.cheveux) : l'os Head encore, pose réglée par couettes_devant.
+		_cheveux.skin = _cheveux.skin.duplicate() as Skin
+		var tete := -1
+		for b in _cheveux.skin.get_bind_count():
+			if _cheveux.skin.get_bind_name(b) == "Head":
+				tete = b
+		_cheveux.skin.add_named_bind("Head", _cheveux.skin.get_bind_pose(tete))
+		_liaison_tete = _cheveux.skin.get_bind_pose(tete)
 	_rattacher(_cheveux, "Cheveux")
+	_poser_couettes()
 	scene.free()
 	# Texture du pack éclaircie en gris (les cheveux peuvent devenir blonds ou pastel).
 	var m := _materiaux["cheveux"] as StandardMaterial3D
@@ -332,6 +374,22 @@ func definir_coiffure(nom: String) -> bool:
 	_cheveux.set_surface_override_material(0, m)
 	coiffure = nom
 	return true
+
+
+func _poser_couettes() -> void:
+	if _cheveux and _cheveux.skin and _cheveux.skin.get_bind_count() > TeteChibi.BIND_COUETTES:
+		_cheveux.skin.set_bind_pose(TeteChibi.BIND_COUETTES, _liaison_tete * TeteChibi.pose_couettes(couettes_devant))
+
+
+## Couettes devant (ou non), en fondu de 0,2 s comme les poses.
+func ramener_couettes(devant: float) -> void:
+	if _fondu_couettes and _fondu_couettes.is_valid():
+		_fondu_couettes.kill()
+	if not is_inside_tree() or is_equal_approx(devant, couettes_devant):
+		couettes_devant = devant
+		return
+	_fondu_couettes = create_tween()
+	_fondu_couettes.tween_property(self, "couettes_devant", devant, 0.2)
 
 
 func _rattacher(instance: MeshInstance3D, nom: String) -> void:
@@ -509,6 +567,7 @@ func finir_action() -> void:
 	_etat = "repos"
 	_poser_allongee(false)
 	_poser_assise(false)
+	ramener_couettes(0.0)
 	if lecteur:
 		lecteur.play(ANIMATIONS["repos"], fondu)
 		lecteur.speed_scale = 1.0
@@ -665,20 +724,34 @@ func etendue_verticale(nom_noeud: String, poses: Array[Transform3D]) -> Vector2:
 # Calculs des ressources préparées (appelés par outils/preparer_personnage.gd et les tests)
 # ---------------------------------------------------------------------------
 
-## Tête kawaii : la tête et le cou du corps de base (le reste est retiré par les poids d'os),
-## avec les yeux fusionnés et le visage lissé (VisageKawaii.preparer).
+## La grosse tête chibi (TeteChibi.construire, forme « ronde » ou « coeur ») ; sa peau unie prend la
+## coordonnée de texture de la joue de la tête du pack (une zone unie de T_Peau_Claire).
 static func calculer_tete(coeur := false) -> ArrayMesh:
 	var instance := (load(CORPS) as PackedScene).instantiate()
 	var original := instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D
-	var yeux := instance.get_node("Armature/Skeleton3D/Eyes") as MeshInstance3D
-	# Le bas du cou en entier (un cylindre jusqu'à 1,40 m) : sinon la découpe par les poids laisse
-	# un bord en dents de scie qui dépasse du col.
-	var cou := func(p: Vector3) -> bool: return p.y > 1.40 and Vector2(p.x, p.z + 0.02).length() < 0.072
-	var tete := MasqueCorps.garder_os(original.mesh, original.skin, MasqueCorps.OS_TETE, 0.5, false, cou)
-	# Seuil 0 : tous les triangles des yeux, avec les seuls tableaux standard (pas de « custom »).
-	var globes := MasqueCorps.garder_os(yeux.mesh, yeux.skin, MasqueCorps.OS_TETE, 0.0)
-	var resultat := VisageKawaii.preparer(tete, globes, coeur)
+	var tableaux := original.mesh.surface_get_arrays(0)
+	var sommets: PackedVector3Array = tableaux[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = tableaux[Mesh.ARRAY_TEX_UV]
+	var joue := Vector3(0.07, 1.60, 0.03)
+	var meilleur := 0
+	for v in sommets.size():
+		if sommets[v].distance_squared_to(joue) < sommets[meilleur].distance_squared_to(joue):
+			meilleur = v
+	var resultat := TeteChibi.construire(original.skin, uvs[meilleur], "coeur" if coeur else "ronde")
 	instance.free()
+	return MasqueCorps.avec_lods(resultat)
+
+
+## Une coiffure regonflée autour de la grosse tête (« couettes » : les chignons et deux couettes).
+static func calculer_cheveux(nom: String) -> ArrayMesh:
+	var scene := (load(COIFFURES[nom]) as PackedScene).instantiate()
+	var mi: MeshInstance3D = null
+	for n in scene.get_node("Armature/Skeleton3D").get_children():
+		if n is MeshInstance3D:
+			mi = n
+			break
+	var resultat := TeteChibi.cheveux(mi.mesh, mi.skin, nom == "couettes")
+	scene.free()
 	return MasqueCorps.avec_lods(resultat)
 
 

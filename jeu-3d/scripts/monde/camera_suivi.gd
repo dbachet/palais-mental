@@ -18,7 +18,7 @@ extends Node3D
 
 @export var cible: Node3D
 ## Hauteur visée au-dessus des pieds de la cible.
-@export var hauteur_visee := 0.7
+@export var hauteur_visee := 0.6
 @export var distance := 3.8
 @export var tangage_min_deg := -55.0
 @export var tangage_max_deg := -8.0

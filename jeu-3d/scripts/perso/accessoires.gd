@@ -11,7 +11,11 @@ extends RefCounted
 ##
 ## Sur la joueuse, tous les accessoires portés sont fusionnés en UN maillage skinné (une surface,
 ## couleurs par sommet), avec un Skin qui lie chaque os porteur : un seul appel de dessin, et la
-## grosse tête chibi (os Head × 1,5) les agrandit avec elle, comme les cheveux.
+## grosse tête chibi (os Head × 1,9) les agrandit avec elle, comme les cheveux.
+##
+## Les accessoires de la tête sont dessinés autour des cheveux du pack, puis mis autour de la
+## grosse tête chibi comme les cheveux (sur_la_tete() : descendus et agrandis autour du centre de
+## TeteChibi, sans déformation) ; les lunettes et les barrettes sont posées directement sur la grosse tête.
 
 const DOSSIER := "res://assets/genere/accessoires/"
 const NOMS: PackedStringArray = ["noeud", "serre_tete", "lunettes", "couronne", "sac", "barrettes",
@@ -127,7 +131,25 @@ static func construire(nom: String) -> ArrayMesh:
 			_oreilles_chat(f)
 		_:
 			push_warning("Accessoire inconnu : %s" % nom)
-	return f.maillage()
+	var m := f.maillage()
+	return m if nom in ["lunettes", "barrettes"] else sur_la_tete(m)
+
+
+## Les surfaces de l'os Head de `m` mises autour de la grosse tête chibi, comme les cheveux
+## (TeteChibi.vers_tete, sans la frange ni la poussée hors de la tête : une similitude, les
+## formes et les normales sont gardées).
+static func sur_la_tete(m: ArrayMesh) -> ArrayMesh:
+	var r := ArrayMesh.new()
+	for s in m.get_surface_count():
+		var t := m.surface_get_arrays(s)
+		if m.surface_get_name(s) == "Head":
+			var sommets: PackedVector3Array = t[Mesh.ARRAY_VERTEX]
+			for v in sommets.size():
+				sommets[v] = TeteChibi.C + (sommets[v] + TeteChibi.DECALAGE - TeteChibi.C) * TeteChibi.GONFLE
+			t[Mesh.ARRAY_VERTEX] = sommets
+		r.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t)
+		r.surface_set_name(s, m.surface_get_name(s))
+	return r
 
 
 ## Gros nœud sur le haut de la tête, un peu en arrière (bien visible de dos, comme on la voit
@@ -154,24 +176,32 @@ static func _serre_tete(f: _Formes) -> void:
 	f.arc(centre, Vector2(0.122, 0.128), 0.0075, deg_to_rad(8), deg_to_rad(172), TEINTABLE, 28, 8)
 
 
-## Lunettes rondes autour des grands yeux dessinés, branches jusqu'aux oreilles.
+## Lunettes rondes autour des grands yeux dessinés sur la grosse tête (TeteChibi.point_visage),
+## un peu devant le visage et tournées comme lui, branches jusqu'aux côtés de la tête.
 static func _lunettes(f: _Formes) -> void:
 	f.os = "Head"
 	var rayon := VisageKawaii.rayon_oeil()
-	var r := maxf(rayon.x, rayon.y) * 1.22
-	var z := 0.09
+	var r := maxf(rayon.x, rayon.y) * 1.22 * TeteChibi.DESSIN_ECHELLE
+	var devant := Vector3.BACK.rotated(Vector3.RIGHT, TeteChibi.BASCULE)
+	var base := Basis(Vector3.RIGHT, TeteChibi.BASCULE)
+	var centres := {}
 	for cote in [-1, 1]:
-		var c := VisageKawaii.centre_oeil(cote)
-		var t := Transform3D(Basis(), Vector3(c.x, c.y, z))
-		f.arc(t, Vector2(r, r), 0.0026, 0.0, TAU, TEINTABLE, 32, 6)
-		# Branche : du bord extérieur vers l'oreille.
-		var debut := Vector3(c.x + cote * r, c.y + 0.002, z - 0.003)
-		var fin := Vector3(cote * 0.092, c.y + 0.006, -0.01)
-		f.tube([debut, debut.lerp(fin, 0.5) + Vector3(cote * 0.006, 0, 0), fin], 0.0022, TEINTABLE, 6)
+		var p := TeteChibi.point_visage(VisageKawaii.centre_oeil(cote))
+		centres[cote] = p + devant * 0.012
+	for cote in [-1, 1]:
+		var t := Transform3D(base, centres[cote])
+		f.arc(t, Vector2(r, r), 0.0032, 0.0, TAU, TEINTABLE, 32, 6)
+		# Branche : du bord extérieur vers le côté de la tête, au-dessus de l'oreille.
+		var debut := t * Vector3(cote * r, 0.002, -0.003)
+		var cote_tete := TeteChibi.surface(Vector3(cote, 0.1, -0.15).normalized())
+		var fin := cote_tete + Vector3(cote * 0.006, 0.0, 0.0)
+		var milieu := TeteChibi.surface(Vector3(cote, 0.05, 0.5).normalized())
+		milieu += (milieu - TeteChibi.C).normalized() * 0.008
+		f.tube([debut, debut.lerp(milieu, 0.5) + Vector3(cote * 0.004, 0, 0), milieu, fin], 0.0026, TEINTABLE, 6)
 	# Pont du nez.
-	var g := VisageKawaii.centre_oeil(-1)
-	var d := VisageKawaii.centre_oeil(1)
-	f.tube([Vector3(g.x + r, g.y + 0.004, z), Vector3(0, g.y + 0.009, z + 0.003), Vector3(d.x - r, d.y + 0.004, z)], 0.0022, TEINTABLE, 6)
+	var g: Vector3 = Transform3D(base, centres[-1]) * Vector3(r, 0.004, 0)
+	var d: Vector3 = Transform3D(base, centres[1]) * Vector3(-r, 0.004, 0)
+	f.tube([g, (g + d) * 0.5 + base * Vector3(0, 0.006, 0.004), d], 0.0026, TEINTABLE, 6)
 
 
 ## Petite couronne posée sur le dessus de la tête, avec des pierres roses.
@@ -218,12 +248,17 @@ static func _sac(f: _Formes) -> void:
 	f.sphere(sac * Transform3D(Basis.from_scale(Vector3.ONE * 0.008), Vector3(0, 0.008, 0.027)), ROSE_VIF, 8, 6)
 
 
-## Deux barrettes en étoile sur le côté gauche des cheveux.
+## Deux barrettes en étoile sur le côté gauche des cheveux, posées directement sur la grosse tête
+## (direction depuis son centre, à l'épaisseur des cheveux), tournées vers l'extérieur.
 static func _barrettes(f: _Formes) -> void:
 	f.os = "Head"
-	for e in [[Vector3(0.105, 1.722, 0.05), 0.017, 10.0], [Vector3(0.112, 1.692, 0.02), 0.013, -15.0]]:
-		var t := Transform3D(Basis.from_euler(Vector3(0, deg_to_rad(65), deg_to_rad(e[2]))), e[0])
-		f.etoile(t, e[1], 0.006, TEINTABLE)
+	for e in [[Vector3(0.75, 0.5, 0.45), 0.02, 10.0], [Vector3(0.88, 0.3, 0.3), 0.016, -15.0]]:
+		var d := (e[0] as Vector3).normalized()
+		var p := TeteChibi.C + d * (TeteChibi.rayon_vers(d) + 0.022)
+		var z := d
+		var x := Vector3.UP.cross(z).normalized()
+		var base := Basis(x, z.cross(x), z) * Basis(Vector3.BACK, deg_to_rad(e[2]))
+		f.etoile(Transform3D(base, p), e[1], 0.007, TEINTABLE)
 
 
 ## Une fleur sur le côté droit des cheveux : cinq pétales et un cœur doré.

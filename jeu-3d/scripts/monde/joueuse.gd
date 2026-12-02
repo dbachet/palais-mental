@@ -12,13 +12,14 @@ extends CharacterBody3D
 ## d'espace). Un seul saut, seulement posée au sol et quand le monde n'est pas figé ; environ
 ## `hauteur_saut` mètres ; en l'air, la direction se change peu (`controle_air`).
 
-## Vitesses accordées aux animations de la fille chibi (~1,1 m) pour que ses pieds ne glissent
-## pas : la marche UAL1 jouée environ 1,8 fois plus vite (petits pas rapides d'enfant), le petit
-## trot (Jog_Fwd) un peu plus vite que son rythme. Voir PersonnageQuaternius.VITESSE_ANIMATION.
-## Course : 3,0 m/s à l'étape 1, 3,7 m/s (+23 %) depuis la demande de l'enfant (« courir un peu
-## plus vite », 2 déc. 2026). L'animation suit la vitesse (PersonnageQuaternius.rythme_pour() :
-## Jog_Fwd joué à 1,35 fois son rythme au lieu de 1,1), les pieds ne glissent pas.
-@export var vitesse_marche := 0.95
+## Vitesses accordées aux animations de la fille chibi pour que ses pieds ne glissent pas
+## (PersonnageQuaternius.rythme_pour(), VITESSE_ANIMATION). Course : 3,0 m/s à l'étape 1, 3,7 m/s
+## (+23 %) depuis la demande de l'enfant (« courir un peu plus vite », 2 déc. 2026). Depuis la
+## « vraie chibi » (lot 2 : environ 0,9 m, jambes deux fois plus courtes que l'adulte du pack), la
+## foulée est plus courte : Jog_Fwd joué environ 1,9 fois plus vite (petits pas rapides), et la
+## marche ralentie de 0,95 à 0,8 m/s (Walk environ 2,3 fois plus vite ; à 0,95 m/s, 2,7 fois
+## faisait trottiner).
+@export var vitesse_marche := 0.8
 @export var vitesse_course := 3.7
 ## Au-delà de cette force du joystick (0 à 1), elle court.
 @export_range(0.0, 1.0) var seuil_course := 0.92
@@ -74,10 +75,11 @@ func _ready() -> void:
 		var forme := CollisionShape3D.new()
 		forme.name = "Forme"
 		var capsule := CapsuleShape3D.new()
+		# Corps chibi (feuille de route 2, lot 2) : environ 0,93 m, couettes comprises.
 		capsule.radius = 0.25
-		capsule.height = 1.1
+		capsule.height = 1.0
 		forme.shape = capsule
-		forme.position.y = 0.55
+		forme.position.y = 0.5
 		add_child(forme)
 	collision_mask |= COUCHE_SAUT
 	floor_snap_length = 0.3

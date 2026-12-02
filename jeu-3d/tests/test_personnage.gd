@@ -38,6 +38,8 @@ func test_assemblage_complet() -> void:
 	verifier(m["surfaces"] + m["ombres"] <= 25, "au plus 25 appels de dessin, ombres comprises (%d + %d)" % [m["surfaces"], m["ombres"]])
 
 
+## La grosse tête chibi (TeteChibi, lot 2) remplace le corps de base : une sphère déformée skinnée
+## sur l'os Head, et un petit cou caché dans le col, skinné sur spine_03.
 func test_corps_reduit_a_la_tete() -> void:
 	var modele := await _nouveau_modele()
 	var p := modele.personnage
@@ -45,23 +47,25 @@ func test_corps_reduit_a_la_tete() -> void:
 		return
 	var tete := p.squelette.get_node("Tete") as MeshInstance3D
 	var n := MasqueCorps.nombre_triangles(tete.mesh)
-	verifier(n > 1500 and n < 5000, "la tête (avec les yeux fusionnés) garde 1 500 à 5 000 triangles des 12 812 du corps (%d)" % n)
-	# Chaque sommet gardé suit surtout la tête ou le cou.
+	verifier(n > 3000 and n < 6000, "la tête construite a 3 000 à 6 000 triangles (%d)" % n)
 	var tableaux := tete.mesh.surface_get_arrays(0)
+	var sommets: PackedVector3Array = tableaux[Mesh.ARRAY_VERTEX]
 	var os: PackedInt32Array = tableaux[Mesh.ARRAY_BONES]
 	var poids: PackedFloat32Array = tableaux[Mesh.ARRAY_WEIGHTS]
-	var nb := (tableaux[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var nb := sommets.size()
 	var par_sommet := os.size() / nb
-	var hors_tete := 0
+	var mal_lies := 0
+	var cou := 0
 	for v in nb:
-		var total := 0.0
-		for k in par_sommet:
-			if String(tete.skin.get_bind_name(os[v * par_sommet + k])) in MasqueCorps.OS_TETE:
-				total += poids[v * par_sommet + k]
-		if total < 0.5:
-			hors_tete += 1
-	# Un triangle est gardé si 2 sommets sur 3 suivent la tête : quelques sommets du bord en sortent.
-	verifier(hors_tete < nb * 0.08, "presque tous les sommets suivent la tête ou le cou (%d sur %d)" % [hors_tete, nb])
+		var nom := String(tete.skin.get_bind_name(os[v * par_sommet]))
+		if poids[v * par_sommet] < 0.999 or not nom in ["Head", "spine_03"]:
+			mal_lies += 1
+		elif nom == "spine_03":
+			cou += 1
+			if sommets[v].y > 1.565:
+				mal_lies += 1
+	verifier(mal_lies == 0, "chaque sommet suit l'os Head, ou spine_03 pour le cou caché sous la tête (%d)" % mal_lies)
+	verifier(cou > 0 and cou < nb * 0.15, "un petit cou (%d sommets sur %d)" % [cou, nb])
 
 
 func test_ressources_preparees_a_jour() -> void:
@@ -120,17 +124,22 @@ func test_vitesse_change_animation() -> void:
 	if not verifier(p != null, "personnage assemblé"):
 		return
 	verifier(p.animation_jouee() == "Idle", "au départ : Idle (%s)" % p.animation_jouee())
-	modele.definir_vitesse(0.95)
-	verifier(p.animation_jouee() == "Walk" and modele.etat() == "marche", "0,95 m/s : Walk (%s)" % p.animation_jouee())
-	# Le rythme suit la vitesse : pieds accordés au sol.
-	verifier_proche(p.lecteur.speed_scale, 0.95 / p.vitesse_nominale("Walk"), 0.01, "rythme de la marche")
-	modele.definir_vitesse(0.6)
-	verifier(p.lecteur.speed_scale < 0.95 / p.vitesse_nominale("Walk"), "plus lent : rythme plus lent")
+	var joueuse := Joueuse.new()
+	var marche := joueuse.vitesse_marche
+	joueuse.free()
+	modele.definir_vitesse(marche)
+	verifier(p.animation_jouee() == "Walk" and modele.etat() == "marche", "%.2f m/s : Walk (%s)" % [marche, p.animation_jouee()])
+	# Le rythme suit la vitesse : pieds accordés au sol (petits pas rapides de la vraie chibi).
+	verifier_proche(p.lecteur.speed_scale, marche / p.vitesse_nominale("Walk"), 0.01, "rythme de la marche")
+	verifier(p.lecteur.speed_scale < p.rythme_max and p.lecteur.speed_scale < 2.5,
+			"la marche n'est pas un trottinement (%.2f)" % p.lecteur.speed_scale)
+	modele.definir_vitesse(0.5)
+	verifier(p.lecteur.speed_scale < marche / p.vitesse_nominale("Walk"), "plus lent : rythme plus lent")
 	# Course : 3,7 m/s depuis la demande de l'enfant (« courir un peu plus vite », +23 %).
 	modele.definir_vitesse(3.7)
 	verifier(p.animation_jouee() == "Jog_Fwd" and modele.etat() == "course", "3,7 m/s : Jog_Fwd (%s)" % p.animation_jouee())
 	verifier_proche(p.lecteur.speed_scale, 3.7 / p.vitesse_nominale("Jog_Fwd"), 0.01, "rythme de la course")
-	verifier(p.lecteur.speed_scale > 1.2 and p.lecteur.speed_scale < 1.5 and p.lecteur.speed_scale < p.rythme_max,
+	verifier(p.lecteur.speed_scale > 1.5 and p.lecteur.speed_scale < 2.2 and p.lecteur.speed_scale < p.rythme_max,
 			"la course de la joueuse est proche de la foulée de l'animation (%.2f)" % p.lecteur.speed_scale)
 	# Hystérésis : un peu sous le seuil, on reste en course.
 	modele.definir_vitesse(p.seuil_course - 0.05)
@@ -154,14 +163,40 @@ func test_effet_chibi() -> void:
 	verifier_proche(echelle_mollet.y, p.echelle_jambes, 0.01, "jambes raccourcies")
 	var pieds := p.etendue_verticale("Tenue_Pieds", poses)
 	verifier_proche(pieds.x, modele.global_position.y, 0.03, "les pieds touchent le sol")
-	var haut := maxf(p.etendue_verticale("Cheveux", poses).y, p.etendue_verticale("Tete", poses).y)
-	verifier(haut > 1.0 and haut < 1.3, "environ 1,1 à 1,2 m de haut (%.3f m)" % haut)
+	var tete := _etendue_tete(p, poses)
+	var haut := maxf(p.etendue_verticale("Cheveux", poses).y, tete.y)
+	verifier(haut > 0.85 and haut < 1.0, "vraie chibi : environ 0,9 m de haut (%.3f m)" % haut)
+	# Environ 2,7 têtes (du sol au haut des cheveux ; la tête : du menton au haut des cheveux).
+	var tetes := (haut - pieds.x) / (haut - tete.x)
+	verifier(tetes > 2.4 and tetes < 3.0, "environ 2,7 têtes de haut (%.2f)" % tetes)
+	# Le cou ne s'enfonce pas : le menton est au-dessus des épaules.
+	var epaule := (sq.global_transform * poses[sq.find_bone("upperarm_l")]).origin.y
+	verifier(tete.x > epaule - 0.02, "le menton n'est pas sous les épaules (%.3f m, épaules %.3f m)" % [tete.x, epaule])
 	# En marchant aussi, l'effet reste (le modificateur passe après l'animation).
 	modele.definir_vitesse(0.95)
 	for i in 10:
 		await get_tree().process_frame
 	poses = await p.poses_finales()
 	verifier_proche(poses[sq.find_bone("Head")].basis.get_scale().y, p.echelle_tete, 0.01, "grosse tête en marchant")
+
+
+## Étendue verticale (monde) de la tête seule (sommets de l'os Head, sans le cou caché) : du menton
+## au sommet du crâne.
+func _etendue_tete(p: PersonnageQuaternius, poses: Array[Transform3D]) -> Vector2:
+	var instance := p.squelette.get_node("Tete") as MeshInstance3D
+	var a := instance.mesh.surface_get_arrays(0)
+	var sommets: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var os: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var par := os.size() / sommets.size()
+	var monde := p.squelette.global_transform
+	var r := Vector2(INF, -INF)
+	for v in sommets.size():
+		var nom := instance.skin.get_bind_name(os[v * par])
+		if nom != "Head":
+			continue
+		var q := monde * poses[p.squelette.find_bone(nom)] * instance.skin.get_bind_pose(os[v * par]) * sommets[v]
+		r = Vector2(minf(r.x, q.y), maxf(r.y, q.y))
+	return r
 
 
 func test_couleurs() -> void:

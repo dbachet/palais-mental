@@ -14,16 +14,18 @@ extends SceneTree
 ##   fard=… levres=… blush=… paillettes=1   maquillage (identifiants de la garde-robe)
 ##   origine=1                        le visage d'origine du pack (sans le visage kawaii), pour comparer
 ##   animation=Idle  temps=0.5        pose : animation et instant
+##   couettes=1                       couettes ramenées devant les épaules (0 à 1, comme assise entre
+##                                    des accoudoirs serrés)
 
 var _options := {"sortie": "build/captures/portrait.png", "cadrage": "visage", "angle": "0", "tenue": "",
 		"coiffure": "", "tete": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
 		"fard": "", "levres": "", "blush": "", "paillettes": "", "origine": "0", "animation": "Idle", "temps": "0.6",
-		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": ""}
+		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": "", "couettes": ""}
 
 const CADRAGES := {
-	"visage": {"distance": 0.62, "hauteur": 0.93, "fov": 30.0},
-	"buste": {"distance": 1.3, "hauteur": 0.8, "fov": 32.0},
-	"pied": {"distance": 2.6, "hauteur": 0.58, "fov": 32.0},
+	"visage": {"distance": 1.15, "hauteur": 0.66, "fov": 30.0},
+	"buste": {"distance": 1.45, "hauteur": 0.56, "fov": 32.0},
+	"pied": {"distance": 2.2, "hauteur": 0.47, "fov": 32.0},
 }
 
 
@@ -80,6 +82,8 @@ func _portrait() -> void:
 	GardeRobe.appliquer(p, tenue)
 	if _options["origine"] == "1":
 		_visage_origine(p)
+	if _options["couettes"] != "":
+		p.couettes_devant = float(_options["couettes"])
 	p.lecteur.play(_options["animation"])
 	p.lecteur.seek(float(_options["temps"]), true)
 	p.lecteur.pause()
@@ -118,3 +122,4 @@ func _visage_origine(p: PersonnageQuaternius) -> void:
 		n.skeleton = NodePath("..")
 	source.free()
 	p.modificateur.echelle_tete = 1.35
+	p.modificateur._calculer()

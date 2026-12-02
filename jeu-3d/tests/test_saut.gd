@@ -252,7 +252,7 @@ func test_plafond_et_meubles_dans_une_maison() -> void:
 		var local: Vector3 = interieur.global_transform.affine_inverse() * _joueuse.global_position
 		var nom: String = m["id"]
 		verifier(absf(local.x) < t.x * 0.5 and absf(local.z) < t.z * 0.5, "%s : reste dans la pièce (%s)" % [nom, local])
-		verifier(_joueuse.sommet_saut + 1.1 <= t.y + 0.05, "%s : la tête ne passe pas le plafond (%.2f)" % [nom, _joueuse.sommet_saut])
+		verifier(_joueuse.sommet_saut + ((_joueuse.get_node("Forme") as CollisionShape3D).shape as CapsuleShape3D).height <= t.y + 0.05, "%s : la tête ne passe pas le plafond (%.2f)" % [nom, _joueuse.sommet_saut])
 		verifier(not _joueuse.en_saut and _joueuse.peut_sauter(), "%s : posée, pas coincée en l'air (%s)" % [nom, local])
 		# Et elle repart : quelques pas suffisent à bouger.
 		var avant := _joueuse.global_position

@@ -275,7 +275,7 @@ func test_saut_et_plafond_dans_la_chambre() -> void:
 		essais += 1
 		var p := _local(principal)
 		verifier(interieur.dans_la_piece(Vector3(p.x, maxf(p.y, 0.0), p.z), 0.1), "%s : reste dans la maison (%s)" % [m["id"], p])
-		verifier(joueuse.sommet_saut + 1.1 <= t.y + 0.05, "%s : la tête ne passe pas le plafond (%.2f)" % [m["id"], joueuse.sommet_saut])
+		verifier(joueuse.sommet_saut + ((joueuse.get_node("Forme") as CollisionShape3D).shape as CapsuleShape3D).height <= t.y + 0.05, "%s : la tête ne passe pas le plafond (%.2f)" % [m["id"], joueuse.sommet_saut])
 		verifier(not joueuse.en_saut, "%s : posée" % m["id"])
 	verifier(essais >= 4, "les meubles de la chambre essayés (%d)" % essais)
 	joueuse.simulation = false

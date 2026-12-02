@@ -22,7 +22,9 @@ extends RefCounted
 ##
 ## Les données sont sérialisables telles quelles (JSON) :
 ## { version: 1, maisons: { "1": { type, prochain_id, niveau, ninja,
-##                                 elements: [{ id, cachette, boite, cle }] } } }
+##                                 elements: [{ id, cachette, boite, cle, essais?, reussites? }] } } }
+## `essais` et `reussites` (mots et langue, étape 5b) : la dictée, comme list.progress[mot] du web
+## ({ attempts, successes }, lastScore = successes / attempts).
 ## Étape 5 : `maisons` est la partie « listes » de la Sauvegarde (lier()) : un seul fichier,
 ## user://sauvegarde.json, avec ses copies tournantes. Sans Sauvegarde liée (ancien mode, et
 ## lecture de l'ancien fichier pour la migration), le fichier user://progression_listes.json.
@@ -63,8 +65,12 @@ func charger() -> void:
 		var m: Dictionary = lu["maisons"][cle]
 		var elements: Array = []
 		for e: Dictionary in m.get("elements", []):
-			elements.append({"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
-					"boite": int(e.get("boite", 0)), "cle": e.get("cle", {})})
+			var element := {"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
+					"boite": int(e.get("boite", 0)), "cle": e.get("cle", {})}
+			if e.has("essais"):
+				element["essais"] = int(e["essais"])
+				element["reussites"] = int(e.get("reussites", 0))
+			elements.append(element)
 		donnees["maisons"][cle] = {"type": str(m.get("type", "")), "prochain_id": int(m.get("prochain_id", 1)),
 				"niveau": int(m.get("niveau", 0)), "ninja": bool(m.get("ninja", false)), "elements": elements}
 
@@ -132,13 +138,47 @@ func regler_boite(maison: int, id: int, nouvelle: int) -> bool:
 	return devenue
 
 
-## Les identifiants des éléments « à revoir » (boîte 1), dans l'ordre de la liste.
+## Les identifiants des éléments « à revoir », dans l'ordre de la liste : boîte 1 pour une
+## révision ; pour les mots et la langue, la règle de l'app web (déjà demandés, lastScore < 0,8).
 func a_revoir(maison: int) -> Array:
 	var ids: Array = []
-	for e: Dictionary in _maison(maison).get("elements", []):
-		if int(e["boite"]) == Reglages.BOITE_A_REVOIR:
+	var m := _maison(maison)
+	for e: Dictionary in m.get("elements", []):
+		if element_a_revoir(str(m.get("type", "")), e):
 			ids.append(int(e["id"]))
 	return ids
+
+
+static func element_a_revoir(type: String, e: Dictionary) -> bool:
+	if type == "mots" or type == "langue":
+		return ReglesRappel.mot_a_revoir(int(e.get("essais", 0)), int(e.get("reussites", 0)))
+	return int(e.get("boite", 0)) == Reglages.BOITE_A_REVOIR
+
+
+## L'élément `id` est-il « à revoir » ?
+func est_a_revoir(maison: int, id: int) -> bool:
+	var m := _maison(maison)
+	for e: Dictionary in m.get("elements", []):
+		if int(e["id"]) == id:
+			return element_a_revoir(str(m.get("type", "")), e)
+	return false
+
+
+## updateProgress() : un essai de dictée de plus pour le mot `id` (juste ou faux). Écrit tout de suite.
+func noter_mot(maison: int, id: int, juste: bool) -> void:
+	for e: Dictionary in _maison(maison).get("elements", []):
+		if int(e["id"]) == id:
+			e["essais"] = int(e.get("essais", 0)) + 1
+			e["reussites"] = int(e.get("reussites", 0)) + (1 if juste else 0)
+	sauvegarder()
+
+
+## { essais, reussites } du mot `id`.
+func essais_mot(maison: int, id: int) -> Dictionary:
+	for e: Dictionary in _maison(maison).get("elements", []):
+		if int(e["id"]) == id:
+			return {"essais": int(e.get("essais", 0)), "reussites": int(e.get("reussites", 0))}
+	return {"essais": 0, "reussites": 0}
 
 
 ## La liste de la maison a été supprimée : son niveau et Ninja partent avec elle (les
@@ -170,6 +210,7 @@ func mettre_a_jour(maison: int, type: String, items: Array) -> Array:
 		prochain_id = maxi(prochain_id, int(e["id"]) + 1)
 	var ids: Array = []
 	var boites := {}
+	var essais := {}
 	var places_avant := {}
 	for i in items.size():
 		var ancien = correspondances[i]
@@ -180,6 +221,8 @@ func mettre_a_jour(maison: int, type: String, items: Array) -> Array:
 		else:
 			id = ancien["id"]
 			boites[id] = ancien["boite"]
+			if ancien.has("essais"):
+				essais[id] = [int(ancien["essais"]), int(ancien.get("reussites", 0))]
 			places_avant[id] = ancien["cachette"]
 		ids.append(id)
 	var places := ranger(ids, places_avant, nombre_cachettes(items.size()))
@@ -187,7 +230,11 @@ func mettre_a_jour(maison: int, type: String, items: Array) -> Array:
 	for i in items.size():
 		var item: Dictionary = (items[i] as Dictionary).duplicate()
 		item.erase("bloc")
-		elements.append({"id": ids[i], "cachette": places[ids[i]], "boite": boites.get(ids[i], 0), "cle": item})
+		var element := {"id": ids[i], "cachette": places[ids[i]], "boite": boites.get(ids[i], 0), "cle": item}
+		if essais.has(ids[i]):
+			element["essais"] = essais[ids[i]][0]
+			element["reussites"] = essais[ids[i]][1]
+		elements.append(element)
 	# Le niveau suit la liste ; une liste d'un autre type repart du niveau 0.
 	var meme_type: bool = avant["type"] == type
 	donnees["maisons"][cle] = {"type": type, "prochain_id": prochain_id, "niveau": int(avant.get("niveau", 0)) if meme_type else 0,

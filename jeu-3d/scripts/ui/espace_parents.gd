@@ -5,7 +5,8 @@ extends CanvasLayer
 ##   2. un calcul à résoudre (par exemple 7 × 8, nombres tirés au hasard), au pavé numérique
 ##      à l'écran : c'est le parent qui tape (comme la barrière de l'app web) ;
 ##   3. le panneau : les 5 maisons, avec leur liste (nom, type, nombre d'éléments, date), et pour
-##      chacune « Créer la liste » ou « Modifier la liste » (EditeurListe).
+##      chacune « Créer la liste » ou « Modifier la liste » (EditeurListe) ; en bas, les réglages :
+##      volume des sons (curseur) et bruits de pas (oui / non), gardés dans la Sauvegarde.
 ## Le jeu est en pause tant que l'espace est ouvert ; l'espace, lui, tourne toujours.
 ## Pas d'emoji dans les boutons (iOS ne les affiche pas de façon sûre) : icônes de Icones.
 
@@ -17,6 +18,10 @@ var bouton_secret: Button
 var calcul: Control
 var panneau: Control
 var editeur: EditeurListe
+## Réglages : le volume des sons (0 à 1) et les bruits de pas.
+var curseur_volume: HSlider
+var bouton_pas_oui: Button
+var bouton_pas_non: Button
 ## Le calcul demandé : x × y.
 var question := Vector2i(7, 8)
 ## Ce que le parent a tapé.
@@ -29,6 +34,8 @@ var _etiquette_question: Label
 var _etiquette_saisie: Label
 var _etiquette_message: Label
 var _contenu_etat: VBoxContainer
+var _etiquette_volume: Label
+var _volume_a_enregistrer := false
 var _pause_avant := false
 
 
@@ -121,6 +128,7 @@ func ouvrir() -> void:
 func fermer() -> void:
 	if not est_ouvert():
 		return
+	_enregistrer_volume()
 	_fond.visible = false
 	calcul.visible = false
 	panneau.visible = false
@@ -164,6 +172,7 @@ func afficher_panneau() -> void:
 	editeur.visible = false
 	panneau.visible = true
 	_remplir_etat()
+	_remplir_reglages()
 
 
 ## Ouvre l'éditeur de la liste de la maison `n`.
@@ -245,10 +254,80 @@ func _creer_panneau() -> void:
 	defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	StyleParents.defilement(defile)
 	boite.add_child(defile)
+	var colonne := VBoxContainer.new()
+	colonne.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	colonne.add_theme_constant_override("separation", 22)
+	defile.add_child(colonne)
 	_contenu_etat = VBoxContainer.new()
 	_contenu_etat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_contenu_etat.add_theme_constant_override("separation", 10)
-	defile.add_child(_contenu_etat)
+	colonne.add_child(_contenu_etat)
+	colonne.add_child(_creer_reglages())
+
+
+## La petite section « Réglages » : volume des sons et bruits de pas (autoload Sons).
+func _creer_reglages() -> Control:
+	var boite := VBoxContainer.new()
+	boite.name = "Reglages"
+	boite.add_theme_constant_override("separation", 10)
+	boite.add_child(StyleParents.texte("Réglages", 30))
+	var ligne_volume := HBoxContainer.new()
+	ligne_volume.add_theme_constant_override("separation", 16)
+	var nom_volume := StyleParents.texte_court("Volume des sons")
+	nom_volume.custom_minimum_size.x = 260
+	ligne_volume.add_child(nom_volume)
+	curseur_volume = StyleParents.curseur(0.0, 1.0, 0.05)
+	curseur_volume.name = "VolumeSons"
+	curseur_volume.value_changed.connect(_volume_change)
+	# Le doigt lâche le curseur : le volume est enregistré, et un petit son d'essai le fait entendre.
+	curseur_volume.drag_ended.connect(func(_change: bool) -> void:
+		_enregistrer_volume()
+		Sons.jouer("juste"))
+	ligne_volume.add_child(curseur_volume)
+	_etiquette_volume = StyleParents.texte_court("")
+	ligne_volume.add_child(_etiquette_volume)
+	boite.add_child(ligne_volume)
+	var ligne_pas := HBoxContainer.new()
+	ligne_pas.add_theme_constant_override("separation", 16)
+	var nom_pas := StyleParents.texte_court("Bruits de pas")
+	nom_pas.custom_minimum_size.x = 260
+	ligne_pas.add_child(nom_pas)
+	var groupe := ButtonGroup.new()
+	bouton_pas_oui = StyleParents.bouton_choix("Oui", groupe)
+	bouton_pas_oui.name = "PasOui"
+	bouton_pas_oui.toggled.connect(func(oui: bool) -> void:
+		if oui:
+			Sons.regler_bruits_pas(true))
+	ligne_pas.add_child(bouton_pas_oui)
+	bouton_pas_non = StyleParents.bouton_choix("Non", groupe)
+	bouton_pas_non.name = "PasNon"
+	bouton_pas_non.toggled.connect(func(non: bool) -> void:
+		if non:
+			Sons.regler_bruits_pas(false))
+	ligne_pas.add_child(bouton_pas_non)
+	boite.add_child(ligne_pas)
+	return boite
+
+
+## Remet les réglages affichés sur ceux de la Sauvegarde (à chaque ouverture du panneau).
+func _remplir_reglages() -> void:
+	curseur_volume.set_value_no_signal(Sons.volume())
+	_etiquette_volume.text = "%d %%" % roundi(Sons.volume() * 100)
+	var pas := Sons.bruits_pas()
+	bouton_pas_oui.set_pressed_no_signal(pas)
+	bouton_pas_non.set_pressed_no_signal(not pas)
+
+
+func _volume_change(valeur: float) -> void:
+	Sons.regler_volume(valeur, false)
+	_volume_a_enregistrer = true
+	_etiquette_volume.text = "%d %%" % roundi(Sons.volume() * 100)
+
+
+func _enregistrer_volume() -> void:
+	if _volume_a_enregistrer:
+		_volume_a_enregistrer = false
+		Sons.regler_volume(Sons.volume())
 
 
 ## Une ligne par maison : sa liste, et le bouton pour la créer ou la modifier.

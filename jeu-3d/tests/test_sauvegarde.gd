@@ -117,7 +117,7 @@ func test_migration_schema_1_vers_2() -> void:
 	ancienne.donnees["maisons"]["1"].erase("ninja")
 	ancienne.sauvegarder()
 	var s := _sauvegarde()
-	verifier(s.schema_lu == 1 and s.donnees["schema"] == 2, "schéma 1 lu, migré en 2")
+	verifier(s.schema_lu == 1 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 1 lu, migré au schéma actuel")
 	verifier(s.etoiles() == 12 and s.quantite("cupcake") == 2 and s.deja_vu(1, 2) and s.donnees["objets"]["1"]["1"] == "apple",
 			"les gains du schéma 1 sont gardés")
 	verifier(s.donnees["meubles"] == {} and s.donnees["coffres_rares"] == 0 and s.donnees["rappels"] == {}, "clés nouvelles ajoutées")
@@ -138,7 +138,7 @@ func test_migration_schema_1_vers_2() -> void:
 			"l'ancien fichier est renommé en .migre")
 	# Relu après redémarrage : schéma 2, tout est là.
 	var lu = SauvegardeScript.lire_fichier(_dossier + "sauvegarde.json")
-	verifier(int(lu["schema"]) == 2 and lu["listes"]["1"]["elements"][3]["boite"] == 3, "écrit en schéma 2 avec la progression")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["listes"]["1"]["elements"][3]["boite"] == 3, "écrit au schéma actuel avec la progression")
 	# Une modification de progression est écrite tout de suite.
 	listes.regler_boite(1, 1, 2)
 	listes.regler_niveau(1, 1)

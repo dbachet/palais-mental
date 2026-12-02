@@ -49,6 +49,8 @@ static func bouton(contenu: String, taille := TAILLE, principal := false, icone 
 			b.add_theme_color_override(etat, TEXTE)
 		b.add_theme_color_override("icon_disabled_color", Color(TEXTE, 0.3))
 	b.focus_mode = Control.FOCUS_NONE
+	# Un tout petit « tok » très doux, sauf si le bouton lance lui-même un son (Sons.jouer_bouton()).
+	b.pressed.connect(Sons.jouer_bouton)
 	b.add_theme_font_size_override("font_size", taille)
 	b.custom_minimum_size = Vector2(0, 84)
 	for etat in ["normal", "hover", "pressed", "focus", "disabled"]:

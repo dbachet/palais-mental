@@ -18,7 +18,9 @@ Les textures de plus de 1024 px ont été réduites à **1024 × 1024** (Pillow,
   - `T_Superhero_Female_Dark_BaseColor.png`, `T_Superhero_Female_Normal.png`, `T_Superhero_Female_Roughness.png` (2048 → 1024 px).
   - `T_Eye_Brown.png`, `T_Eye_Normal_png.png` (256 px). Le glTF du pack cite `T_Eye_Normal_png.png`, absent du dossier `Godot - UE` du zip ; ce fichier est identique (octet pour octet) à celui que le pack range dans `Base Characters/Textures/`.
   - `Hair_Buns.gltf` + `.bin` et `Hair_Long.gltf` + `.bin` (dossier `Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/`) : coiffures skinnées sur l'os `Head`.
-  - `T_Hair_2_BaseColor.png`, `T_Hair_2_Normal.png` (2048 → 1024 px), partagées par le corps (sourcils) et les deux coiffures.
+  - Étape 6 : `Hair_SimpleParted.gltf` + `.bin` (« Carré ») et `Hair_BuzzedFemale.gltf` + `.bin` (« Cheveux courts »), même dossier.
+  - `T_Hair_2_BaseColor.png`, `T_Hair_2_Normal.png` (2048 → 1024 px), partagées par le corps (sourcils) et les coiffures Buns et Long ; étape 6 : `T_Hair_1_BaseColor.png`, `T_Hair_1_Normal.png` (2048 → 1024 px), celles de SimpleParted et BuzzedFemale.
+  - Depuis l'étape 6, les maillages `Eyes` et `Eyebrows` du corps ne sont plus affichés (le visage kawaii est dessiné par un shader) ; les yeux servent seulement à fermer les orbites de `genere/tete.res`. Les textures des yeux restent car le glTF les cite.
 - Pas gardé : `Eyebrows_Female.gltf`. Ses sommets sont identiques à ceux du maillage `Eyebrows` déjà présent dans le corps féminin : il ferait doublon.
 
 ### Modular Character Outfits – Fantasy [Standard]
@@ -29,6 +31,8 @@ Les textures de plus de 1024 px ont été réduites à **1024 × 1024** (Pillow,
 - Gardé, dans `assets/quaternius/tenues/` (dossier `Exports/glTF (Godot-Unreal)/Outfits/`) :
   - `Female_Peasant.gltf` + `.bin` : tenue complète (bras, haut, bas, bottes ; mains gantées).
   - `T_Peasant_BaseColor.png`, `T_Peasant_Normal.png`, `T_Peasant_ORM.png` (4096 → 1024 px).
+  - Étape 6 : `Female_Ranger.gltf` + `.bin` (même dossier) : la seconde tenue complète (« Exploratrice » : tunique à ceintures, brassards, pantalon, bottes hautes) ; `T_Ranger_BaseColor.png`, `T_Ranger_Normal.png`, `T_Ranger_ORM.png` (4096 → 1024 px) ; `T_Regular_Female_Dark_BaseColor.png`, `T_Regular_Female_Normal.png`, `T_Regular_Female_Roughness.png` (2048 → 1024 px), cités par le glTF de Ranger pour ses mains nues (le jeu les remplace par la teinte de la peau).
+  - Les glTF des tenues ne servent qu'à préparer `genere/pieces/` ; le jeu n'utilise que les pièces préparées, la texture éclaircie et la carte de normales.
 
 ### Universal Animation Library [Standard]
 
@@ -40,14 +44,21 @@ Les textures de plus de 1024 px ont été réduites à **1024 × 1024** (Pillow,
 
 ### Ressources dérivées (`assets/quaternius/genere/`)
 
-Produites par `outils/preparer_personnage.gd` à partir des fichiers ci-dessus (CC0 elles aussi) ; le test `test_personnage.gd` vérifie qu'elles correspondent encore à un nouveau calcul.
+Produites par `outils/preparer_personnage.gd` (et `outils/visages.py` pour la peau et le visage) à partir des fichiers ci-dessus (CC0 elles aussi) ; le test `test_personnage.gd` vérifie que la tête et les pièces correspondent encore à un nouveau calcul.
 
 | Fichier | Contenu |
 |---|---|
-| `tete.res` | la tête et le cou du corps de base : triangles dont au moins 2 sommets sur 3 ont un poids ≥ 0,5 sur `Head` + `neck_01` (3 054 des 12 812 triangles), avec niveaux de détail |
-| `bras_peasant.res` | les bras de la tenue en deux surfaces : manches, puis mains (poids sur `hand_*` et les doigts), pour les teindre séparément |
+| `tete.res` | la tête kawaii (étape 6) : tête et cou du corps de base (triangles dont au moins 2 sommets sur 3 ont un poids ≥ 0,5 sur `Head` + `neck_01`, cou coupé net au col), yeux d'origine fusionnés pour fermer les orbites, visage aplati en dôme lisse, menton remonté et joues élargies ; coordonnées UV2 du visage pour le shader ; 3 942 triangles |
+| `pieces/<emplacement>_<tenue>.res` | les pièces des deux tenues (`haut`, `bras`, `bas`, `chaussures` × `paysanne`, `exploratrice`), chacune une surface (le haut de Ranger fusionne ses ceintures) ; `bras` en deux surfaces, manches puis mains (poids sur `hand_*` et les doigts) ; poitrine du haut aplatie (silhouette d'enfant) |
+| `pieces/skin.res` | le `Skin` commun aux pièces (les deux tenues ont les mêmes liaisons d'os) |
 | `animations.res` | `AnimationLibrary` : Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance (copiées de `UAL1_Standard.glb`) |
-| `T_Peasant_BaseColor_Clair.png` | la couleur de la tenue en niveaux de gris clairs (128 à 255), que la teinte du matériau colore en pastel |
+| `T_Peasant_BaseColor_Clair.png`, `T_Ranger_BaseColor_Clair.png`, `T_Hair_1_BaseColor_Clair.png`, `T_Hair_2_BaseColor_Clair.png` | couleurs des tenues et des cheveux en niveaux de gris clairs (168 à 255), que la teinte du matériau colore en pastel |
+| `T_Peau_Claire.png`, `T_Peau_Bras_Claire.png` | la peau du corps de base, neutre et claire (relief gardé), teintée par code en 4 teintes ; faites par `outils/visages.py` |
+| `visage_couleur.png`, `visage_masques.png`, `visage_sourcils.png` | le visage kawaii (yeux, nez, bouche ; masques des joues, du fard, des lèvres et des paillettes ; sourcils), dessinés par `outils/visages.py` (Pillow) |
+
+### Accessoires (`assets/genere/accessoires/`)
+
+Aucun pack : les 8 accessoires (`noeud`, `serre_tete`, `lunettes`, `couronne`, `sac`, `barrettes`, `fleur`, `oreilles_chat`) sont construits par code (`scripts/perso/accessoires.gd`, `SurfaceTool` : sphères, tubes, arcs, étoiles), skinnés sur `Head` ou le buste, et enregistrés en `.tres` texte (80 à 1 320 triangles, 160 Ko en tout) par `outils/preparer_personnage.gd`. Faits par nous, sans licence tierce. Le test `test_garde_robe.gd` vérifie qu'ils correspondent à un nouveau calcul.
 
 ## Kenney
 
@@ -66,6 +77,8 @@ Téléchargés le 2 décembre 2026 depuis kenney.nl, licence **Creative Commons 
 | Impact Sounds | https://kenney.nl/assets/impact-sounds | 19 décembre 2019 |
 | Music Jingles | https://kenney.nl/assets/music-jingles | 17 mars 2014 |
 
+Interface Sounds, Impact Sounds et Music Jingles ont été téléchargés mais **ne sont plus utilisés** (2 décembre 2026, retour de Damien : sons désagréables) : aucun de leurs fichiers n'est dans le dépôt. Les sons du jeu sont synthétisés (voir « Sons » plus bas).
+
 ### Fichiers gardés (étape 2, 1,8 Mo en tout)
 
 Les modèles sont les GLB du dossier `Models/GLB format/` de chaque pack, copiés sans modification. Les couleurs sont changées par code : teinte pastel des maisons par un shader (`scripts/monde/maison_pastel.gdshader`), palette des matériaux de la nature et des meubles remplacée à l'assemblage (`Assembleur.couleurs`).
@@ -73,7 +86,6 @@ Les modèles sont les GLB du dossier `Models/GLB format/` de chaque pack, copié
 - **Fantasy Town Kit** → `assets/kenney/fantasy-town-kit/` : `License.txt`, `Textures/colormap.png` (texture partagée, chemin relatif gardé), `wall.glb`, `wall-door.glb`, `wall-window-shutters.glb`, `roof-high-gable-detail.glb`, `roof-high-point.glb`, `chimney.glb`, `fountain-round-detail.glb`, `lantern.glb`, `stall-bench.glb`, `fence.glb`.
 - **Nature Kit** → `assets/kenney/nature-kit/` : `License.txt`, arbres (`tree_default`, `tree_default_fall`, `tree_detailed`, `tree_fat`, `tree_oak`, `tree_oak_fall`, `tree_cone`, `tree_pineRoundC`), buissons et plantes (`plant_bush`, `plant_bushDetailed`, `plant_bushLarge`, `mushroom_red`, `mushroom_redGroup`), rochers (`rock_largeA`, `rock_largeC`, `rock_smallA`, `rock_smallG`, `rock_tallB`), `log`, `stump_round`, `lily_large`, `lily_small`, fleurs (`flower_redA`, `flower_yellowB`, `flower_purpleA`) et `grass` (tous en `.glb`).
 - **Furniture Kit** → `assets/kenney/furniture-kit/` : `License.txt` et 47 meubles en `.glb` cités par `donnees/maisons/maison_N.cfg` : `bedBunk`, `bedSingle`, `benchCushion`, `bookcaseClosedWide`, `bookcaseOpen`, `bookcaseOpenLow`, `books`, `cabinetBedDrawer`, `cabinetTelevision`, `cardboardBoxOpen`, `chair`, `chairCushion`, `chairDesk`, `coatRackStanding`, `computerScreen`, `desk`, `kitchenCabinet`, `kitchenCabinetDrawer`, `kitchenFridge`, `kitchenMicrowave`, `kitchenSink`, `kitchenStove`, `lampRoundFloor`, `lampRoundTable`, `lampSquareFloor`, `lampSquareTable`, `laptop`, `loungeChair`, `loungeChairRelax`, `loungeSofa`, `loungeSofaOttoman`, `pillow`, `plantSmall1`, `plantSmall2`, `pottedPlant`, `radio`, `rugRectangle`, `rugRound`, `rugRounded`, `rugSquare`, `sideTable`, `sideTableDrawers`, `speakerSmall`, `table`, `tableCoffee`, `televisionVintage`, `toaster`.
-- **Impact Sounds** → `assets/kenney/impact-sounds/` : `License.txt`, `footstep_grass_000` à `004.ogg` (pas dehors), `footstep_wood_000` à `004.ogg` (pas dans les maisons).
 
 Ajouter un meuble à une maison : copier son `.glb` depuis le pack, puis le citer dans le `.cfg` (et compléter la liste ci-dessus).
 
@@ -90,7 +102,24 @@ Copiés sans modification depuis les packs (CC0), avec le `License.txt` de chaqu
 
 - **Food Kit** → `assets/kenney/food-kit/` : `License.txt`, `Textures/colormap.png` (texture partagée, chemin relatif gardé), et 24 objets à trouver en `.glb` (dossier `Models/GLB format/`) : `apple`, `banana`, `cake-birthday`, `carrot`, `cherries`, `cookie-chocolate`, `croissant`, `cup-tea`, `cupcake`, `donut-sprinkles`, `grapes`, `ice-cream`, `lemon`, `lollypop`, `muffin`, `orange`, `pancakes`, `pear`, `pineapple`, `popsicle`, `pumpkin`, `strawberry`, `sundae`, `watermelon`. Leurs noms affichés sont dans `scripts/jeu/objets_a_trouver.gd`.
 - **Particle Pack** → `assets/kenney/particle-pack/` : `License.txt`, `star_06.png` (dossier `PNG (Transparent)/`) : les étoiles du scintillement.
-- **Interface Sounds** → `assets/kenney/interface-sounds/` : `License.txt`, `open_002.ogg` (une carte s'ouvre), `confirmation_002.ogg` (un objet trouvé pour la première fois), `confirmation_004.ogg` (« Bravo ! »), joués doucement (−12 dB).
 - **UI Pack** → `assets/kenney/ui-pack/` : `License.txt`, `icon_checkmark.png` (dossier `PNG/Green/Double/`) : la coche verte au-dessus d'un objet vu.
 - **Mobile Controls** → `assets/kenney/mobile-controls/` : `License.txt` et les icônes blanches 96 px du dossier `Sprites/Icons/Large (2×)/` (teintées par code) : `icon_search.png` (Regarder, Découvrir), `icon_sound.png` (Écouter), `icon_arrow_rotate.png` (Rejouer), `icon_checkmark.png` (J'ai vu), `icon_star.png` (étoiles de l'écran de fin), `icon_cross.png` (Fermer), `icon_lock.png` (bientôt). Elles remplacent les emoji, que l'iPad n'affiche pas avec la police du jeu.
 
+## Sons (`assets/sons/`)
+
+Aucun pack : les 20 fichiers WAV (44,1 kHz, mono, 16 bits, 1,1 Mo en tout) sont **synthétisés** par `python3 outils/sons.py` (module standard de Python ; numpy, s'il est là, ne sert qu'aux mesures). Ils sont faits par nous, donc sans licence tierce. Même esprit que l'app web (`playTone()`, `playGlide()`, `playStarSound()`, `playChestSound()` de `js/app.js`, branche `monde-virtuel`) : clochette et marimba sur la gamme pentatonique majeure, attaque lente, petite réverbération, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Joués par l'autoload `Sons` (`scripts/autoload/sons.gd`).
+
+| Fichier | Quand |
+|---|---|
+| `carte.wav` | une carte s'ouvre (Découvrir, Se rappeler, tableau) |
+| `trouve.wav` | un objet trouvé pour la première fois (le « bloup » des kawaii) |
+| `bouton.wav` | un bouton de l'enfant (très court, très doux) |
+| `juste.wav` | bonne réponse (« Je savais », « L'essentiel », QCM, paire trouvée) |
+| `a_revoir.wav` | « À revoir », erreur au coffre : neutre, jamais un son d'échec |
+| `reveler.wav` | « Voir la réponse » |
+| `etoiles.wav` | étoiles gagnées (fin de Découvrir, de Se rappeler, du coffre) |
+| `niveau.wav` | niveau gagné (petite fanfare douce, 2,5 s) |
+| `ninja.wav` | liste Ninja |
+| `coffre.wav` | le coffre s'ouvre |
+| `entrer.wav`, `sortir.wav` | entrer dans une maison, en sortir |
+| `pas_herbe_1` à `4.wav`, `pas_bois_1` à `4.wav` | bruits de pas très feutrés (désactivés par défaut, réglage dans l'espace parents) |

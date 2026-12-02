@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Mesure le budget de rendu (PLAN §7) sur des captures, depuis plusieurs points de vue :
 #   dehors : 250 appels de dessin et 300 000 primitives au plus ;
-#   dedans : 150 appels de dessin au plus.
+#   dedans : 150 appels de dessin au plus ;
+#   le personnage seul (étape 6) : 25 appels de dessin au plus, ombre comprise, et 45 000
+#   triangles par passe (il est dessiné deux fois : l'image et l'ombre du soleil, une seule
+#   cascade, donc 90 000 primitives au plus), avec la tenue la plus lourde et 8 accessoires
+#   (différence entre la même vue avec et sans la joueuse).
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -57,6 +61,31 @@ for n in 1 2 3; do
 	mesurer "decouvrir_maison_$n" 150 300000 decouvrir=$n demo_tableaux=1 vus=11
 done
 mesurer decouvrir_maison_1_de_haut 150 300000 decouvrir=1 demo_tableaux=1 vus=11 distance=4.6 tangage=-32
+
+# L'atelier (étape 6) : Ma maison, la caméra de l'atelier.
+mesurer atelier 150 300000 atelier=vetements
+
+# Le personnage seul : même vue, avec et sans la joueuse ; la tenue la plus lourde, 8 accessoires.
+mesurer_personnage() { # options...
+	local avec sans
+	avec=$(./outils/capture.sh sortie="$DOSSIER/personnage_avec.png" "$@" 2>&1 | grep "^Mesure" || true)
+	sans=$(./outils/capture.sh sortie="$DOSSIER/personnage_sans.png" joueuse=0 "$@" 2>&1 | grep "^Mesure" || true)
+	if [ -z "$avec" ] || [ -z "$sans" ]; then
+		echo "ÉCHEC : pas de mesure pour le personnage" | tee -a "$TABLEAU"
+		echecs=$((echecs + 1))
+		return
+	fi
+	local appels prims
+	appels=$(( $(echo "$avec" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') - $(echo "$sans" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') ))
+	prims=$(( $(echo "$avec" | sed -E 's/.* ([0-9]+) primitives.*/\1/') - $(echo "$sans" | sed -E 's/.* ([0-9]+) primitives.*/\1/') ))
+	local etat="ok"
+	if [ "$appels" -gt 25 ] || [ "$prims" -gt 90000 ]; then
+		etat="TROP"
+		echecs=$((echecs + 1))
+	fi
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "personnage_seul" "$appels" 25 "$prims" "90000 = 2 × 45 000" "$etat" | tee -a "$TABLEAU"
+}
+mesurer_personnage tenue=exploratrice accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

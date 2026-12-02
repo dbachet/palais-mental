@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 2 :
+## Schéma 3 :
 ##   {
-##     "schema": 2,
+##     "schema": 3,
 ##     "etoiles": 0,                                  étoiles gagnées (dépensées à l'atelier, étape 6)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
 ##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
@@ -22,29 +22,44 @@ extends Node
 ##     "decouvertes": { "1": 2, … },                  visites « Découvrir » terminées, par maison
 ##     "rappels": { "1": 3, … },                      sessions « Se rappeler » terminées, par maison
 ##     "coffres_rares": 0,                            coffres rares ouverts
-##     "reglages": { "vitesse_lettres": 1.5 },        réglages mémorisés
+##     "reglages": { "vitesse_lettres": 1.5,          réglages mémorisés (vitesse des lettres,
+##                   "volume_sons": 0.8,              volume des sons de 0 à 1, bruits de pas :
+##                   "bruits_pas": false, … },        autoload Sons, espace parents)
 ##     "listes": { "1": {                             progression des listes (ProgressionListes)
 ##         "type": "revision", "prochain_id": 13,
 ##         "niveau": 0, "ninja": false,               niveau de la liste (jamais de descente)
-##         "elements": [{ "id", "cachette", "boite", "cle" }] } }
+##         "elements": [{ "id", "cachette", "boite", "cle" }] } },
+##     "garde_robe": {                                atelier (étape 6, schéma 3, GardeRobe)
+##         "achats": ["accessoire:lunettes", …],      éléments achetés (« catégorie:id »)
+##         "tenue": { "haut": "tunique", … } }        tenue gardée, portée partout ({} : celle de départ)
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
+## Une clé de réglage absente d'un ancien fichier prend sa valeur par défaut (vide()), sans changer
+## de schéma : c'est le cas de « volume_sons » et « bruits_pas » (sons doux, 2 déc. 2026).
 ## Migration du schéma 1 (étape 4) : les clés nouvelles sont ajoutées ; la progression des listes,
 ## qui était dans user://progression_listes.json (étape 3), est reprise par l'autoload Listes
 ## (Listes.demarrer()), puis l'ancien fichier est renommé en .migre (gardé par sécurité).
+## Migration du schéma 2 (étape 6) : « garde_robe » est ajoutée, sans achat, avec la tenue de
+## départ (le kit gratuit) ; rien d'autre ne change.
 ## Pourquoi un seul fichier : une session « Se rappeler » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
 signal etoiles_changees(total: int)
 ## Émis après chaque relecture (changement de fichier dans les tests) : l'autoload Listes s'y raccroche.
 signal rechargee
+## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
+signal tenue_changee
 
-const SCHEMA := 2
+const SCHEMA := 3
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
 const VITESSE_LETTRES_DEFAUT := 1.5
+## Volume des sons par défaut (0 à 1 ; les fichiers sont déjà doux) et bruits de pas (désactivés
+## tant que Damien n'a pas dit s'il les veut).
+const VOLUME_SONS_DEFAUT := 0.8
+const BRUITS_PAS_DEFAUT := false
 
 ## Faux : _ready() ne charge rien (les tests règlent le chemin, puis appellent utiliser()).
 var demarrage_auto := true
@@ -68,7 +83,9 @@ func _ready() -> void:
 
 static func vide() -> Dictionary:
 	return {"schema": SCHEMA, "etoiles": 0, "sac": {}, "meubles": {}, "vus": {}, "objets": {}, "decouvertes": {},
-			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT}, "listes": {}}
+			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT,
+			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT}, "listes": {},
+			"garde_robe": {"achats": [], "tenue": {}}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -151,6 +168,12 @@ func _adopter(lu: Dictionary) -> void:
 		donnees["rappels"][maison] = int(lu["rappels"][maison])
 	donnees["coffres_rares"] = int(lu.get("coffres_rares", 0))
 	donnees["listes"] = listes_propres(_dico(lu.get("listes")))
+	# Schéma 3 (étape 6) : achats de l'atelier et tenue gardée.
+	var garde_robe := _dico(lu.get("garde_robe"))
+	for achat in garde_robe.get("achats", []):
+		if not donnees["garde_robe"]["achats"].has(str(achat)):
+			donnees["garde_robe"]["achats"].append(str(achat))
+	donnees["garde_robe"]["tenue"] = _dico(garde_robe.get("tenue")).duplicate(true)
 	donnees["schema"] = SCHEMA
 
 
@@ -164,8 +187,13 @@ static func listes_propres(brutes: Dictionary) -> Dictionary:
 		var elements: Array = []
 		for e in m.get("elements", []):
 			if e is Dictionary:
-				elements.append({"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
-						"boite": clampi(int(e.get("boite", 0)), 0, Reglages.BOITE_MAITRISEE), "cle": e.get("cle", {})})
+				var propre := {"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
+						"boite": clampi(int(e.get("boite", 0)), 0, Reglages.BOITE_MAITRISEE), "cle": e.get("cle", {})}
+				# Mots et langue (étape 5b) : essais et réussites de la dictée (list.progress du web).
+				if e.has("essais"):
+					propre["essais"] = maxi(0, int(e["essais"]))
+					propre["reussites"] = clampi(int(e.get("reussites", 0)), 0, propre["essais"])
+				elements.append(propre)
 		propres[cle] = {"type": str(m.get("type", "")), "prochain_id": int(m.get("prochain_id", 1)),
 				"niveau": maxi(0, int(m.get("niveau", 0))), "ninja": bool(m.get("ninja", false)), "elements": elements}
 	return propres
@@ -260,6 +288,38 @@ func ouvrir_coffre_rare(alea: RandomNumberGenerator = null) -> Dictionary:
 	enregistrer()
 	etoiles_changees.emit(etoiles())
 	return {"etoiles": Reglages.ETOILES_COFFRE_RARE, "objet": objet}
+
+
+# --- Atelier : achats et tenue (étape 6) ---------------------------------------------------
+
+## Vrai si l'élément « catégorie:id » a été acheté (GardeRobe.possede compte aussi le kit gratuit).
+func possede(cle: String) -> bool:
+	return donnees["garde_robe"]["achats"].has(cle)
+
+
+## Achète d'un coup les éléments `cles` pour `prix` étoiles. Faux (rien ne change) s'il n'y a pas
+## assez d'étoiles. Écrit tout de suite.
+func acheter(cles: Array, prix: int) -> bool:
+	if prix < 0 or etoiles() < prix:
+		return false
+	for c in cles:
+		if not possede(str(c)):
+			donnees["garde_robe"]["achats"].append(str(c))
+	donnees["etoiles"] = etoiles() - prix
+	enregistrer()
+	etoiles_changees.emit(etoiles())
+	return true
+
+
+## La tenue gardée ({} : jamais choisie, GardeRobe.tenue_propre() donne celle de départ).
+func tenue() -> Dictionary:
+	return donnees["garde_robe"]["tenue"].duplicate(true)
+
+
+func garder_tenue(t: Dictionary) -> void:
+	donnees["garde_robe"]["tenue"] = t.duplicate(true)
+	enregistrer()
+	tenue_changee.emit()
 
 
 # --- Éléments vus ----------------------------------------------------------------------

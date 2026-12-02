@@ -183,42 +183,121 @@ func test_niveaux_des_mots_comme_createWordPattern() -> void:
 			and ReglesRappel.lettres_a_trouver("beaucoup", 9) == 8, "beaucoup : 2, 5, puis 8 (tout le mot)")
 	verifier(ReglesRappel.lettres_a_trouver("a", 0) == 1, "un mot d'une lettre : 1")
 	var alea := RandomNumberGenerator.new()
-	for graine in 30:
-		alea.seed = graine
-		var m := ReglesRappel.motif_mot("beaucoup", 0, 10, alea)
-		var caches: int = m["visibles"].filter(func(v: bool) -> bool: return not v).size()
-		var bloc := true
-		for i in 8:
-			bloc = bloc and (not m["visibles"][i]) == (i >= m["debut"] and i < m["debut"] + 2)
-		verifier(m["cases"] and caches == 2 and bloc and m["debut"] >= 0 and m["debut"] <= 6, "niveau 1 : 2 lettres cachées d'un bloc (%s)" % [m])
+	# Chaque niveau : 2 + niveau lettres à trouver, d'un seul bloc, aucune case piège.
+	for niveau in 9:
+		for graine in 20:
+			alea.seed = graine
+			var m := ReglesRappel.motif_mot("beaucoup", niveau, 10, alea)
+			var attendu := mini(2 + niveau, 8)
+			var caches: int = m["visibles"].filter(func(v: bool) -> bool: return not v).size()
+			var bloc := true
+			for i in 8:
+				bloc = bloc and (not m["visibles"][i]) == (i >= m["debut"] and i < m["debut"] + attendu)
+			verifier(not m["ninja"] and m["nombre"] == attendu and caches == attendu and m["pieges"] == 0 and bloc
+					and m["debut"] >= 0 and m["debut"] <= 8 - attendu,
+					"niveau %d : %d lettres à trouver d'un bloc (%s)" % [niveau + 1, attendu, m])
+			verifier(ReglesRappel.saisie_max(m) == attendu, "niveau %d : on tape %d lettres au plus" % [niveau + 1, attendu])
 	alea.seed = 3
 	var tout := ReglesRappel.motif_mot("enfin", 9, 10, alea)
-	verifier(tout["cases"] and not tout["visibles"].has(true), "avant Ninja : plus que le nombre de cases")
-	verifier(not ReglesRappel.motif_mot("enfin", 10, 10, alea)["cases"], "Ninja : aucune case")
-	# starsPerWord('progressive', niveau) = 1 + niveau.
+	verifier(not tout["ninja"] and not tout["visibles"].has(true) and tout["pieges"] == 0, "avant Ninja : tout le mot, sans piège")
+	# Ninja (et interrogation complète) : tout le mot et 1 ou 2 cases pièges, au hasard.
+	var pieges := {}
+	for graine in 40:
+		alea.seed = graine
+		var n := ReglesRappel.motif_mot("enfin", 10, 10, alea)
+		verifier(n["ninja"] and n["debut"] == 0 and n["nombre"] == 5 and not n["visibles"].has(true) and n["pieges"] in [1, 2], "Ninja : mot entier + 1 ou 2 pièges (%s)" % [n])
+		verifier(ReglesRappel.saisie_max(n) == 5 + n["pieges"], "Ninja : on peut taper dans les pièges")
+		pieges[n["pieges"]] = true
+	verifier(pieges.size() == 2, "Ninja : tantôt 1, tantôt 2 pièges")
+	verifier(ReglesRappel.motif_mot("enfin", 0, 10, alea, true)["ninja"], "interrogation complète : toujours Ninja")
+	# starsPerWord(mode, niveau) = 1 (2 en complète) + niveau.
 	verifier(ReglesRappel.etoiles_par_mot(0) == 1 and ReglesRappel.etoiles_par_mot(3) == 4, "1 + niveau étoiles par mot")
+	verifier(ReglesRappel.etoiles_par_mot(0, true) == 2 and ReglesRappel.etoiles_par_mot(3, true) == 5, "complète : 2 + niveau")
+	verifier(ReglesRappel.texte_difficulte({"niveau": 0, "niveau_max": 10, "nombre": 2, "ninja": false, "etoiles": 1})
+			== "Niveau 1 (Facile) · 2 lettres à trouver · 1 étoile par mot", "ligne du niveau 1")
+	verifier(ReglesRappel.texte_difficulte({"niveau": 10, "niveau_max": 10, "nombre": 5, "ninja": true, "etoiles": 11})
+			== "Niveau 11 (Ninja) · tout le mot, avec des cases en trop · 11 étoiles par mot", "ligne Ninja")
+
+
+func test_validation_comme_validateAnswer() -> void:
+	var alea := RandomNumberGenerator.new()
+	alea.seed = 1
+	var m := ReglesRappel.motif_mot("beaucoup", 0, 10, alea)
+	var attendu := ReglesRappel.lettres_attendues("beaucoup", m)
+	verifier(attendu == "beaucoup".substr(m["debut"], 2), "lettres attendues : le bloc caché")
+	verifier(ReglesRappel.reponse_juste(attendu, attendu), "juste")
+	verifier(ReglesRappel.reponse_juste(attendu.to_upper(), attendu), "majuscules : juste (toLowerCase)")
+	verifier(not ReglesRappel.reponse_juste(attendu.substr(0, 1), attendu), "incomplet : faux")
+	# Les accents comptent.
+	verifier(ReglesRappel.reponse_juste("été", "été") and not ReglesRappel.reponse_juste("ete", "été") and not ReglesRappel.reponse_juste("èté", "été"), "accents exacts")
+	# Apostrophes typographiques (iOS) : normalizeApostrophes().
+	for apostrophe in ["\u2019", "\u2018", "`", "\u00B4", "\u2032", "\u02BC"]:
+		verifier(ReglesRappel.reponse_juste("aujourd%shui" % apostrophe, "aujourd'hui"), "apostrophe %s" % apostrophe)
+	verifier(ReglesRappel.normaliser_apostrophes("l\u2019oiseau") == "l'oiseau", "normaliser_apostrophes()")
+	# Ninja : les lettres tapées dans les pièges rendent la réponse fausse.
+	var n := {"ninja": true, "debut": 0, "nombre": 5, "pieges": 2, "visibles": [false, false, false, false, false]}
+	verifier(ReglesRappel.reponse_juste("enfin", ReglesRappel.lettres_attendues("enfin", n)), "Ninja : le mot seul est juste")
+	verifier(not ReglesRappel.reponse_juste("enfinn", ReglesRappel.lettres_attendues("enfin", n)), "Ninja : une lettre en trop est fausse")
+	# animateWordError() : lettre par lettre.
+	verifier(ReglesRappel.lettres_fausses("ab", "ac") == [false, true], "la 2e lettre est fausse")
+	verifier(ReglesRappel.lettres_fausses("a", "ac") == [false, true], "lettre manquante : fausse")
+	verifier(ReglesRappel.lettres_fausses("E", "é") == [true], "e n'est pas é")
+	# « À revoir » (startInterrogationOnWords()) : déjà demandé, lastScore < 0,8.
+	verifier(not ReglesRappel.mot_a_revoir(0, 0), "jamais demandé : pas à revoir")
+	verifier(ReglesRappel.mot_a_revoir(1, 0) and ReglesRappel.mot_a_revoir(5, 3), "0 % et 60 % : à revoir")
+	verifier(not ReglesRappel.mot_a_revoir(5, 4) and not ReglesRappel.mot_a_revoir(1, 1), "80 % et 100 % : su")
 
 
 func test_scenario_mots_niveaux_et_sans_faute() -> void:
-	# 10 / 12 = 83 % : niveau 0 -> 1 ; pas sans faute.
-	var f := ReglesRappel.fin_mots(0, 10, 10, 12, false)
-	verifier(f["apres"] == 1 and f["monte"] and not f["sans_faute"] and f["bonus"] == 0 and not f["coffre_rare"], "83 %% : niveau 2 (%s)" % [f])
-	verifier(ReglesRappel.texte_niveau_mots(f, 0, 10, false) == "Niveau 2 atteint : Moyen !", "texte du niveau des mots")
-	# 9 / 12 = 75 % : on reste.
-	verifier(not ReglesRappel.fin_mots(0, 10, 9, 12, false)["monte"], "75 % : on reste")
-	# Sans faute (12 / 12) au niveau 2 : bonusSansFaute + niveau = 7, coffre rare, niveau 3.
-	var sf := ReglesRappel.fin_mots(2, 10, 12, 12, false)
-	verifier(sf["sans_faute"] and sf["bonus"] == 7 and sf["coffre_rare"] and sf["apres"] == 3, "sans faute (%s)" % [sf])
-	# 4 / 4 : pas assez pour le sans-faute (5 au moins).
-	verifier(not ReglesRappel.fin_mots(0, 10, 4, 4, false)["sans_faute"], "4 mots : pas de sans-faute")
+	# 10 / 12 = 83 % : niveau 0 -> 1.
+	var f := ReglesRappel.fin_mots(0, 10, 10, 12)
+	verifier(f["apres"] == 1 and f["monte"] and not f["devenu_ninja"], "83 %% : niveau 2 (%s)" % [f])
+	verifier(ReglesRappel.texte_niveau_mots(f, 0, 10) == "Niveau 2 atteint : Moyen !", "texte du niveau des mots")
+	verifier(ReglesRappel.sous_titre_niveau_mots(1, 10) == "3 lettres à trouver · 2 étoiles par mot", "sous-titre du niveau 2")
+	# 9 / 12 = 75 % : on reste ; pile 80 % : on monte.
+	verifier(not ReglesRappel.fin_mots(0, 10, 9, 12)["monte"], "75 % : on reste")
+	verifier(ReglesRappel.fin_mots(0, 10, 4, 5)["monte"], "80 % : on monte")
+	verifier(ReglesRappel.texte_niveau_mots(ReglesRappel.fin_mots(0, 10, 9, 12), 0, 10) == "Niveau 1 (Facile) · 80 % de réussite pour passer au suivant", "texte : on reste")
+	# Sans faute par paquet (finishInterrogationLevel()) : 5 mots au moins, bonusSansFaute + niveau.
+	verifier(ReglesRappel.bonus_sans_faute(12, 12, 2) == 7, "sans faute au niveau 3 : 7 étoiles")
+	verifier(ReglesRappel.bonus_sans_faute(4, 4, 0) == 0, "4 mots : pas de sans-faute")
+	verifier(ReglesRappel.bonus_sans_faute(11, 12, 0) == 0, "une faute : pas de bonus")
 	# Avant-dernier niveau -> Ninja.
-	var n := ReglesRappel.fin_mots(9, 10, 10, 12, false)
-	verifier(n["apres"] == 10 and n["ninja"] and n["devenu_ninja"] and n["coffre_rare"], "niveau 10 : Ninja (%s)" % [n])
-	verifier(ReglesRappel.texte_niveau_mots(n, 9, 10, false) == "Niveau 11 atteint : Ninja !", "texte Ninja")
+	var n := ReglesRappel.fin_mots(9, 10, 10, 12)
+	verifier(n["apres"] == 10 and n["ninja"] and n["devenu_ninja"], "niveau 10 : Ninja (%s)" % [n])
+	verifier(ReglesRappel.texte_niveau_mots(n, 9, 10) == "Niveau 11 atteint : Ninja !", "texte Ninja")
+	verifier(ReglesRappel.sous_titre_niveau_mots(10, 10) == "Mot entier avec des cases en trop", "sous-titre Ninja")
 	# Déjà Ninja : on n'y monte plus.
-	verifier(not ReglesRappel.fin_mots(10, 10, 12, 12, false)["monte"], "Ninja : maximum")
-	# Partiel : pas de niveau.
-	verifier(not ReglesRappel.fin_mots(0, 10, 3, 3, true)["monte"], "mots, partiel : pas de niveau")
+	verifier(not ReglesRappel.fin_mots(10, 10, 12, 12)["monte"], "Ninja : maximum")
+	verifier(ReglesRappel.texte_niveau_mots(ReglesRappel.fin_mots(10, 10, 0, 12), 10, 10) == "Niveau maximum : Ninja", "Ninja ne redescend pas")
+	# Interrogation complète réussie : Ninja d'un coup.
+	var c := ReglesRappel.fin_mots(1, 10, 10, 12, true)
+	verifier(c["apres"] == 10 and c["devenu_ninja"], "complète à 83 % : Ninja")
+
+
+func test_progression_des_mots_a_revoir() -> void:
+	var dossier := "user://tests_regles/%d/" % Time.get_ticks_usec()
+	var p := ProgressionListes.new(dossier + "progression.json")
+	p.mettre_a_jour(2, "mots", [{"mot": "jamais"}, {"mot": "souvent"}, {"mot": "enfin"}])
+	verifier(p.a_revoir(2).is_empty(), "rien de demandé : rien à revoir")
+	p.noter_mot(2, 1, false)
+	p.noter_mot(2, 2, true)
+	verifier(p.a_revoir(2) == [1] and p.est_a_revoir(2, 1) and not p.est_a_revoir(2, 2), "raté : à revoir ; su : non")
+	for k in 4:
+		p.noter_mot(2, 1, true)
+	verifier(p.essais_mot(2, 1) == {"essais": 5, "reussites": 4} and not p.est_a_revoir(2, 1), "4 / 5 = 80 % : plus à revoir")
+	# La boîte 1 ne compte pas pour un mot (seulement lastScore).
+	p.regler_boite(2, 3, Reglages.BOITE_A_REVOIR)
+	verifier(not p.est_a_revoir(2, 3), "mot en boîte 1 jamais demandé : pas à revoir")
+	# Relu depuis le fichier, et gardé quand la liste change.
+	var relu := ProgressionListes.new(dossier + "progression.json")
+	relu.charger()
+	verifier(relu.essais_mot(2, 1) == {"essais": 5, "reussites": 4}, "essais relus")
+	relu.mettre_a_jour(2, "mots", [{"mot": "toujours"}, {"mot": "jamais"}])
+	verifier(relu.essais_mot(2, 1) == {"essais": 5, "reussites": 4}, "« jamais » garde ses essais")
+	# La Sauvegarde garde les essais (listes_propres()).
+	var propres: Dictionary = load("res://scripts/autoload/sauvegarde.gd").listes_propres({"2": relu.donnees["maisons"]["2"]})
+	verifier(propres["2"]["elements"].filter(func(e: Dictionary) -> bool: return e["id"] == 1)[0].get("essais") == 5, "listes_propres() garde les essais")
 
 
 # --- Coffre : playable(), QCM, paires -----------------------------------------------------------

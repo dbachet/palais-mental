@@ -33,6 +33,15 @@ extends SceneTree
 ##   coffre=1                            entre dans la maison 1 en mode « Le coffre » et ouvre le coffre
 ##   jeu=qcm|paires                      commence ce jeu dans le coffre (graine fixe)
 ##   coups=1                             QCM : une mauvaise bulle touchée ; Paires : une paire trouvée et une tuile choisie
+##   etoiles=40                          donne 40 étoiles (étape 6 : l'atelier)
+##   tenue=exploratrice                  la joueuse porte (et garde) cette tenue complète du catalogue
+##   accessoires=noeud,sac               …avec ces accessoires (gardés aussi)
+##   atelier=vetements|coiffure|accessoires|maquillage|couleurs   entre dans « Ma maison » et ouvre l'atelier sur cet onglet
+##   essai=accessoire:couronne           à l'atelier : essaie cet élément (plusieurs, séparés par des virgules)
+##   acheter=1                           à l'atelier : demande l'achat du dernier élément essayé (confirmation)
+##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
+##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
+##   valider=1                           dictée : valide la saisie (juste ou faux)
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
@@ -41,7 +50,9 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"pos": "", "rot": "", "entrer": "", "cachettes": "0", "parents": "",
 		"decouvrir": "", "demo_tableaux": "0", "vus": "0", "regarder": "", "anim": "", "zoom": "0", "tableau": "",
 		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
-		"resultats": "0", "coffre": "", "jeu": "", "coups": "0"}
+		"resultats": "0", "coffre": "", "jeu": "", "coups": "0",
+		"niveau": "", "saisie": "", "valider": "0",
+		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0"}
 
 
 func _initialize() -> void:
@@ -70,8 +81,22 @@ func _capturer() -> void:
 		var elements: Array = listes.liste_de_maison(int(nc[0]))["elements"]
 		for e in elements.slice(0, int(nc[1])):
 			listes.regler_boite(int(nc[0]), int(e["id"]), 1)
+	if _options["niveau"] != "":
+		var nl: PackedStringArray = str(_options["niveau"]).split(":")
+		listes.regler_niveau(int(nl[0]), int(nl[1]))
 	if _options["ninja"] != "":
 		listes.regler_niveau(int(_options["ninja"]), 2, true)
+	if _options["etoiles"] != "":
+		sauvegarde.ajouter_etoiles(int(_options["etoiles"]))
+	if _options["tenue"] != "" or _options["accessoires"] != "":
+		var t := GardeRobe.tenue_portee()
+		if _options["tenue"] != "":
+			t = GardeRobe.avec_tenue_complete(t, _options["tenue"])
+		if _options["accessoires"] != "":
+			t["accessoires"] = Array(str(_options["accessoires"]).split(","))
+		sauvegarde.garder_tenue(t)
+	if _options["atelier"] != "":
+		await _atelier(principal)
 	if _options["rappel"] != "":
 		await principal.entrer(int(_options["rappel"]), "rappel")
 		await _rappel(principal)
@@ -152,6 +177,21 @@ func _capturer() -> void:
 	quit(0 if erreur == OK else 1)
 
 
+## L'atelier : entre dans « Ma maison », s'approche du miroir et l'ouvre sur l'onglet demandé.
+func _atelier(principal: Node) -> void:
+	await principal.entrer(6)
+	principal.ouvrir_atelier()
+	var a = principal.atelier  # sans type : StyleJeu (via Atelier) utilise l'autoload Sons
+	a.tourner = false
+	a.montrer_onglet(_options["atelier"])
+	if _options["essai"] != "":
+		for e in str(_options["essai"]).split(","):
+			var ci: PackedStringArray = e.split(":")
+			a.choisir(ci[0], ci[1])
+	if _options["acheter"] == "1":
+		a.demander_achat()
+
+
 ## Les options du mode « Découvrir » : cartes vues, carte ouverte, tableau, écran de fin.
 func _decouvrir(principal: Node) -> void:
 	var d = principal.decouvrir
@@ -208,6 +248,13 @@ func _rappel(principal: Node) -> void:
 			principal.rappeler_cachette(k)
 			if _options["revele"] == "1":
 				principal.carte_rappel.reveler()
+			if _options["saisie"] == "juste":
+				var cr = principal.carte_rappel
+				cr.taper(ReglesRappel.lettres_attendues(cr.cases.mot, cr.cases.motif))
+			elif _options["saisie"] != "":
+				principal.carte_rappel.taper(str(_options["saisie"]))
+			if _options["valider"] == "1":
+				principal.carte_rappel.valider()
 	await process_frame
 
 

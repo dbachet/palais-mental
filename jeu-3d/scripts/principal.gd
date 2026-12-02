@@ -26,6 +26,9 @@ extends Node3D
 ## Toucher une cible (objet, repère, tableau, coffre) se fait en espace écran : la cible active
 ## projetée la plus proche du doigt, à moins de RAYON_TOUCHER, même si un meuble ou la joueuse la
 ## cache (retour de Damien sur l'iPad) ; le gros bouton apparaît à 2 m d'une cible, sans la voir.
+##
+## Étape 6 : l'atelier (Atelier), dans « Ma maison » : toucher le miroir, ou « Atelier » à 2 m ou
+## moins. Le monde est figé, la joueuse est posée devant le miroir et l'atelier prend la caméra.
 
 signal lieu_change(numero: int)
 
@@ -40,6 +43,8 @@ const CAMERA_DEHORS := {"distance": 3.8, "masque": 1, "min": 2.5, "max": 7.0, "r
 const CAMERA_DEDANS := {"distance": 3.4, "masque": 0, "min": 2.0, "max": 4.5, "reglage": "camera_dedans"}
 ## Rayon (unités d'interface, base 1180 × 820) autour du doigt où une cible est prise.
 const RAYON_TOUCHER := 90.0
+## Distance (m) au miroir en dessous de laquelle « Atelier » apparaît (étape 6).
+const DISTANCE_MIROIR := 2.0
 
 @onready var joueuse: Joueuse = $Joueuse
 @onready var camera: CameraSuivi = $CameraSuivi
@@ -69,6 +74,8 @@ var rappel: SeRappeler
 var carte_rappel: CarteRappel
 var coffre: Coffre
 var jeu_coffre: JeuCoffre
+## Étape 6 : l'atelier (devant le miroir de « Ma maison »).
+var atelier: Atelier
 ## Le mode de la visite : "", « decouvrir », « rappel », « coffre ».
 var mode_maison := ""
 ## L'élément de la carte de rappel ouverte (indice dans la liste), ou -1.
@@ -145,6 +152,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if nouvel_interieur == null:
 		return
 	en_transition = true
+	Sons.jouer("entrer")
 	await _fondre(1.0)
 	remove_child(village)
 	interieur = nouvel_interieur
@@ -179,6 +187,7 @@ func sortir() -> void:
 	if en_transition or maison_actuelle == 0:
 		return
 	en_transition = true
+	Sons.jouer("sortir")
 	await _fondre(1.0)
 	var numero := maison_actuelle
 	remove_child(interieur)
@@ -277,6 +286,11 @@ func cible_proche() -> Dictionary:
 			c = {"type": "coffre", "indice": 0, "distance": d}
 	if not c.is_empty() and c["distance"] < distance:
 		cible = {"type": c["type"], "valeur": c["indice"]}
+		distance = c["distance"]
+	if interieur and interieur.miroir != Vector3.INF:
+		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
+		if d < DISTANCE_MIROIR and d < distance:
+			cible = {"type": "atelier", "valeur": 0}
 	return cible
 
 
@@ -302,6 +316,9 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"coffre":
 			bouton_action.text = "Ouvrir le coffre"
 			bouton_action.icon = StyleJeu.icone_png("star")
+		"atelier":
+			bouton_action.text = "Atelier"
+			bouton_action.icon = StyleJeu.icone_png("star")
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 
 
@@ -316,6 +333,8 @@ func _action() -> void:
 			regarder_cachette(_cible["valeur"])
 		"coffre":
 			ouvrir_coffre()
+		"atelier":
+			ouvrir_atelier()
 
 
 # --- Découvrir : figer le monde, cartes --------------------------------------------------
@@ -401,7 +420,8 @@ func _verdict_rappel(points: float) -> void:
 	if rappel == null or _element_rappel < 0:
 		figer(false)
 		return
-	rappel.verdict(_element_rappel, points)
+	# Mots et langue : la dictée (saisie, lettres attendues) part avec le verdict (étape 5b).
+	rappel.verdict(_element_rappel, points, carte_rappel.derniere_reponse)
 	_element_rappel = -1
 	if rappel.paquet_fait() and not rappel.paquet_suivant():
 		var r := rappel.terminer()
@@ -431,6 +451,21 @@ func ouvrir_coffre() -> void:
 	jeu_coffre.ouvrir(maison_actuelle, Listes.liste_de_maison(maison_actuelle))
 
 
+# --- L'atelier (étape 6) -------------------------------------------------------------------
+
+## Ouvre l'atelier : la joueuse est posée devant le miroir, de dos à lui (la caméra de l'atelier
+## la regarde depuis la pièce), et le monde est figé.
+func ouvrir_atelier() -> void:
+	if interieur == null or interieur.miroir == Vector3.INF or atelier.est_ouvert() or en_transition:
+		return
+	var base := interieur.global_basis * Basis(Vector3.UP, interieur.angle_miroir)
+	var point := interieur.global_transform * interieur.miroir + base.z * 0.8
+	var devant := base.z
+	_placer(point, atan2(devant.x, devant.z))
+	figer(true)
+	atelier.ouvrir(joueuse.get_node("Modele") as ModelePersonnage, self)
+
+
 func _unhandled_input(evenement: InputEvent) -> void:
 	if not evenement is InputEventScreenTouch:
 		return
@@ -457,6 +492,8 @@ func cibles_actives() -> Array:
 		cibles = rappel.cibles()
 	elif coffre:
 		cibles = [{"type": "coffre", "indice": 0, "position": coffre.centre()}]
+	if interieur.miroir != Vector3.INF:
+		cibles = cibles + [{"type": "atelier", "indice": 0, "position": interieur.miroir + Vector3(0, 0.95, 0)}]
 	for c: Dictionary in cibles:
 		c["position"] = interieur.global_transform * (c["position"] as Vector3)
 	return cibles
@@ -504,6 +541,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				regarder_tableau(choisie["indice"])
 			"coffre":
 				ouvrir_coffre()
+			"atelier":
+				ouvrir_atelier()
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -620,6 +659,10 @@ func _creer_interface() -> void:
 	jeu_coffre.name = "JeuCoffre"
 	add_child(jeu_coffre)
 	jeu_coffre.fermee.connect(func() -> void: figer(false))
+	atelier = Atelier.new()
+	atelier.name = "Atelier"
+	add_child(atelier)
+	atelier.ferme.connect(func() -> void: figer(false))
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)

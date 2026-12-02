@@ -1,47 +1,30 @@
 class_name SonsPas
 extends Node
-## Bruits de pas de la joueuse (Kenney Impact Sounds), calés sur l'animation de marche :
+## Bruits de pas de la joueuse, calés sur l'animation de marche :
 ## un pas sonne quand un pied touche le sol, c'est-à-dire quand l'os du pied (foot_l, foot_r)
-## passe par son point le plus bas. Volume doux, hauteur légèrement variée à chaque pas.
+## passe par son point le plus bas. Le son lui-même (très feutré, synthétisé par outils/sons.py)
+## est joué par l'autoload Sons, seulement si les bruits de pas sont activés dans l'espace
+## parents (désactivés par défaut, retour de Damien du 2 déc. 2026).
 ## Sans squelette (joueuse de repli en formes simples), un pas toutes les 0,4 s en marchant.
 ##
 ## À placer comme enfant de la joueuse. `surface` : « herbe » dehors, « bois » dans les maisons.
 
-const DOSSIER := "res://assets/kenney/impact-sounds/"
 const OS_PIEDS: PackedStringArray = ["foot_l", "foot_r"]
 
 @export var surface := "herbe"
-@export var volume_db := -15.0
 ## Vitesse (m/s) en dessous de laquelle on ne fait pas de bruit de pas.
 @export var vitesse_min := 0.2
 
-## Nombre de pas joués depuis le début (pour les tests).
+## Nombre de pas faits depuis le début, qu'ils sonnent ou non (pour les tests).
 var pas_joues := 0
+## Nombre de pas qui ont vraiment sonné (pour les tests).
+var pas_sonnes := 0
 
-var _sons := {}
-var _lecteur: AudioStreamPlayer
-var _hasard := RandomNumberGenerator.new()
 var _precedent: Array[float] = [0.0, 0.0]
 var _descend: Array[bool] = [false, false]
 var _bas: Array[float] = [INF, INF]
 var _haut: Array[float] = [-INF, -INF]
 var _minuterie := 0.0
-
-
-func _ready() -> void:
-	for nom in ["herbe", "bois"]:
-		var liste: Array[AudioStream] = []
-		var fichier := "footstep_grass_%03d.ogg" if nom == "herbe" else "footstep_wood_%03d.ogg"
-		for i in 5:
-			var son := load(DOSSIER + fichier % i) as AudioStream
-			if son:
-				liste.append(son)
-		_sons[nom] = liste
-	_lecteur = AudioStreamPlayer.new()
-	_lecteur.name = "Lecteur"
-	_lecteur.volume_db = volume_db
-	_lecteur.max_polyphony = 2
-	add_child(_lecteur)
 
 
 func _physics_process(delta: float) -> void:
@@ -78,12 +61,8 @@ func _physics_process(delta: float) -> void:
 
 func jouer_pas() -> void:
 	pas_joues += 1
-	var liste: Array = _sons.get(surface, [])
-	if liste.is_empty() or _lecteur == null:
-		return
-	_lecteur.stream = liste[_hasard.randi() % liste.size()]
-	_lecteur.pitch_scale = _hasard.randf_range(0.92, 1.08)
-	_lecteur.play()
+	if Sons.jouer_pas(surface):
+		pas_sonnes += 1
 
 
 func _squelette(joueuse: Node) -> Skeleton3D:

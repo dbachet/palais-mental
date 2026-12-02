@@ -14,6 +14,8 @@ extends Node3D
 
 ## Essayer le personnage Quaternius (faux : toujours le chibi en formes simples).
 @export var utiliser_quaternius := true
+## Porter la tenue gardée à l'atelier (Sauvegarde), et se rhabiller quand elle change (étape 6).
+@export var porter_tenue_gardee := true
 ## Vitesses (m/s) qui séparent repos, marche et course (mode formes simples).
 @export var seuil_marche := 0.15
 @export var seuil_course := 1.9
@@ -46,6 +48,22 @@ func _ready() -> void:
 	if personnage == null and _chibi == null:
 		if not (utiliser_quaternius and charger_quaternius()):
 			_construire_chibi()
+	var sauvegarde := GardeRobe.sauvegarde()
+	if porter_tenue_gardee and sauvegarde and not sauvegarde.tenue_changee.is_connected(remettre_tenue_gardee):
+		sauvegarde.tenue_changee.connect(remettre_tenue_gardee)
+		sauvegarde.rechargee.connect(remettre_tenue_gardee)
+
+
+## Remet la tenue gardée (après l'atelier, ou une autre sauvegarde relue).
+func remettre_tenue_gardee() -> void:
+	if personnage:
+		GardeRobe.appliquer(personnage, GardeRobe.tenue_portee())
+
+
+## Essaie une tenue sans la garder (atelier).
+func essayer_tenue(tenue: Dictionary) -> void:
+	if personnage:
+		GardeRobe.appliquer(personnage, tenue)
 
 
 ## Assemble le personnage Quaternius. Renvoie faux (avec un avertissement) en cas de problème ;
@@ -67,6 +85,8 @@ func charger_quaternius(reglages := {}) -> bool:
 		_chibi = null
 	personnage = nouveau
 	add_child(personnage)
+	if porter_tenue_gardee:
+		GardeRobe.appliquer(personnage, GardeRobe.tenue_portee())
 	return true
 
 

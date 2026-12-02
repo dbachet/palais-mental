@@ -197,11 +197,22 @@ func boite(n: int, id: int) -> int:
 	return progression.boite(n, id)
 
 
-## Les identifiants des éléments « à revoir » (boîte 1) de la maison `n`.
+## Les identifiants des éléments « à revoir » de la maison `n` (révision : boîte 1 ; mots et
+## langue : déjà demandés et lastScore < 0,8, comme l'app web).
 func a_revoir(n: int) -> Array:
 	if _listes.get(n) == null:
 		return []
 	return progression.a_revoir(n)
+
+
+func est_a_revoir(n: int, id: int) -> bool:
+	return progression.est_a_revoir(n, id)
+
+
+## Mots et langue : un essai de dictée de plus (juste ou faux), écrit tout de suite.
+func noter_mot(n: int, id: int, juste: bool) -> void:
+	progression.noter_mot(n, id, juste)
+	progression_changee.emit(n)
 
 
 # --- Écrire ------------------------------------------------------------------------

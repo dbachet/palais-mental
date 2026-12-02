@@ -43,6 +43,10 @@ func _tout_lancer() -> void:
 			root.remove_child(cas)
 			cas.free()
 			await process_frame
+	# Un son encore en cours (entrer, sortir…) n'est libéré par le serveur audio qu'à son passage
+	# suivant : on l'arrête et on attend un peu, sinon Godot signale une fuite en quittant.
+	root.get_node("Sons").arreter()
+	await create_timer(0.2).timeout
 	print("")
 	print("Bilan : %d réussi(s), %d échec(s)." % [reussis, rates.size()])
 	for r in rates:

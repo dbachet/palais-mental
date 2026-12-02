@@ -158,3 +158,47 @@ static func gros_bouton(contenu: String, icone: String) -> Button:
 	b.custom_minimum_size = Vector2(200, 72)
 	Icones.poser(b, icone, 36)
 	return b
+
+
+## Un curseur large, facile à prendre au doigt : rail gris rosé, partie remplie rose, poignée
+## ronde rose foncé bordée de blanc (comme la poignée des barres de défilement).
+static func curseur(minimum: float, maximum: float, pas: float) -> HSlider:
+	var c := HSlider.new()
+	c.min_value = minimum
+	c.max_value = maximum
+	c.step = pas
+	c.focus_mode = Control.FOCUS_NONE
+	c.custom_minimum_size = Vector2(360, 56)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var image := Image.create(44, 44, false, Image.FORMAT_RGBA8)
+	for y in 44:
+		for x in 44:
+			var d := Vector2(x + 0.5 - 22, y + 0.5 - 22).length()
+			var couleur := Color(0.62, 0.25, 0.42) if d <= 18.5 else Color.WHITE
+			couleur.a = clampf(22.0 - d, 0.0, 1.0)
+			image.set_pixel(x, y, couleur)
+	var poignee := ImageTexture.create_from_image(image)
+	c.add_theme_icon_override("grabber", poignee)
+	c.add_theme_icon_override("grabber_highlight", poignee)
+	var rail := StyleBoxFlat.new()
+	rail.bg_color = Color(0.9, 0.86, 0.88)
+	rail.set_corner_radius_all(8)
+	rail.content_margin_top = 7
+	rail.content_margin_bottom = 7
+	c.add_theme_stylebox_override("slider", rail)
+	var plein := rail.duplicate() as StyleBoxFlat
+	plein.bg_color = COULEUR_BORD
+	c.add_theme_stylebox_override("grabber_area", plein)
+	c.add_theme_stylebox_override("grabber_area_highlight", plein)
+	return c
+
+
+## Un bouton à deux états d'un groupe (« Oui » / « Non ») : le bouton choisi reste rose.
+static func bouton_choix(contenu: String, groupe: ButtonGroup) -> Button:
+	var b := bouton(contenu)
+	b.toggle_mode = true
+	b.button_group = groupe
+	b.custom_minimum_size = Vector2(110, 56)
+	b.add_theme_stylebox_override("hover_pressed", b.get_theme_stylebox("pressed"))
+	b.add_theme_color_override("font_hover_pressed_color", COULEUR_TEXTE)
+	return b

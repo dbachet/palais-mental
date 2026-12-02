@@ -17,11 +17,6 @@ extends CanvasLayer
 
 signal fermee
 
-const SON_OUVERTURE := preload("res://assets/kenney/interface-sounds/open_002.ogg")
-const SON_TROUVE := preload("res://assets/kenney/interface-sounds/confirmation_002.ogg")
-const SON_BRAVO := preload("res://assets/kenney/interface-sounds/confirmation_004.ogg")
-## Volume des petits sons (doux, jamais brusque).
-const VOLUME_SONS := -12.0
 const LARGEUR_TEXTE := 940.0
 const OR := Color(1.0, 0.76, 0.25)
 
@@ -50,7 +45,6 @@ var _reglage: VBoxContainer
 var _lieu: Label
 var _etiquette_vitesse: Label
 var _titre_image: Label
-var _son: AudioStreamPlayer
 var _lecture := Callable()
 var _fermer_avec_image := false
 var _attente_vitesse := 0
@@ -62,9 +56,6 @@ func _ready() -> void:
 	layer = 6
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
-	_son = AudioStreamPlayer.new()
-	_son.volume_db = VOLUME_SONS
-	add_child(_son)
 	_racine = Control.new()
 	_racine.name = "Carte"
 	_racine.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -124,11 +115,6 @@ func _ready() -> void:
 	_creer_vue_image()
 
 
-func _exit_tree() -> void:
-	# Un son encore en cours quand la carte quitte l'arbre resterait en mémoire.
-	_son.stop()
-
-
 func est_ouverte() -> bool:
 	return visible
 
@@ -151,14 +137,14 @@ func ouvrir_element(l: Dictionary, i: int, lieu := "", trouve := false) -> void:
 				_carte_lecon(l, item)
 			else:
 				_carte_question(item)
-	_montrer(SON_TROUVE if trouve else SON_OUVERTURE)
+	_montrer("trouve" if trouve else "carte")
 
 
 ## Un tableau : l'image en grand, zoomable, avec le titre de la leçon.
 func ouvrir_tableau(texture: Texture2D, titre: String) -> void:
 	_preparer()
 	type_carte = "tableau"
-	_montrer(SON_OUVERTURE)
+	_montrer("carte")
 	_ouvrir_image(texture, titre, true)
 
 
@@ -184,7 +170,7 @@ func ouvrir_bravo(nombre: int, etoiles: int, total_etoiles: int) -> void:
 	total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var indice := _ajouter(StyleJeu.texte("Tu peux encore retourner voir les objets.", 30, StyleJeu.TEXTE_DOUX))
 	indice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_montrer(SON_BRAVO)
+	_montrer("etoiles")
 
 
 func fermer() -> void:
@@ -219,10 +205,10 @@ func _preparer() -> void:
 	_defile.scroll_vertical = 0
 
 
-func _montrer(son: AudioStream) -> void:
+## Montre la carte avec un petit son doux (autoload Sons : « carte », « trouve », « etoiles »…).
+func _montrer(son: String) -> void:
 	visible = true
-	_son.stream = son
-	_son.play()
+	Sons.jouer(son)
 
 
 func _ajouter(etiquette: Label) -> Label:

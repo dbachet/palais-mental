@@ -51,6 +51,8 @@ var meubles: Array[Dictionary] = []
 var obstacles: Array[Dictionary] = []
 ## Position du miroir (maison 6), Vector3.INF s'il n'y en a pas.
 var miroir := Vector3.INF
+## Rotation du miroir (radians) : il regarde vers Basis(UP, angle_miroir).z.
+var angle_miroir := 0.0
 var porte: Area3D
 ## Les pièces prévues par le fichier (seule la première est construite pour l'instant).
 var pieces: PackedStringArray = []
@@ -355,6 +357,7 @@ func _construire_miroir(section: String) -> void:
 	var p: Vector2 = d.get("position", Vector2.ZERO)
 	var angle := deg_to_rad(float(d.get("rotation", 0.0)))
 	miroir = Vector3(p.x, 0.0, p.y)
+	angle_miroir = angle
 	var a := Assembleur.new()
 	var base := Basis(Vector3.UP, angle)
 	var cadre := BoxMesh.new()

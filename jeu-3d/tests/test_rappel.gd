@@ -243,61 +243,208 @@ func test_partie_se_rappeler_maison_1() -> void:
 	_remettre()
 
 
-func test_mots_et_langue_sans_clavier() -> void:
+## La dictée (étape 5b) : répond à la carte ouverte avec le clavier à l'écran, juste ou faux.
+func _dicter(carte: CarteRappel, juste: bool) -> String:
+	var attendu := ReglesRappel.lettres_attendues(carte.cases.mot, carte.cases.motif).to_lower()
+	var texte := attendu
+	if not juste:
+		texte = ("x" if not attendu.begins_with("x") else "y") + attendu.substr(1)
+	for c in texte:
+		var b: Button = carte.clavier.bouton_espace if c == " " else carte.clavier.bouton(c)
+		if not verifier(b != null, "une touche pour « %s »" % c):
+			carte.taper(c)
+			continue
+		b.pressed.emit()
+	carte.clavier.bouton_valider.pressed.emit()
+	return texte
+
+
+## Joue toute la session de dictée ouverte : `juste(i)` dit si l'élément `i` est bien écrit.
+func _dicter_session(principal: Node, juste: Callable) -> void:
+	var r: SeRappeler = principal.rappel
+	var carte: CarteRappel = principal.carte_rappel
+	var garde := 0
+	while not r.finie and garde < 40:
+		garde += 1
+		var k := -1
+		for j in r.cachettes.size():
+			if r.etat_cachette(j) != "fait":
+				k = j
+				break
+		if k < 0:
+			break
+		principal.regarder_cachette(k)
+		if not verifier(carte.est_ouverte() and carte.en_dictee, "cachette %d : la dictée s'ouvre" % k):
+			return
+		_dicter(carte, juste.call(principal._element_rappel))
+		carte.bouton_continuer.pressed.emit()
+
+
+func test_dictee_des_mots_maison_2() -> void:
 	_rediriger()
 	var principal: Node = await _principal()
-	await principal.entrer(2, "rappel")
+	await _entrer_par_la_porte(principal, 2, "bouton_rappel")
 	var r: SeRappeler = principal.rappel
 	var carte: CarteRappel = principal.carte_rappel
 	verifier(r.niveau_max == 10 and r.niveau_depart == 0, "mots invariables : Ninja au niveau 10 (« aujourd'hui »)")
+	# 1. La carte : le mot dit, « Complète le mot », la ligne du niveau, les cases, le clavier.
 	principal.regarder_cachette(0)
-	verifier(carte.type_carte == "mot" and carte.cases != null, "mot : des cases")
+	await _attendre(2)
 	var mot: String = r.liste["items"][principal._element_rappel]["mot"]
-	verifier(carte.cases.nombre_cases_vides() == mini(2, mot.length()), "niveau 1 : 2 lettres à trouver (%s)" % carte.cases.texte())
-	verifier(Voix.journal.back()["texte"] == mot, "le mot est dit à voix haute")
-	verifier(carte.bouton_ecouter.text == "Réécouter" and carte.bouton_reveler.text == "Voir le mot", "« Réécouter », « Voir le mot »")
-	verifier(carte.textes.has("Épelle-le dans ta tête ou sur une feuille."), "consigne sans clavier")
-	verifier(carte.find_children("*", "LineEdit", true, false).is_empty() and carte.find_children("*", "TextEdit", true, false).is_empty(), "aucun clavier")
-	carte.reveler()
-	verifier(carte.animation != null and carte.animation.mot == mot, "« Voir le mot » : le mot s'anime lettre par lettre")
+	verifier(carte.type_carte == "mot" and carte.en_dictee and carte.cases != null and carte.cases.mot == mot, "mot : la dictée")
+	verifier(Voix.journal.back() == {"texte": mot, "langue": "fr-FR"}, "le mot est dit à voix haute")
+	verifier(carte.textes.has("Complète le mot") and carte.textes.has("Niveau 1 (Facile) · 2 lettres à trouver · 1 étoile par mot"),
+			"titre et ligne du niveau (%s)" % [carte.textes])
+	verifier(carte.cases.nombre_cases_vides() == mini(2, mot.length()) and carte.cases.motif["pieges"] == 0, "niveau 1 : 2 cases à remplir (%s)" % carte.cases.texte())
+	verifier(not carte.bouton_reveler.visible and carte.bouton_plus_tard.visible and carte.bouton_ecouter.text == "Réécouter", "pas de « Voir le mot » ; « Plus tard », « Réécouter »")
+	verifier(carte.find_children("*", "LineEdit", true, false).is_empty() and carte.find_children("*", "TextEdit", true, false).is_empty(), "pas le clavier de l'iPad")
+	var clavier: ClavierDictee = carte.clavier
+	verifier(clavier.visible and clavier.bouton("a") != null and clavier.bouton("é") != null and clavier.bouton("'") != null and clavier.bouton("(") != null, "clavier : lettres, accents, signes")
+	var premiere: Array = []
+	for b in (clavier.get_node("Rangees").get_child(0) as HBoxContainer).get_children():
+		premiere.append((b as Button).text)
+	verifier("".join(premiere) == "azertyuiop", "AZERTY (%s)" % ["".join(premiere)])
+	for c in Reglages.CLAVIER_ACCENTS:
+		verifier(clavier.bouton(c) != null and clavier.bouton(c).is_visible_in_tree(), "accent « %s » toujours visible" % c)
+	var plus_petite := INF
+	var droite_touches := 0.0
+	for b: Button in clavier.touches.values():
+		plus_petite = minf(plus_petite, minf(b.size.x, b.size.y))
+		droite_touches = maxf(droite_touches, b.get_global_rect().end.x)
+	plus_petite = minf(plus_petite, minf(clavier.bouton_effacer.size.y, clavier.bouton_espace.size.y))
+	verifier(plus_petite >= 64.0, "touches de 64 px au moins (%.1f)" % plus_petite)
+	var ecran := carte.get_viewport().get_visible_rect()
+	verifier(clavier.get_global_rect().end.x <= ecran.size.x + 0.5 and clavier.get_global_rect().end.y <= ecran.size.y + 0.5, "le clavier tient dans l'écran (%s)" % clavier.get_global_rect())
+	verifier(clavier.bouton_valider.get_global_rect().position.x >= droite_touches, "« Valider » à droite")
+	verifier(carte.cases.get_global_rect().end.y <= clavier.get_global_rect().position.y, "le clavier ne cache pas les cases")
+	# 2. Saisie et effacement ; « Valider » attend une lettre.
+	verifier(clavier.bouton_valider.disabled, "rien de tapé : « Valider » grisé")
+	clavier.bouton("é").pressed.emit()
+	verifier(carte.cases.saisie == "é" and carte.cases.texte().contains("[é]") and not clavier.bouton_valider.disabled, "« é » dans la 1re case, en rose")
+	clavier.bouton_effacer.pressed.emit()
+	verifier(carte.cases.saisie == "" and clavier.bouton_valider.disabled, "« Effacer »")
+	for c in "abcdef":
+		clavier.bouton(c).pressed.emit()
+	verifier(carte.cases.saisie == "ab", "pas plus de lettres que de cases (%s)" % carte.cases.saisie)
+	clavier.bouton_effacer.pressed.emit()
+	clavier.bouton_effacer.pressed.emit()
+	# 3. Juste : le mot en vert, « Bravo ! », +1 étoile, « Continuer ».
 	var etoiles := Sauvegarde.etoiles()
-	carte.bouton_pour(1.0).pressed.emit()
-	verifier(Sauvegarde.etoiles() == etoiles + 1, "un mot su : 1 étoile (1 + niveau 0)")
-	# Toute la session « Je savais » : sans faute, niveau 2, bonus 5, coffre rare.
-	await _jouer_session(principal, func(_i: int, _it: Dictionary) -> float: return 1.0)
-	verifier(Listes.niveau(2) == 1 and carte.textes.has("Niveau 2 atteint : Moyen !"), "mots : niveau 2 (%s)" % [carte.textes])
-	verifier(int(Sauvegarde.donnees["coffres_rares"]) == 1, "sans faute : coffre rare")
-	carte.fermer()
-	# Au niveau 2 : 3 lettres à trouver.
-	principal._rejouer_rappel()
-	r = principal.rappel
-	principal.regarder_cachette(0)
+	_dicter(carte, true)
+	verifier(carte.revele and carte.juste and carte.cases.etat == "juste" and carte.textes.has("Bravo !") and carte.textes.has("+1 étoile"), "juste : Bravo, +1 étoile")
+	verifier(not clavier.visible and carte.bouton_continuer.visible and not carte.bouton_plus_tard.visible, "le clavier part, « Continuer »")
+	carte.bouton_continuer.pressed.emit()
+	var id0 := r.id_de(r.cachettes[0]["elements"][0])
+	verifier(Sauvegarde.etoiles() == etoiles + 1 and not get_tree().paused, "un mot juste : 1 étoile (1 + niveau 0), le monde repart")
+	verifier(Listes.progression.essais_mot(2, id0) == {"essais": 1, "reussites": 1} and not Listes.est_a_revoir(2, id0), "essai noté, pas à revoir")
+	# 4. Faux : les bonnes lettres en rouge, puis le mot juste dit et animé ; « à revoir ».
+	principal.regarder_cachette(1)
 	mot = r.liste["items"][principal._element_rappel]["mot"]
-	verifier(carte.cases.nombre_cases_vides() == mini(3, mot.length()), "niveau 2 : 3 lettres à trouver")
+	var id1 := r.id_de(principal._element_rappel)
+	var ecrit := _dicter(carte, false)
+	verifier(not carte.juste and carte.cases.etat == "faux" and carte.cases.texte().contains("!"), "faux : lettre en rouge (%s)" % carte.cases.texte())
+	verifier(carte.animation != null and carte.animation.mot == mot and Voix.journal.back()["texte"] == mot, "le mot juste, dit puis animé")
+	verifier(carte.derniere_reponse["saisie"] == ecrit, "la saisie est gardée")
+	etoiles = Sauvegarde.etoiles()
+	carte.bouton_continuer.pressed.emit()
+	verifier(Sauvegarde.etoiles() == etoiles and Listes.a_revoir(2) == [id1], "faux : pas d'étoile, à revoir (lastScore 0)")
+	verifier(r.couleur_repere(1).a == 0.0, "repère fait")
+	# 5. Le reste juste : 11 / 12 = 92 % : niveau 2 ; pas de sans-faute.
+	etoiles = Sauvegarde.etoiles()
+	await _dicter_session(principal, func(_i: int) -> bool: return true)
+	verifier(r.finie and r.justes == 11 and r.total == 12, "11 / 12")
+	verifier(Sauvegarde.etoiles() == etoiles + 10, "10 mots de plus : 10 étoiles (%d)" % (Sauvegarde.etoiles() - etoiles))
+	verifier(Listes.niveau(2) == 1 and carte.textes.has("Niveau 2 atteint : Moyen !") and carte.textes.has("3 lettres à trouver · 2 étoiles par mot"), "niveau 2 (%s)" % [carte.textes])
+	verifier(carte.textes.has("À retravailler (1)") and Array(carte.textes).any(func(t: String) -> bool: return t.begins_with("Il fallait : ")), "à retravailler : il fallait…")
+	verifier(int(Sauvegarde.donnees["coffres_rares"]) == 0, "une faute : pas de coffre rare")
+	carte.bouton_fermer.pressed.emit()
+	await principal.sortir()
+	# 6. « Me rappeler ceux-là » : le mot raté ; réussi à 100 % : le niveau monte (comme l'app web).
+	await _entrer_par_la_porte(principal, 2, "bouton_revoir")
+	r = principal.rappel
+	verifier(r.partiel and r.total_paquet() == 1, "Me rappeler ceux-là : 1 mot")
+	verifier(r.couleur_repere(0).is_equal_approx(SeRappeler.COULEUR_A_REVOIR), "repère orange")
+	principal.regarder_cachette(0)
+	verifier(carte.cases.nombre_cases_vides() == mini(3, r.mot_a_ecrire(principal._element_rappel).length()), "niveau 2 : 3 lettres à trouver")
+	_dicter(carte, true)
+	carte.bouton_continuer.pressed.emit()
+	verifier(r.finie and Listes.niveau(2) == 2 and carte.textes.has("Niveau 3 atteint : Difficile !"), "partiel à 100 %% : niveau 3 (%s)" % [carte.textes])
+	verifier(Listes.a_revoir(2) == [id1], "1 réussite sur 2 essais (50 %%) : toujours à revoir (%s)" % [Listes.progression.essais_mot(2, id1)])
+	carte.bouton_fermer.pressed.emit()
+	await principal.sortir()
+	# 7. Session sans faute au niveau 3 : 3 étoiles par mot, bonus 5 + 2, coffre rare.
+	await principal.entrer(2, "rappel")
+	r = principal.rappel
+	etoiles = Sauvegarde.etoiles()
+	await _dicter_session(principal, func(_i: int) -> bool: return true)
+	verifier(Sauvegarde.etoiles() == etoiles + 12 * 3 + 7 + Reglages.ETOILES_COFFRE_RARE, "12 × 3 + 7 + 10 étoiles (%d)" % (Sauvegarde.etoiles() - etoiles))
+	verifier(int(Sauvegarde.donnees["coffres_rares"]) == 1 and Array(carte.textes).any(func(t: String) -> bool: return t.begins_with("Coffre rare")), "sans faute : coffre rare")
 	carte.fermer()
 	await principal.sortir()
-	# Niveau Ninja : aucune case.
+	# 8. Ninja : tout le mot et 1 ou 2 cases pièges ; une lettre en trop est fausse ; apostrophe typographique.
 	Listes.regler_niveau(2, 10)
 	await principal.entrer(2, "rappel")
+	r = principal.rappel
+	var k_auj := -1
+	for k in r.cachettes.size():
+		if r.mot_a_ecrire(r.cachettes[k]["elements"][0]) == "aujourd'hui":
+			k_auj = k
+	principal.regarder_cachette(k_auj)
+	var m: Dictionary = carte.cases.motif
+	verifier(m["ninja"] and m["pieges"] in [1, 2] and carte.cases.nombre_cases_vides() == 11 + m["pieges"], "Ninja : 11 cases + %d piège(s) (%s)" % [m["pieges"], carte.cases.texte()])
+	verifier(carte.textes.has("Niveau 11 (Ninja) · tout le mot, avec des cases en trop · 11 étoiles par mot"), "ligne Ninja (%s)" % [carte.textes])
+	carte.taper("aujourd\u2019hui")
+	verifier(carte.cases.saisie == "aujourd\u2019hui", "apostrophe typographique tapée")
+	carte.valider()
+	verifier(carte.juste, "aujourd’hui = aujourd'hui (normalizeApostrophes)")
+	carte.bouton_continuer.pressed.emit()
 	principal.regarder_cachette(0)
-	verifier(principal.carte_rappel.cases == null, "Ninja : aucune case")
-	principal.carte_rappel.fermer()
+	mot = r.mot_a_ecrire(principal._element_rappel)
+	carte.taper(mot + "s")
+	verifier(carte.cases.saisie == mot + "s" and carte.cases.texte().ends_with("[s]" + (" _" if carte.cases.motif["pieges"] == 2 else "")), "on tape dans une case piège (%s)" % carte.cases.texte())
+	carte.valider()
+	verifier(not carte.juste and carte.cases.texte().ends_with("!s"), "une lettre en trop : faux, en rouge à la fin (%s)" % carte.cases.texte())
+	carte.bouton_continuer.pressed.emit()
 	await principal.sortir()
 	verifier(principal.village.maison(2).doree, "liste de mots Ninja : maison dorée")
-	# Langue : le mot montré dit en anglais, les cases sur la traduction.
-	await principal.entrer(3, "rappel")
+	_remettre()
+
+
+func test_dictee_de_la_langue_maison_3() -> void:
+	_rediriger()
+	var principal: Node = await _principal()
+	await _entrer_par_la_porte(principal, 3, "bouton_rappel")
+	var r: SeRappeler = principal.rappel
+	var carte: CarteRappel = principal.carte_rappel
 	principal.regarder_cachette(0)
-	var it: Dictionary = principal.rappel.liste["items"][principal._element_rappel]
-	verifier(carte.type_carte == "langue" and carte.textes.has(it["de"]) and carte.textes.has("en français :"), "langue : le mot montré, « en français : »")
-	verifier(Voix.journal.back() == {"texte": it["de"], "langue": "en-GB"}, "dit en anglais")
-	verifier(carte.cases != null and carte.cases.mot == it["vers"], "les cases sont celles de la traduction")
-	verifier(carte.bouton_reveler.text == "Voir la traduction", "« Voir la traduction »")
-	carte.reveler()
-	verifier(carte.animation.mot == it["vers"], "la traduction s'anime")
-	var id_langue := int(principal.rappel.liste["elements"][principal._element_rappel]["id"])
-	carte.bouton_pour(0.0).pressed.emit()
-	verifier(Listes.boite(3, id_langue) == Reglages.BOITE_A_REVOIR and Listes.a_revoir(3).has(id_langue), "langue : « À revoir » -> boîte 1, à revoir")
+	var it: Dictionary = r.liste["items"][principal._element_rappel]
+	verifier(carte.type_carte == "langue" and carte.textes.has(it["de"]) and carte.textes.has("Traduis en français :"), "langue : le mot montré, « Traduis en français : » (%s)" % [carte.textes])
+	verifier(Voix.journal.back() == {"texte": it["de"], "langue": "en-GB"}, "le mot de départ est dit en anglais")
+	verifier(carte.cases.mot == it["vers"], "on écrit la traduction (%s)" % carte.cases.mot)
+	verifier(ReglesRappel.lettres_attendues(carte.cases.mot, carte.cases.motif) == it["vers"].substr(carte.cases.motif["debut"], 2), "2 lettres de la traduction")
+	_dicter(carte, true)
+	verifier(carte.juste, "juste")
+	carte.bouton_continuer.pressed.emit()
+	principal.regarder_cachette(1)
+	it = r.liste["items"][principal._element_rappel]
+	var id_rate := r.id_de(principal._element_rappel)
+	_dicter(carte, false)
+	verifier(carte.animation.mot == it["vers"] and Voix.journal.back() == {"texte": it["vers"], "langue": "fr-FR"}, "faux : la traduction dite en français et animée")
+	carte.bouton_continuer.pressed.emit()
+	verifier(Listes.a_revoir(3) == [id_rate], "une traduction à revoir")
+	# Toute la session : 9 / 10 justes = 90 % : niveau 2 (le plus long : « le poisson », 10 caractères -> Ninja au niveau 9).
+	await _dicter_session(principal, func(_i: int) -> bool: return true)
+	verifier(r.finie and r.justes == r.total - 1, "toutes faites")
+	verifier(Listes.niveau(3) == 1 and carte.textes.has("Niveau 2 atteint : Moyen !"), "langue : niveau 2 (%s)" % [carte.textes])
+	verifier(Array(carte.textes).any(func(t: String) -> bool: return t.contains(" → ")), "à retravailler : « mot → traduction »")
+	carte.fermer()
 	await principal.sortir()
+	# Une liste espagnole : les lettres de l'espagnol sur le clavier.
+	var clavier := ClavierDictee.new()
+	add_child(clavier)
+	clavier.preparer("es")
+	verifier(clavier.bouton("ñ") != null and clavier.bouton("é") != null and clavier.bouton("œ") != null, "espagnol : ñ en plus des accents")
+	clavier.free()
 	_remettre()
 
 

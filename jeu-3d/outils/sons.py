@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Sons doux du jeu, synthétisés (retour de Damien du 2 déc. 2026 : les sons Kenney sont désagréables).
+
+Utilisation (depuis jeu-3d/) :
+    python3 outils/sons.py            # écrit assets/sons/*.wav, puis affiche les mesures
+    python3 outils/sons.py --mesurer  # mesure seulement les fichiers déjà écrits
+
+Même esprit que l'app web (branche monde-virtuel, js/app.js : playTone(), playGlide(),
+playStarSound(), playChestSound(), le « bloup » des kawaii, gamme PENTA ; data/notes-musicales.md) :
+- gamme pentatonique majeure (do ré mi sol la), rien au-dessus de mi 6 (1318 Hz) pour les notes ;
+- timbre de clochette ou de marimba : un sinus et quelques harmoniques qui s'éteignent plus vite ;
+- enveloppe lente : attaque de 16 ms (moitié de la crête après 8 ms au moins) (jamais de clic), extinction exponentielle, et un
+  fondu final en cosinus jusqu'à zéro ;
+- petite réverbération : quelques échos atténués et adoucis ;
+- tout ce qui dépasse 3 kHz est fortement atténué (filtre passe-bas d'ordre 8 sur le spectre) ;
+- crête normalisée à -18 dBFS au plus (bouton et pas : bien plus bas).
+WAV 44,1 kHz, mono, 16 bits. Python 3, module standard seulement (wave, math, random) ;
+numpy, s'il est là, ne sert qu'aux mesures du spectre (centroïde, aigus).
+
+Mesures (--mesurer) : durée, crête (dBFS), attaque (temps pour atteindre la moitié de la crête),
+plus grand saut entre deux échantillons dans les 5 premières et dernières ms (un clic serait un
+grand saut), niveau des 50 dernières ms sous la crête (queue), centroïde spectral (Hz) et part de
+l'énergie au-dessus de 3 kHz.
+"""
+import math
+import os
+import random
+import struct
+import sys
+import wave
+
+try:
+    import numpy as np  # seulement pour les mesures (spectre) ; la synthèse s'en passe
+except ImportError:
+    np = None
+
+FREQ = 44100
+DOSSIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "sons")
+CRETE_MAX_DB = -18.0
+COUPURE = 3000.0
+DEUX_PI = 2 * math.pi
+
+# Gamme pentatonique majeure (data/notes-musicales.md).
+DO4, RE4, MI4, SOL4, LA4 = 261.63, 293.66, 329.63, 392.00, 440.00
+DO5, RE5, MI5, SOL5, LA5 = 523.25, 587.33, 659.25, 783.99, 880.00
+DO6, RE6, MI6 = 1046.50, 1174.66, 1318.51
+
+# Timbres : (rang de l'harmonique, amplitude, vitesse d'extinction relative).
+CLOCHETTE = [(1, 1.0, 1.0), (2, 0.28, 1.8), (3, 0.10, 2.6), (4.2, 0.05, 3.5)]
+MARIMBA = [(1, 1.0, 1.0), (4, 0.12, 4.0), (2, 0.08, 2.0)]
+DOUX = [(1, 1.0, 1.0), (2, 0.12, 1.6)]
+
+
+# --- Petites briques (listes de flottants, module standard seulement) ---------------------------
+
+def silence(duree):
+    return [0.0] * int(duree * FREQ)
+
+
+def montee(i, a):
+    """Demi-cosinus de 0 à 1 sur `a` échantillons (attaque sans clic)."""
+    return 0.5 - 0.5 * math.cos(math.pi * i / a) if i < a else 1.0
+
+
+def enveloppe(n, attaque, extinction):
+    """Attaque en demi-cosinus (douce), puis extinction exponentielle (temps caractéristique)."""
+    a = max(1, int(attaque * FREQ))
+    return [montee(i, a) * math.exp(-max(i / FREQ - attaque, 0.0) / extinction) for i in range(n)]
+
+
+def note(freq, duree, volume=1.0, timbre=CLOCHETTE, attaque=0.016, extinction=None):
+    """Une note de clochette ou de marimba (somme de partiels qui s'éteignent)."""
+    n = int(duree * FREQ)
+    ext = extinction if extinction else duree / 3.2
+    sortie = [0.0] * n
+    for rang, amp, vitesse in timbre:
+        f = freq * rang
+        if f > COUPURE * 1.4:
+            continue
+        env = enveloppe(n, attaque, ext / vitesse)
+        w = DEUX_PI * f / FREQ
+        for i in range(n):
+            sortie[i] += amp * math.sin(w * i) * env[i]
+    return [volume * v for v in sortie]
+
+
+def glisse(points, volume=1.0, forme="sinus", attaque=0.02):
+    """playGlide() : une note qui glisse (points = [(temps, fréquence), …]), en sinus ou triangle doux."""
+    fin = points[-1][0]
+    n = int((fin + 0.02) * FREQ)
+    a = int(attaque * FREQ)
+    palier = int(fin * 0.7 * FREQ)
+    tau = fin * 0.12 + 0.01
+    sortie = []
+    phase = 0.0
+    for i in range(n):
+        t = i / FREQ
+        # Fréquence interpolée en échelle logarithmique (exponentialRampToValueAtTime).
+        f = points[-1][1]
+        for (t0, f0), (t1, f1) in zip(points, points[1:]):
+            if t <= t1:
+                f = f0 * (f1 / f0) ** (max(t - t0, 0.0) / (t1 - t0))
+                break
+        phase += DEUX_PI * f / FREQ
+        if forme == "triangle":
+            onde = math.sin(phase) - math.sin(3 * phase) / 9 + math.sin(5 * phase) / 25
+        else:
+            onde = math.sin(phase)
+        # Comme playGlide() : montée, palier jusqu'à 70 %, puis extinction.
+        env = montee(i, a) * (math.exp(-(i - palier) / FREQ / tau) if i > palier else 1.0)
+        sortie.append(volume * onde * env)
+    return sortie
+
+
+def bruit_feutre(duree, coupure, volume=1.0, graine=0, attaque=0.02, extinction=0.025, grave=0.0, f_grave=150.0):
+    """Un pas très feutré : bruit filtré passe-bas très court, et un petit « toc » grave (bois)."""
+    hasard = random.Random(graine)
+    n = int(duree * FREQ)
+    bruit = passe_bas([hasard.gauss(0.0, 1.0) for _ in range(n)], coupure, ordre=4)
+    crete = max(abs(v) for v in bruit) + 1e-9
+    env = enveloppe(n, attaque, extinction)
+    env_grave = enveloppe(n, attaque, extinction * 1.4)
+    w = DEUX_PI * f_grave / FREQ
+    return [volume * (bruit[i] / crete * env[i] + grave * math.sin(w * i) * env_grave[i]) for i in range(n)]
+
+
+def poser(piste, son, debut):
+    """Ajoute `son` dans `piste` à partir de `debut` secondes (la piste s'allonge si besoin)."""
+    i = int(debut * FREQ)
+    if i + len(son) > len(piste):
+        piste = piste + [0.0] * (i + len(son) - len(piste))
+    for k, v in enumerate(son):
+        piste[i + k] += v
+    return piste
+
+
+def _biquad(x, coupure, q):
+    """Un filtre passe-bas du second ordre (formules de R. Bristow-Johnson)."""
+    w0 = DEUX_PI * coupure / FREQ
+    alpha = math.sin(w0) / (2 * q)
+    c = math.cos(w0)
+    a0 = 1 + alpha
+    b0 = b2 = (1 - c) / 2 / a0
+    b1 = (1 - c) / a0
+    a1 = -2 * c / a0
+    a2 = (1 - alpha) / a0
+    y = []
+    x1 = x2 = y1 = y2 = 0.0
+    for v in x:
+        s = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2, x1, y2, y1 = x1, v, y1, s
+        y.append(s)
+    return y
+
+
+def passe_bas(x, coupure, ordre=8):
+    """Passe-bas de Butterworth d'ordre `ordre` (pair) : -48 dB par octave au-dessus de la coupure à l'ordre 8."""
+    for k in range(ordre // 2):
+        q = 1.0 / (2 * math.sin(math.pi * (2 * k + 1) / (2 * ordre)))
+        x = _biquad(x, coupure, q)
+    return x
+
+
+def reverberation(x, quantite=0.25):
+    """Quelques échos atténués et adoucis (une petite pièce en bois, pas une cathédrale)."""
+    echos = [(0.031, 0.55), (0.047, 0.45), (0.071, 0.35), (0.097, 0.27), (0.131, 0.2), (0.173, 0.14), (0.229, 0.09)]
+    longueur = len(x) + int(echos[-1][0] * FREQ)
+    mouille = [0.0] * longueur
+    for retard, gain in echos:
+        i = int(retard * FREQ)
+        for k, v in enumerate(x):
+            mouille[i + k] += gain * v
+    mouille = passe_bas(mouille, 1800, ordre=2)
+    return [(x[k] if k < len(x) else 0.0) + quantite * mouille[k] for k in range(longueur)]
+
+
+def finir(x, crete_db=CRETE_MAX_DB, duree_max=1.0, reverb=0.25):
+    """Réverbération, passe-bas 3 kHz, coupe à la durée voulue, fondus, crête à `crete_db`."""
+    if reverb > 0:
+        x = reverberation(x, reverb)
+    x = passe_bas(x, COUPURE)
+    n = min(len(x), int(duree_max * FREQ))
+    x = x[:n]
+    # Fondu d'entrée de 3 ms et de sortie de 40 ms : le premier et le dernier échantillon valent 0.
+    a = int(0.003 * FREQ)
+    b = int(0.04 * FREQ)
+    for i in range(a):
+        x[i] *= montee(i, a)
+    for i in range(b):
+        x[n - 1 - i] *= montee(i, b)
+    crete = max(abs(v) for v in x)
+    gain = 10 ** (crete_db / 20) / crete if crete > 0 else 0.0
+    return [v * gain for v in x]
+
+
+# --- Les sons du jeu --------------------------------------------------------------------------
+
+def sons():
+    s = {}
+    # Une carte s'ouvre : deux notes de clochette qui montent doucement (mi 5, la 5).
+    p = silence(0.8)
+    p = poser(p, note(MI5, 0.6, 0.8), 0.0)
+    p = poser(p, note(LA5, 0.6, 0.6), 0.09)
+    s["carte"] = finir(p, -20, 0.8)
+
+    # Objet trouvé : le « bloup » des kawaii (glissé 420 -> 820 Hz) et une clochette do 6.
+    p = silence(0.7)
+    p = poser(p, glisse([(0, 420), (0.14, 820)], 1.0), 0.0)
+    p = poser(p, note(DO6, 0.45, 0.45), 0.12)
+    s["trouve"] = finir(p, -19, 0.7)
+
+    # Bouton : un tout petit « tok » de marimba, très court, très doux (sol 4).
+    p = note(SOL4, 0.2, 1.0, MARIMBA, attaque=0.016, extinction=0.03)
+    s["bouton"] = finir(p, -30, 0.2, reverb=0.08)
+
+    # Bonne réponse : playStarSound() (mi 5 puis do 6), en clochette.
+    p = silence(0.75)
+    p = poser(p, note(MI5, 0.45, 0.9), 0.0)
+    p = poser(p, note(DO6, 0.55, 0.7), 0.1)
+    s["juste"] = finir(p, -19, 0.75)
+
+    # « À revoir » : neutre, jamais négatif. Une quinte ouverte (sol 4 + ré 5) de marimba, posée.
+    p = silence(0.7)
+    p = poser(p, note(SOL4, 0.6, 0.8, MARIMBA, attaque=0.02), 0.0)
+    p = poser(p, note(RE5, 0.6, 0.5, MARIMBA, attaque=0.02), 0.0)
+    s["a_revoir"] = finir(p, -22, 0.7)
+
+    # Révéler : un petit arpège qui s'ouvre (do 5, mi 5, sol 5), léger.
+    p = silence(0.8)
+    for k, f in enumerate([DO5, MI5, SOL5]):
+        p = poser(p, note(f, 0.5, 0.7 - 0.1 * k), 0.06 * k)
+    s["reveler"] = finir(p, -21, 0.8)
+
+    # Étoiles gagnées : trois scintillements de clochette (sol 5, do 6, mi 6), doux.
+    p = silence(0.95)
+    for k, f in enumerate([SOL5, DO6, MI6]):
+        p = poser(p, note(f, 0.55, 0.75 - 0.12 * k), 0.11 * k)
+    s["etoiles"] = finir(p, -20, 0.95)
+
+    # Coffre : playChestSound() (do 5, mi 5, sol 5, do 6), en marimba.
+    p = silence(1.0)
+    for k, f in enumerate([DO5, MI5, SOL5]):
+        p = poser(p, note(f, 0.3, 0.8, MARIMBA), 0.12 * k)
+    p = poser(p, note(DO6, 0.6, 0.7, CLOCHETTE), 0.36)
+    s["coffre"] = finir(p, -19, 1.0)
+
+    # Niveau gagné : petite fanfare douce. do mi sol, la sol, puis l'accord do-mi-sol-do qui tient.
+    p = silence(2.5)
+    for debut, f in [(0.0, DO5), (0.16, MI5), (0.32, SOL5), (0.56, LA5), (0.72, SOL5)]:
+        p = poser(p, note(f, 0.5, 0.8, CLOCHETTE), debut)
+    for f, v in [(DO5, 0.55), (MI5, 0.45), (SOL5, 0.4), (DO6, 0.35)]:
+        p = poser(p, note(f, 1.55, v, DOUX, attaque=0.03, extinction=0.36), 0.92)
+    s["niveau"] = finir(p, -18, 2.5, reverb=0.3)
+
+    # Ninja : une montée scintillante (sol 5 la 5 do 6 ré 6 mi 6) sur un do 5 tenu.
+    p = silence(1.0)
+    p = poser(p, note(DO5, 1.0, 0.45, DOUX, attaque=0.04, extinction=0.22), 0.0)
+    for k, f in enumerate([SOL5, LA5, DO6, RE6, MI6]):
+        p = poser(p, note(f, 0.45, 0.6), 0.07 * k)
+    s["ninja"] = finir(p, -19, 1.0, reverb=0.3)
+
+    # Entrer dans une maison : deux notes de bois qui montent (sol 4, do 5) ; sortir : qui descendent.
+    p = silence(0.7)
+    p = poser(p, note(SOL4, 0.4, 0.8, MARIMBA), 0.0)
+    p = poser(p, note(DO5, 0.45, 0.7, MARIMBA), 0.12)
+    s["entrer"] = finir(p, -22, 0.7)
+    p = silence(0.7)
+    p = poser(p, note(DO5, 0.4, 0.7, MARIMBA), 0.0)
+    p = poser(p, note(SOL4, 0.45, 0.8, MARIMBA), 0.12)
+    s["sortir"] = finir(p, -22, 0.7)
+
+    # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
+    for k in range(4):
+        p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)
+        s["pas_herbe_%d" % (k + 1)] = finir(p, -34, 0.16, reverb=0.0)
+        p = bruit_feutre(0.16, 420 + 40 * k, 0.8, graine=20 + k, extinction=0.016, grave=0.7, f_grave=140 + 12 * k)
+        s["pas_bois_%d" % (k + 1)] = finir(p, -33, 0.16, reverb=0.05)
+    return s
+
+
+# --- Fichiers et mesures ------------------------------------------------------------------------
+
+def ecrire(chemin, x):
+    with wave.open(chemin, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(FREQ)
+        f.writeframes(b"".join(struct.pack("<h", max(-32767, min(32767, round(v * 32767)))) for v in x))
+
+
+def lire(chemin):
+    with wave.open(chemin, "rb") as f:
+        assert f.getnchannels() == 1 and f.getsampwidth() == 2 and f.getframerate() == FREQ, chemin
+        octets = f.readframes(f.getnframes())
+    return [v / 32767 for (v,) in struct.iter_unpack("<h", octets)]
+
+
+def mesurer(x):
+    crete = max(abs(v) for v in x)
+    bord = int(0.005 * FREQ)
+    m = {
+        "duree": len(x) / FREQ,
+        "crete_db": 20 * math.log10(crete) if crete > 0 else -120.0,
+        "debut": abs(x[0]),
+        "fin": abs(x[-1]),
+        "saut_debut": max(abs(b - a) for a, b in zip(x[:bord], x[1:bord])),
+        "saut_fin": max(abs(b - a) for a, b in zip(x[-bord:], x[-bord + 1:])),
+        # Attaque : temps pour atteindre la moitié de la crête (8 ms au moins : pas de clic).
+        "attaque": next(i for i, v in enumerate(x) if abs(v) >= crete / 2) / FREQ,
+        # Queue : niveau efficace des 50 dernières ms, sous la crête (le son s'est éteint avant la fin).
+        "queue_db": 10 * math.log10(sum(v * v for v in x[-int(0.05 * FREQ):]) / int(0.05 * FREQ) / crete ** 2 + 1e-12),
+        "centroide": float("nan"),
+        "aigus": float("nan"),
+    }
+    if np is not None:
+        spectre = np.abs(np.fft.rfft(np.array(x))) ** 2
+        f = np.fft.rfftfreq(len(x), 1 / FREQ)
+        total = float(np.sum(spectre)) + 1e-20
+        m["centroide"] = float(np.sum(f * spectre)) / total
+        m["aigus"] = float(np.sum(spectre[f > COUPURE])) / total
+    return m
+
+
+def tableau(noms):
+    lignes = ["%-12s %6s %8s %8s %9s %9s %8s %10s %7s" % (
+        "son", "durée", "crête", "attaque", "saut déb", "saut fin", "queue", "centroïde", ">3kHz")]
+    for nom in noms:
+        m = mesurer(lire(os.path.join(DOSSIER, nom + ".wav")))
+        lignes.append("%-12s %5.2fs %5.1fdB %6.1fms %9.5f %9.5f %5.0fdB %8.0fHz %6.2f%%" % (
+            nom, m["duree"], m["crete_db"], 1000 * m["attaque"], m["saut_debut"], m["saut_fin"], m["queue_db"],
+            m["centroide"], 100 * m["aigus"]))
+    return "\n".join(lignes)
+
+
+def main():
+    os.makedirs(DOSSIER, exist_ok=True)
+    if "--mesurer" not in sys.argv:
+        for nom, x in sons().items():
+            ecrire(os.path.join(DOSSIER, nom + ".wav"), x)
+    noms = sorted(f[:-4] for f in os.listdir(DOSSIER) if f.endswith(".wav"))
+    print(tableau(noms))
+
+
+if __name__ == "__main__":
+    main()

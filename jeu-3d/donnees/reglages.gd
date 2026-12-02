@@ -13,6 +13,8 @@ const ETOILES_APPRENTISSAGE := 3
 ## ECONOMIE.etoilesParBonneReponse : listes de mots et de langue, par mot su (« Je savais »),
 ## plus le niveau de la liste (starsPerWord('progressive', niveau) de js/app.js).
 const ETOILES_PAR_BONNE_REPONSE := 1
+## ECONOMIE.etoilesParBonneReponseComplet : la même chose en interrogation complète (toujours Ninja).
+const ETOILES_PAR_BONNE_REPONSE_COMPLET := 2
 ## ECONOMIE.bonusSansFaute : session sans faute d'au moins 5 éléments (mots ; QCM et paires).
 const BONUS_SANS_FAUTE := 5
 ## Session sans faute : il faut au moins ce nombre d'éléments (« total >= 5 » dans
@@ -63,6 +65,20 @@ const NOMS_NIVEAUX_REVISION := ["Niveau 1", "Niveau 2", "Ninja"]
 const LETTRES_A_TROUVER_DEPART := 2
 ## LEVEL_NAMES de js/app.js (le dernier niveau d'une liste s'appelle « Ninja »).
 const NOMS_NIVEAUX_MOTS := ["Facile", "Moyen", "Difficile", "Expert", "Maître"]
+## « Mots à travailler » (startInterrogationOnWords(), renderTravail()) : déjà demandés et
+## lastScore (réussites / essais) sous ce seuil.
+const SEUIL_MOT_A_TRAVAILLER := 0.8
+## Le clavier de la dictée (index.html, .virtual-keyboard) : les signes et les accents, toujours
+## visibles. Les lettres sont en AZERTY dans le jeu (l'app web les range dans l'ordre alphabétique).
+const CLAVIER_SIGNES := ["'", "-", "(", ")"]
+const CLAVIER_ACCENTS := ["ç", "à", "â", "é", "è", "ê", "ë", "î", "ï", "ô", "ù", "û", "ü", "ÿ"]
+## Touches en plus pour écrire dans une autre langue (le jeu 3D seulement : l'app web n'a que les
+## accents français). « œ » pour le français (cœur, sœur…).
+const CLAVIER_ACCENTS_LANGUE := {
+	"fr": ["œ"],
+	"es": ["á", "í", "ó", "ú", "ñ"],
+	"de": ["ä", "ö", "ß"],
+}
 
 # --- Récompenses du jeu 3D (PLAN §3 ; pas d'équivalent exact dans l'app web) -------
 

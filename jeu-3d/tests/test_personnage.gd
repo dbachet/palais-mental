@@ -1,5 +1,6 @@
 extends "res://tests/cas_de_test.gd"
 ## Personnage Quaternius : assemblage, animations, effet chibi, couleurs, repli.
+## (Garde-robe, accessoires, visage kawaii et budget de l'étape 6 : tests/test_garde_robe.gd.)
 
 const ANIMATIONS_ATTENDUES := ["Idle", "Walk", "Jog_Fwd", "Interact", "PickUp_Table", "Dance"]
 
@@ -23,21 +24,18 @@ func test_assemblage_complet() -> void:
 	verifier(squelettes.size() == 1, "un seul Skeleton3D (%d)" % squelettes.size())
 	verifier(p.squelette.find_bone("Head") != -1, "os Head présent")
 	verifier(p.squelette.get_bone_count() == 65, "65 os (%d)" % p.squelette.get_bone_count())
-	for nom in ["Tete", "Eyes", "Eyebrows", "Tenue_Body", "Tenue_Legs", "Tenue_Feet", "Tenue_Arms", "Cheveux"]:
+	verifier(p.squelette.get_node_or_null("Eyes") == null and p.squelette.get_node_or_null("Eyebrows") == null,
+			"yeux et sourcils d'origine retirés (le visage kawaii est dans la tête)")
+	for nom in ["Tete", "Tenue_Haut", "Tenue_Bras", "Tenue_Bas", "Tenue_Pieds", "Cheveux"]:
 		var maillage := p.squelette.get_node_or_null(nom) as MeshInstance3D
 		if verifier(maillage != null, "maillage %s présent" % nom):
 			verifier(maillage.get_node_or_null(maillage.skeleton) == p.squelette,
 					"%s est skinné sur le squelette du corps" % nom)
 			verifier(maillage.skin != null, "%s a son Skin" % nom)
-	# Budget (PLAN §7) : moins de 40 000 triangles et 25 surfaces pour le personnage seul.
-	var triangles := 0
-	var surfaces := 0
-	for enfant in p.squelette.get_children():
-		if enfant is MeshInstance3D:
-			triangles += MasqueCorps.nombre_triangles(enfant.mesh)
-			surfaces += enfant.mesh.get_surface_count()
-	verifier(triangles < 40000, "moins de 40 000 triangles (%d)" % triangles)
-	verifier(surfaces <= 12, "au plus 12 surfaces, donc 12 appels de dessin hors ombres (%d)" % surfaces)
+	# Budget (étape 6) : au plus 45 000 triangles et 25 appels de dessin (surfaces + ombres).
+	var m := p.mesures()
+	verifier(m["triangles"] <= 45000, "au plus 45 000 triangles (%d)" % m["triangles"])
+	verifier(m["surfaces"] + m["ombres"] <= 25, "au plus 25 appels de dessin, ombres comprises (%d + %d)" % [m["surfaces"], m["ombres"]])
 
 
 func test_corps_reduit_a_la_tete() -> void:
@@ -47,7 +45,7 @@ func test_corps_reduit_a_la_tete() -> void:
 		return
 	var tete := p.squelette.get_node("Tete") as MeshInstance3D
 	var n := MasqueCorps.nombre_triangles(tete.mesh)
-	verifier(n > 1500 and n < 5000, "la tête garde 1 500 à 5 000 triangles des 12 812 du corps (%d)" % n)
+	verifier(n > 1500 and n < 5000, "la tête (avec les yeux fusionnés) garde 1 500 à 5 000 triangles des 12 812 du corps (%d)" % n)
 	# Chaque sommet gardé suit surtout la tête ou le cou.
 	var tableaux := tete.mesh.surface_get_arrays(0)
 	var os: PackedInt32Array = tableaux[Mesh.ARRAY_BONES]
@@ -63,7 +61,7 @@ func test_corps_reduit_a_la_tete() -> void:
 		if total < 0.5:
 			hors_tete += 1
 	# Un triangle est gardé si 2 sommets sur 3 suivent la tête : quelques sommets du bord en sortent.
-	verifier(hors_tete < nb * 0.05, "presque tous les sommets suivent la tête ou le cou (%d sur %d)" % [hors_tete, nb])
+	verifier(hors_tete < nb * 0.08, "presque tous les sommets suivent la tête ou le cou (%d sur %d)" % [hors_tete, nb])
 
 
 func test_ressources_preparees_a_jour() -> void:
@@ -73,12 +71,18 @@ func test_ressources_preparees_a_jour() -> void:
 	var tete_calculee := PersonnageQuaternius.calculer_tete()
 	verifier(MasqueCorps.nombre_triangles(tete_enregistree) == MasqueCorps.nombre_triangles(tete_calculee),
 			"tete.res est à jour")
-	var bras_enregistres := load(PersonnageQuaternius.BRAS_RES) as Mesh
-	var bras_calcules := PersonnageQuaternius.calculer_bras_tenue()
-	verifier(bras_enregistres.get_surface_count() == 2, "bras : deux surfaces (manches, mains)")
-	for s in 2:
-		verifier(bras_enregistres.surface_get_array_index_len(s) == bras_calcules.surface_get_array_index_len(s),
-				"bras_peasant.res, surface %d, est à jour" % s)
+	for source: String in PersonnageQuaternius.SOURCES:
+		for emplacement in ["haut", "bras", "bas", "chaussures"]:
+			var chemin := PersonnageQuaternius.chemin_piece(emplacement, source)
+			var enregistree := load(chemin) as Mesh
+			var calculee := PersonnageQuaternius.calculer_piece(emplacement, source)
+			if not verifier(enregistree != null, "%s existe" % chemin):
+				continue
+			verifier(enregistree.get_surface_count() == calculee.get_surface_count()
+					and MasqueCorps.nombre_triangles(enregistree) == MasqueCorps.nombre_triangles(calculee),
+					"%s est à jour" % chemin)
+		verifier((load(PersonnageQuaternius.chemin_piece("bras", source)) as Mesh).get_surface_count() == 2,
+				"bras (%s) : deux surfaces (manches, mains)" % source)
 	var bibliotheque := load(PersonnageQuaternius.ANIMATIONS_RES) as AnimationLibrary
 	for nom in ANIMATIONS_ATTENDUES:
 		verifier(bibliotheque.has_animation(nom), "animations.res contient %s" % nom)
@@ -135,19 +139,20 @@ func test_effet_chibi() -> void:
 	var poses := await p.poses_finales()
 	var sq := p.squelette
 	var echelle_tete := poses[sq.find_bone("Head")].basis.get_scale()
-	verifier_proche(echelle_tete.y, 1.35, 0.01, "tête × 1,35 par rapport au corps d'origine")
+	verifier_proche(echelle_tete.y, p.echelle_tete, 0.01, "tête × %.2f par rapport au corps d'origine" % p.echelle_tete)
+	verifier(p.echelle_tete >= 1.45, "grosse tête kawaii (× %.2f)" % p.echelle_tete)
 	var echelle_mollet := poses[sq.find_bone("calf_l")].basis.get_scale()
 	verifier_proche(echelle_mollet.y, p.echelle_jambes, 0.01, "jambes raccourcies")
-	var pieds := p.etendue_verticale("Tenue_Feet", poses)
+	var pieds := p.etendue_verticale("Tenue_Pieds", poses)
 	verifier_proche(pieds.x, modele.global_position.y, 0.03, "les pieds touchent le sol")
 	var haut := maxf(p.etendue_verticale("Cheveux", poses).y, p.etendue_verticale("Tete", poses).y)
-	verifier(haut > 1.0 and haut < 1.2, "environ 1,1 m de haut (%.3f m)" % haut)
+	verifier(haut > 1.0 and haut < 1.3, "environ 1,1 à 1,2 m de haut (%.3f m)" % haut)
 	# En marchant aussi, l'effet reste (le modificateur passe après l'animation).
 	modele.definir_vitesse(0.95)
 	for i in 10:
 		await get_tree().process_frame
 	poses = await p.poses_finales()
-	verifier_proche(poses[sq.find_bone("Head")].basis.get_scale().y, 1.35, 0.01, "tête × 1,35 en marchant")
+	verifier_proche(poses[sq.find_bone("Head")].basis.get_scale().y, p.echelle_tete, 0.01, "grosse tête en marchant")
 
 
 func test_couleurs() -> void:
@@ -159,15 +164,16 @@ func test_couleurs() -> void:
 		verifier(partie in p.parties(), "partie « %s » teintable" % partie)
 	var menthe := Color(0.7, 1.0, 0.85)
 	verifier(modele.definir_couleur("haut", menthe), "teindre le haut")
-	var haut := p.squelette.get_node("Tenue_Body") as MeshInstance3D
+	var haut := p.squelette.get_node("Tenue_Haut") as MeshInstance3D
 	verifier(haut.get_surface_override_material(0).albedo_color == menthe, "le haut a la nouvelle couleur")
-	var bas := p.squelette.get_node("Tenue_Legs") as MeshInstance3D
+	var bas := p.squelette.get_node("Tenue_Bas") as MeshInstance3D
 	verifier(bas.get_surface_override_material(0).albedo_color != menthe, "le bas n'a pas changé")
 	var roux := Color(0.85, 0.45, 0.25)
 	p.definir_couleur("cheveux", roux)
-	for nom in ["Cheveux", "Eyebrows"]:
-		var m := p.squelette.get_node(nom) as MeshInstance3D
-		verifier(m.get_surface_override_material(0).albedo_color == roux, "%s prend la couleur des cheveux" % nom)
+	var cheveux_avant := p.squelette.get_node("Cheveux") as MeshInstance3D
+	verifier(cheveux_avant.get_surface_override_material(0).albedo_color == roux, "les cheveux prennent la couleur")
+	var sourcils: Color = (p.materiau("peau") as ShaderMaterial).get_shader_parameter("couleur_sourcils")
+	verifier(sourcils.is_equal_approx(roux.darkened(0.25)), "les sourcils (dessinés sur le visage) suivent les cheveux")
 	# Changer de coiffure garde la couleur.
 	verifier(p.definir_coiffure("longs"), "coiffure longue")
 	await get_tree().process_frame

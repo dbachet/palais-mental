@@ -18,13 +18,18 @@ extends SkeletonModifier3D
 @export var echelle_tete := 1.35
 @export var echelle_jambes := 0.72
 @export var echelle_buste := 0.9
+## Cou plus court (étape 6) : avec la grosse tête, un cou d'adulte paraissait long et
+## dépassait du col. La tête est compensée comme pour le buste.
+@export var echelle_cou := 0.8
 @export var os_tete := "Head"
+@export var os_cou := "neck_01"
 @export var os_cuisses: PackedStringArray = ["thigh_l", "thigh_r"]
 @export var os_buste := "spine_01"
 
 var _index_tete := -1
 var _index_cuisses: PackedInt32Array = []
 var _index_buste := -1
+var _index_cou := -1
 
 
 func _ready() -> void:
@@ -39,11 +44,13 @@ func _trouver_os() -> void:
 	var squelette := get_skeleton()
 	_index_tete = -1
 	_index_buste = -1
+	_index_cou = -1
 	_index_cuisses.clear()
 	if squelette == null:
 		return
 	_index_tete = squelette.find_bone(os_tete)
 	_index_buste = squelette.find_bone(os_buste)
+	_index_cou = squelette.find_bone(os_cou)
 	for nom in os_cuisses:
 		var i := squelette.find_bone(nom)
 		if i != -1:
@@ -56,7 +63,10 @@ func _process_modification_with_delta(_delta: float) -> void:
 		return
 	if _index_tete != -1:
 		var buste := echelle_buste if _index_buste != -1 else 1.0
-		squelette.set_bone_pose_scale(_index_tete, Vector3.ONE * echelle_tete / buste)
+		var cou := echelle_cou if _index_cou != -1 else 1.0
+		squelette.set_bone_pose_scale(_index_tete, Vector3.ONE * echelle_tete / (buste * cou))
+	if _index_cou != -1:
+		squelette.set_bone_pose_scale(_index_cou, Vector3.ONE * echelle_cou)
 	if _index_buste != -1:
 		squelette.set_bone_pose_scale(_index_buste, Vector3.ONE * echelle_buste)
 	for i in _index_cuisses:

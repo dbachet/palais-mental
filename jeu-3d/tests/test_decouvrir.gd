@@ -426,7 +426,7 @@ func test_sauvegarde_relue_apres_redemarrage() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(s.etoiles() == 0 and s.donnees["schema"] == 2, "sauvegarde neuve : schéma 2, 0 étoile")
+	verifier(s.etoiles() == 0 and s.donnees["schema"] == s.SCHEMA, "sauvegarde neuve : schéma actuel, 0 étoile")
 	s.ajouter_etoiles(3)
 	s.ajouter_au_sac("cupcake")
 	s.ajouter_au_sac("cupcake")

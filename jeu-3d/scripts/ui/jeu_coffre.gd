@@ -15,9 +15,6 @@ extends CanvasLayer
 
 signal fermee
 
-const SON_OUVERTURE := preload("res://assets/kenney/interface-sounds/open_002.ogg")
-const SON_JUSTE := preload("res://assets/kenney/interface-sounds/confirmation_002.ogg")
-const SON_FIN := preload("res://assets/kenney/interface-sounds/confirmation_004.ogg")
 const VERT_FOND := Color(0.84, 0.96, 0.84)
 const VERT_BORD := Color(0.36, 0.7, 0.42)
 const ROSE_FOND := Color(1.0, 0.86, 0.86)
@@ -48,7 +45,6 @@ var _contenu: VBoxContainer
 var _haut: Label
 var _etoiles: Label
 var _bas: HBoxContainer
-var _son: AudioStreamPlayer
 var _jeton := 0
 ## Le « magasin » de la partie : étoiles dans la Sauvegarde, boîtes dans Listes.
 var _magasin: Magasin
@@ -70,9 +66,6 @@ func _ready() -> void:
 	layer = 6
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
-	_son = AudioStreamPlayer.new()
-	_son.volume_db = CarteDecouverte.VOLUME_SONS
-	add_child(_son)
 	var racine := Control.new()
 	racine.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(racine)
@@ -167,9 +160,9 @@ func _ajouter(etiquette: Label) -> Label:
 	return etiquette
 
 
-func _jouer(son: AudioStream) -> void:
-	_son.stream = son
-	_son.play()
+## Un petit son doux (autoload Sons).
+func _jouer(son: String) -> void:
+	Sons.jouer(son)
 
 
 ## Exécute `fn` après `secondes` (monde en pause compris), seulement si rien n'a changé entre-temps.
@@ -193,7 +186,7 @@ func ouvrir(n: int, l: Dictionary) -> void:
 	_magasin.maison = n
 	afficher_menu()
 	visible = true
-	_jouer(SON_OUVERTURE)
+	_jouer("coffre")
 
 
 func afficher_menu() -> void:
@@ -333,10 +326,11 @@ func choisir(i: int) -> Dictionary:
 			_colorer(bulles[k], ROSE_FOND, ROSE_BORD)
 	_maj_etoiles()
 	if r["ok"]:
-		_jouer(SON_JUSTE)
+		_jouer("juste")
 		_plus_tard(DELAI_SUIVANTE, suivant)
 	else:
-		# Après une erreur : elle lit la bonne réponse, puis continue quand elle veut.
+		# Après une erreur : un son neutre ; elle lit la bonne réponse, puis continue quand elle veut.
+		_jouer("a_revoir")
 		bouton_suivant.visible = true
 	return r
 
@@ -418,7 +412,7 @@ func toucher(cote: String, id: int) -> Dictionary:
 			for cle in ["q:%d" % r["q"], "r:%d" % r["r"]]:
 				_style_tuile(tuiles[cle], "trouvee")
 				(tuiles[cle] as Button).disabled = true
-			_jouer(SON_JUSTE)
+			_jouer("juste")
 			_maj_etoiles()
 			_haut.text = _haut.text.left(_haut.text.rfind("paire")) + "paire %d/%d" % [mini(partie.faites + 1, partie.total), partie.total]
 			if partie.manche_finie():
@@ -511,4 +505,4 @@ func afficher_resultats() -> void:
 	changer.pressed.connect(afficher_menu)
 	rangee.add_child(changer)
 	_contenu.add_child(rangee)
-	_jouer(SON_FIN)
+	_jouer("etoiles")

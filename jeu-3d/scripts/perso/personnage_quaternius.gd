@@ -6,33 +6,67 @@ extends Node3D
 ##   PersonnageQuaternius (échelle globale : environ 1,1 m de haut)
 ##   └── Corps (scène importée Superhero_Female_FullBody, descendue pour les jambes courtes)
 ##       ├── Armature/Skeleton3D  (le seul squelette : 65 os, nommage UE5)
-##       │   ├── Tete, Eyes, Eyebrows       (corps de base, réduit à la tête et au cou)
-##       │   ├── Tenue_Body, Tenue_Legs, Tenue_Feet, Tenue_Arms (tenue Peasant)
-##       │   ├── Cheveux                     (Hair_Buns ou Hair_Long)
-##       │   └── ModificateurChibi           (tête × 1,35, cuisses × 0,72, buste × 0,9)
+##       │   ├── Tete                        (tête kawaii : visage lissé, yeux fusionnés, VisageKawaii)
+##       │   ├── Tenue_Haut, Tenue_Bras, Tenue_Bas, Tenue_Pieds   (pièces de tenue, étape 6)
+##       │   ├── Cheveux                     (une des 4 coiffures du pack)
+##       │   ├── Accessoires                 (tous les accessoires portés, fusionnés : Accessoires)
+##       │   └── ModificateurChibi           (tête × 1,5, cuisses × 0,72, buste × 0,9)
 ##       └── AnimationPlayer (bibliothèque assets/quaternius/genere/animations.res)
 ##
-## Tous les maillages des packs sont skinnés sur le même squelette de 65 os : on déplace les
-## MeshInstance3D de la tenue et des cheveux sous le Skeleton3D du corps (chemin « .. ») en
-## gardant leur Skin, dont les liaisons sont nommées : elles se rattachent par nom d'os.
+## Tous les maillages des packs sont skinnés sur le même squelette de 65 os, avec les mêmes poses
+## de liaison (vérifié) : les pièces de tenue sont préparées une fois en .res
+## (outils/preparer_personnage.gd -> genere/pieces/) et partagent le Skin du corps (skin.res).
+## Changer une pièce à l'atelier ne recharge donc aucun glTF.
 ##
-## Interface utilisée par ModelePersonnage : definir_vitesse(), etat(), animation_jouee(),
-## definir_couleur(partie, couleur), definir_coiffure(nom).
+## Interface : definir_vitesse(), etat(), animation_jouee() (ModelePersonnage, Joueuse) ;
+## atelier (via GardeRobe.appliquer) : definir_piece(emplacement, source), definir_coiffure(nom),
+## definir_couleur(partie, couleur), definir_accessoires([[nom, couleur], …]),
+## definir_maquillage({…}).
 
 const CORPS := "res://assets/quaternius/base/Superhero_Female_FullBody.gltf"
-const TENUE := "res://assets/quaternius/tenues/Female_Peasant.gltf"
+## Les coiffures du pack (« Rigged to Head Bone »), et leur texture éclaircie.
 const COIFFURES := {
 	"chignons": "res://assets/quaternius/base/Hair_Buns.gltf",
 	"longs": "res://assets/quaternius/base/Hair_Long.gltf",
+	"raie": "res://assets/quaternius/base/Hair_SimpleParted.gltf",
+	"courts": "res://assets/quaternius/base/Hair_BuzzedFemale.gltf",
 }
+const TEXTURES_CHEVEUX := {
+	"T_Hair_1": "res://assets/quaternius/genere/T_Hair_1_BaseColor_Clair.png",
+	"T_Hair_2": "res://assets/quaternius/genere/T_Hair_2_BaseColor_Clair.png",
+}
+## Les deux tenues du pack : fichier, textures, et maillages de chaque emplacement. Le haut porte
+## ses bras (manches et mains), l'emplacement « bras » suit donc le haut.
+const SOURCES := {
+	"paysanne": {
+		"gltf": "res://assets/quaternius/tenues/Female_Peasant.gltf",
+		"texture": "res://assets/quaternius/tenues/T_Peasant_BaseColor.png",
+		"claire": "res://assets/quaternius/genere/T_Peasant_BaseColor_Clair.png",
+		"normale": "res://assets/quaternius/tenues/T_Peasant_Normal.png",
+		"haut": ["Female_Peasant_Body"], "bras": ["Female_Peasant_Arms"],
+		"bas": ["Female_Peasant_Legs"], "chaussures": ["Female_Peasant_Feet"],
+	},
+	"exploratrice": {
+		"gltf": "res://assets/quaternius/tenues/Female_Ranger.gltf",
+		"texture": "res://assets/quaternius/tenues/T_Ranger_BaseColor.png",
+		"claire": "res://assets/quaternius/genere/T_Ranger_BaseColor_Clair.png",
+		"normale": "res://assets/quaternius/tenues/T_Ranger_Normal.png",
+		"haut": ["Female_Ranger_Body", "Female_Ranger_Body_Belt_1", "Female_Ranger_Body_Belt_2"],
+		"bras": ["Female_Ranger_Arms", "Female_Ranger_Arms_Bracer"],
+		"bas": ["Female_Ranger_Legs"], "chaussures": ["Female_Ranger_Feet"],
+	},
+}
+const EMPLACEMENTS: PackedStringArray = ["haut", "bas", "chaussures"]
+## Nom du nœud de chaque emplacement sous le squelette.
+const NOEUDS := {"haut": "Tenue_Haut", "bras": "Tenue_Bras", "bas": "Tenue_Bas", "chaussures": "Tenue_Pieds"}
 ## Source des animations (utilisée seulement par outils/preparer_personnage.gd).
 const ANIMATIONS_GLB := "res://assets/quaternius/animations/UAL1_Standard.glb"
-const TEXTURE_TENUE := "res://assets/quaternius/tenues/T_Peasant_BaseColor.png"
 ## Ressources préparées par outils/preparer_personnage.gd.
-const TETE_RES := "res://assets/quaternius/genere/tete.res"
-const BRAS_RES := "res://assets/quaternius/genere/bras_peasant.res"
-const ANIMATIONS_RES := "res://assets/quaternius/genere/animations.res"
-const TEXTURE_TENUE_CLAIRE := "res://assets/quaternius/genere/T_Peasant_BaseColor_Clair.png"
+const GENERE := "res://assets/quaternius/genere/"
+const TETE_RES := GENERE + "tete.res"
+const PIECES := GENERE + "pieces/"
+const SKIN_RES := GENERE + "pieces/skin.res"
+const ANIMATIONS_RES := GENERE + "animations.res"
 
 ## État -> animation de UAL1 (Godot retire le suffixe « _Loop » à l'import et met la boucle).
 const ANIMATIONS := {
@@ -46,27 +80,23 @@ const VITESSE_ANIMATION := {"Walk": 1.3 / 1.3333, "Jog_Fwd": 5.0 / 0.9333}
 ## Hauteur des hanches (os des cuisses) du rig adulte au repos, en mètres.
 const HAUTEUR_HANCHES := 0.944
 ## Les animations UAL placent le bassin un peu plus bas que le repos de ce corps : sans rien
-## faire, les semelles s'enfoncent d'environ 5 cm (adulte) au repos. On remonte d'autant
-## (mesuré avec etendue_verticale sur Idle ; en course l'enfoncement passe à ~9 cm par
-## moments, à peine visible en mouvement).
+## faire, les semelles s'enfoncent d'environ 5 cm (adulte) au repos. On remonte d'autant.
 const SOULEVEMENT := 0.05
 
-## Os des mains (et des doigts) : sert à séparer mains et manches dans la tenue.
+## Os des mains (et des doigts) : sert à séparer mains et manches dans la tenue paysanne.
 const PREFIXES_MAINS: PackedStringArray = ["hand_", "index_", "middle_", "pinky_", "ring_", "thumb_"]
 
-## Parties qu'on peut teindre, avec leur couleur pastel par défaut.
+## Parties qu'on peut teindre, avec leur couleur par défaut (GardeRobe en donne d'autres).
 const COULEURS_DEFAUT := {
 	"cheveux": Color(0.72, 0.47, 0.34),     # châtain chaud
 	"haut": Color(1.0, 0.74, 0.84),         # rose
-	"manches": Color(1.0, 0.82, 0.89),      # rose plus clair
 	"bas": Color(0.8, 0.72, 1.0),           # lavande
 	"chaussures": Color(0.72, 0.62, 0.92),  # lavande soutenue
-	"mains": Color(0.72, 0.55, 0.4),        # la peau du visage (texture du pack) : mains nues
-	"peau": Color(1.0, 1.0, 1.0),           # teinte multipliée à la texture de peau du visage
+	"peau": Color(1.0, 0.88, 0.8),          # peau claire (teinte de la texture éclaircie)
 }
 
 @export var echelle_globale := 0.71
-@export var echelle_tete := 1.35
+@export var echelle_tete := 1.5
 @export var echelle_jambes := 0.72
 @export var echelle_buste := 0.9
 @export var coiffure := "chignons"
@@ -84,13 +114,18 @@ var corps: Node3D
 var squelette: Skeleton3D
 var lecteur: AnimationPlayer
 var modificateur: ModificateurChibi
+## La source (« paysanne », « exploratrice ») de chaque emplacement.
+var pieces := {"haut": "paysanne", "bas": "paysanne", "chaussures": "paysanne"}
+## Les accessoires portés : [[nom, couleur], …].
+var accessoires: Array = []
 var _etat := "repos"
 var _vitesse := 0.0
-## partie -> Array de [GeometryInstance3D, index de surface]
-var _surfaces := {}
-## partie -> StandardMaterial3D (un matériau propre au personnage, teintable)
+## partie -> Material (haut, manches, bas, chaussures, mains, cheveux : StandardMaterial3D ;
+## peau : le ShaderMaterial du visage)
 var _materiaux := {}
+var _couleurs := {}
 var _cheveux: MeshInstance3D
+var _skin: Skin
 
 
 # ---------------------------------------------------------------------------
@@ -103,8 +138,13 @@ func assembler() -> bool:
 	if not COIFFURES.has(coiffure):
 		push_warning("Personnage Quaternius : coiffure inconnue « %s »." % coiffure)
 		return false
-	for chemin in [CORPS, TENUE, COIFFURES[coiffure], TETE_RES, BRAS_RES, ANIMATIONS_RES,
-			TEXTURE_TENUE_CLAIRE]:
+	var necessaires := [CORPS, COIFFURES[coiffure], TETE_RES, SKIN_RES, ANIMATIONS_RES, VisageKawaii.SHADER,
+			VisageKawaii.TEXTURE_PEAU]
+	for source in SOURCES:
+		necessaires.append(SOURCES[source]["claire"])
+		for emplacement in ["haut", "bras", "bas", "chaussures"]:
+			necessaires.append(chemin_piece(emplacement, source))
+	for chemin in necessaires:
 		if not ResourceLoader.exists(chemin):
 			push_warning("Personnage Quaternius : ressource manquante « %s »." % chemin)
 			return false
@@ -119,8 +159,11 @@ func assembler() -> bool:
 	# Les cuisses réduites remontent les pieds : on descend tout le corps d'autant.
 	corps.position.y = SOULEVEMENT - (1.0 - echelle_jambes) * HAUTEUR_HANCHES
 	add_child(corps)
+	_skin = load(SKIN_RES) as Skin
+	_creer_materiaux()
 	_preparer_tete()
-	_ajouter_tenue()
+	for emplacement in EMPLACEMENTS:
+		definir_piece(emplacement, pieces[emplacement])
 	definir_coiffure(coiffure)
 	modificateur = ModificateurChibi.new()
 	modificateur.name = "ModificateurChibi"
@@ -134,41 +177,70 @@ func assembler() -> bool:
 	return true
 
 
-## Remplace le corps entier par la tête et le cou précalculés ; yeux et sourcils restent.
+static func chemin_piece(emplacement: String, source: String) -> String:
+	return PIECES + "%s_%s.res" % [emplacement, source]
+
+
+func _creer_materiaux() -> void:
+	for partie in ["haut", "manches", "bas", "chaussures", "mains", "cheveux"]:
+		var m := StandardMaterial3D.new()
+		m.roughness = 0.85
+		m.metallic = 0.0
+		if partie == "cheveux":
+			m.roughness = 0.6
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_materiaux[partie] = m
+	_materiaux["peau"] = VisageKawaii.materiau()
+
+
+## Remplace le corps entier par la tête kawaii précalculée ; les yeux y sont fusionnés, les
+## sourcils et cils d'origine (réalistes) sont retirés : le visage est dessiné par le shader.
 func _preparer_tete() -> void:
 	var original := squelette.get_node("Superhero_Female") as MeshInstance3D
-	var matiere_peau := original.mesh.surface_get_material(0)
 	original.name = "Tete"
 	original.mesh = load(TETE_RES) as Mesh
-	_enregistrer_surface("peau", original, 0, matiere_peau)
-	var sourcils := squelette.get_node("Eyebrows") as MeshInstance3D
-	var yeux := squelette.get_node("Eyes") as MeshInstance3D
-	for petit in [sourcils, yeux]:
-		petit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Les sourcils (même matériau que les cheveux du pack) prennent la couleur des cheveux.
-	_enregistrer_surface("cheveux", sourcils, 0, sourcils.mesh.surface_get_material(0))
+	original.set_surface_override_material(0, _materiaux["peau"])
+	for nom in ["Eyes", "Eyebrows"]:
+		var n := squelette.get_node_or_null(nom)
+		if n:
+			squelette.remove_child(n)
+			n.free()
 
 
-## Déplace les maillages de la tenue sous notre squelette ; les bras ont deux surfaces
-## précalculées (manches, puis mains).
-func _ajouter_tenue() -> void:
-	var tenue := (load(TENUE) as PackedScene).instantiate()
-	var squelette_tenue := tenue.get_node("Armature/Skeleton3D")
-	var matiere := (squelette_tenue.get_node("Female_Peasant_Body") as MeshInstance3D).mesh.surface_get_material(0)
-	var parties := {"Body": "haut", "Legs": "bas", "Feet": "chaussures", "Arms": "manches"}
-	for morceau: String in parties:
-		var instance := squelette_tenue.get_node("Female_Peasant_" + morceau) as MeshInstance3D
-		_rattacher(instance, "Tenue_" + morceau)
-		if morceau == "Arms":
-			instance.mesh = load(BRAS_RES) as Mesh
-			_enregistrer_surface("manches", instance, 0, matiere)
-			_enregistrer_surface("mains", instance, 1, matiere)
-		else:
-			_enregistrer_surface(parties[morceau], instance, 0, matiere)
-	tenue.free()
+## Met la pièce `source` (« paysanne », « exploratrice ») à l'emplacement « haut », « bas » ou
+## « chaussures ». Le haut amène ses bras (manches, mains).
+func definir_piece(emplacement: String, source: String) -> bool:
+	if not emplacement in EMPLACEMENTS or not SOURCES.has(source) or squelette == null:
+		push_warning("Pièce inconnue : %s / %s" % [emplacement, source])
+		return false
+	pieces[emplacement] = source
+	var a_poser := [emplacement]
+	if emplacement == "haut":
+		a_poser.append("bras")
+	for e: String in a_poser:
+		var instance := squelette.get_node_or_null(NOEUDS[e]) as MeshInstance3D
+		if instance == null:
+			instance = MeshInstance3D.new()
+			instance.name = NOEUDS[e]
+			squelette.add_child(instance)
+			instance.skeleton = NodePath("..")
+			instance.skin = _skin
+		instance.mesh = load(chemin_piece(e, source)) as Mesh
+		var parties: Array = ["manches", "mains"] if e == "bras" else [e]
+		for s in parties.size():
+			instance.set_surface_override_material(s, _materiaux[parties[s]])
+	var texture: Texture2D = load(SOURCES[source]["claire"])
+	var normale: Texture2D = load(SOURCES[source]["normale"]) if ResourceLoader.exists(SOURCES[source]["normale"]) else null
+	for partie in (["haut", "manches"] if emplacement == "haut" else [emplacement]):
+		var m := _materiaux[partie] as StandardMaterial3D
+		m.albedo_texture = texture
+		# Pas de relief sur le haut : la carte de normales du pack dessine une poitrine d'adulte.
+		m.normal_enabled = normale != null and partie != "haut"
+		m.normal_texture = normale if m.normal_enabled else null
+	return true
 
 
-## Change de coiffure (« chignons » ou « longs ») en gardant la couleur des cheveux.
+## Change de coiffure (« chignons », « longs », « raie », « courts ») en gardant la couleur.
 func definir_coiffure(nom: String) -> bool:
 	if not COIFFURES.has(nom) or squelette == null:
 		push_warning("Coiffure inconnue : %s" % nom)
@@ -180,13 +252,19 @@ func definir_coiffure(nom: String) -> bool:
 		scene.free()
 		return false
 	if _cheveux:
-		_surfaces["cheveux"] = _surfaces["cheveux"].filter(func(e: Array) -> bool: return e[0] != _cheveux)
 		squelette.remove_child(_cheveux)  # tout de suite : le nom « Cheveux » se libère
 		_cheveux.queue_free()
 	_cheveux = nouveaux[0]
+	var origine := _cheveux.mesh.surface_get_material(0) as BaseMaterial3D
 	_rattacher(_cheveux, "Cheveux")
 	scene.free()
-	_enregistrer_surface("cheveux", _cheveux, 0, _cheveux.mesh.surface_get_material(0))
+	# Texture du pack éclaircie en gris (les cheveux peuvent devenir blonds ou pastel).
+	var m := _materiaux["cheveux"] as StandardMaterial3D
+	var nom_texture := "T_Hair_2"
+	if origine and origine.albedo_texture and "Hair_1" in origine.albedo_texture.resource_path:
+		nom_texture = "T_Hair_1"
+	m.albedo_texture = load(TEXTURES_CHEVEUX[nom_texture])
+	_cheveux.set_surface_override_material(0, m)
 	coiffure = nom
 	return true
 
@@ -199,46 +277,94 @@ func _rattacher(instance: MeshInstance3D, nom: String) -> void:
 	instance.skeleton = NodePath("..")
 
 
-## Associe une surface à une partie teintable, avec une copie du matériau du pack
-## (une copie par partie : teindre le haut ne teint pas le bas).
-func _enregistrer_surface(partie: String, instance: GeometryInstance3D, surface: int,
-		matiere_source: Material) -> void:
-	if not _materiaux.has(partie):
-		var copie := (matiere_source.duplicate() as StandardMaterial3D) if matiere_source is StandardMaterial3D \
-				else StandardMaterial3D.new()
-		if partie in ["haut", "manches", "bas", "chaussures"]:
-			# Texture de la tenue éclaircie en gris : la teinte du matériau donne la couleur.
-			copie.albedo_texture = load(TEXTURE_TENUE_CLAIRE)
-		elif partie == "mains":
-			# Les gants du pack deviennent des mains nues : couleur unie de la peau, sans relief.
-			copie.albedo_texture = null
-			copie.normal_enabled = false
-		if partie in ["haut", "manches", "bas", "chaussures", "mains"]:
-			# Pas de métal (boucles du pack) : tout reste doux et mat.
-			copie.metallic = 0.0
-		_materiaux[partie] = copie
-	if not _surfaces.has(partie):
-		_surfaces[partie] = []
-	_surfaces[partie].append([instance, surface])
-	(instance as MeshInstance3D).set_surface_override_material(surface, _materiaux[partie])
-
-
-## Point d'entrée pour l'atelier (étape 6) : teinte d'une partie
-## (« cheveux », « haut », « manches », « bas », « chaussures », « mains », « peau »).
+## Teinte d'une partie : « cheveux », « haut », « manches », « bas », « chaussures », « mains »,
+## « peau ». Les manches suivent le haut (un peu plus claires), les mains et les sourcils suivent
+## la peau et les cheveux.
 func definir_couleur(partie: String, couleur: Color) -> bool:
 	if not _materiaux.has(partie):
 		push_warning("Partie à teindre inconnue : %s" % partie)
 		return false
-	(_materiaux[partie] as StandardMaterial3D).albedo_color = couleur
+	_couleurs[partie] = couleur
+	match partie:
+		"peau":
+			(_materiaux["peau"] as ShaderMaterial).set_shader_parameter("teinte_peau", couleur)
+			var mains := couleur * VisageKawaii.PEAU_UNIE
+			_couleurs["mains"] = Color(mains, 1.0)
+			(_materiaux["mains"] as StandardMaterial3D).albedo_color = _couleurs["mains"]
+		"cheveux":
+			(_materiaux["cheveux"] as StandardMaterial3D).albedo_color = couleur
+			(_materiaux["peau"] as ShaderMaterial).set_shader_parameter("couleur_sourcils", couleur.darkened(0.25))
+		"haut":
+			(_materiaux["haut"] as StandardMaterial3D).albedo_color = couleur
+			_couleurs["manches"] = couleur.lerp(Color.WHITE, 0.3)
+			(_materiaux["manches"] as StandardMaterial3D).albedo_color = _couleurs["manches"]
+		_:
+			(_materiaux[partie] as StandardMaterial3D).albedo_color = couleur
 	return true
 
 
 func couleur_de(partie: String) -> Color:
-	return (_materiaux[partie] as StandardMaterial3D).albedo_color if _materiaux.has(partie) else Color.BLACK
+	return _couleurs.get(partie, Color.BLACK)
 
 
 func parties() -> Array:
 	return _materiaux.keys()
+
+
+## Le matériau d'une partie (tests, atelier).
+func materiau(partie: String) -> Material:
+	return _materiaux.get(partie)
+
+
+## Porte les accessoires `liste` ([[nom, couleur], …], 8 au plus), fusionnés en un seul maillage.
+func definir_accessoires(liste: Array) -> void:
+	accessoires = liste.slice(0, Accessoires.MAXIMUM)
+	var ancien := squelette.get_node_or_null("Accessoires")
+	if ancien:
+		squelette.remove_child(ancien)
+		ancien.queue_free()
+	var fusion := Accessoires.fusionner(accessoires, squelette)
+	if fusion.is_empty():
+		return
+	var instance := MeshInstance3D.new()
+	instance.name = "Accessoires"
+	instance.mesh = fusion[0]
+	instance.skin = fusion[1]
+	instance.material_override = Accessoires.materiau()
+	# Petits objets : pas d'ombre (un appel de dessin de moins).
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	squelette.add_child(instance)
+	instance.skeleton = NodePath("..")
+
+
+## Maquillage : { fard: Color (ou null), blush: 0 à 1, levres: Color (ou null), paillettes: bool }.
+func definir_maquillage(maquillage: Dictionary) -> void:
+	var m := _materiaux["peau"] as ShaderMaterial
+	var fard = maquillage.get("fard")
+	m.set_shader_parameter("force_fard", 0.55 if fard is Color else 0.0)
+	if fard is Color:
+		m.set_shader_parameter("couleur_fard", fard)
+	m.set_shader_parameter("force_blush", float(maquillage.get("blush", 0.35)))
+	var levres = maquillage.get("levres")
+	m.set_shader_parameter("force_levres", 0.85 if levres is Color else 0.0)
+	if levres is Color:
+		m.set_shader_parameter("couleur_levres", levres)
+	m.set_shader_parameter("force_paillettes", 1.0 if maquillage.get("paillettes", false) else 0.0)
+
+
+## Nombre de surfaces dessinées et de triangles du personnage (budget : PLAN §7).
+func mesures() -> Dictionary:
+	var surfaces := 0
+	var ombres := 0
+	var triangles := 0
+	for enfant in squelette.get_children():
+		if enfant is MeshInstance3D and enfant.visible and enfant.mesh:
+			var n: int = enfant.mesh.get_surface_count()
+			surfaces += n
+			if enfant.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				ombres += n
+			triangles += MasqueCorps.nombre_triangles(enfant.mesh)
+	return {"surfaces": surfaces, "ombres": ombres, "triangles": triangles}
 
 
 # ---------------------------------------------------------------------------
@@ -355,35 +481,96 @@ func etendue_verticale(nom_noeud: String, poses: Array[Transform3D]) -> Vector2:
 # Calculs des ressources préparées (appelés par outils/preparer_personnage.gd et les tests)
 # ---------------------------------------------------------------------------
 
-## Tête et cou du corps de base (le reste est retiré par les poids d'os).
+## Tête kawaii : la tête et le cou du corps de base (le reste est retiré par les poids d'os),
+## avec les yeux fusionnés et le visage lissé (VisageKawaii.preparer).
 static func calculer_tete() -> ArrayMesh:
 	var instance := (load(CORPS) as PackedScene).instantiate()
 	var original := instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D
-	var resultat := MasqueCorps.garder_os(original.mesh, original.skin, MasqueCorps.OS_TETE)
+	var yeux := instance.get_node("Armature/Skeleton3D/Eyes") as MeshInstance3D
+	# Le bas du cou en entier (un cylindre jusqu'à 1,40 m) : sinon la découpe par les poids laisse
+	# un bord en dents de scie qui dépasse du col.
+	var cou := func(p: Vector3) -> bool: return p.y > 1.40 and Vector2(p.x, p.z + 0.02).length() < 0.072
+	var tete := MasqueCorps.garder_os(original.mesh, original.skin, MasqueCorps.OS_TETE, 0.5, false, cou)
+	# Seuil 0 : tous les triangles des yeux, avec les seuls tableaux standard (pas de « custom »).
+	var globes := MasqueCorps.garder_os(yeux.mesh, yeux.skin, MasqueCorps.OS_TETE, 0.0)
+	var resultat := VisageKawaii.preparer(tete, globes)
 	instance.free()
 	return MasqueCorps.avec_lods(resultat)
 
 
-## Bras de la tenue en deux surfaces : 0 = manches (tout sauf les mains), 1 = mains.
-static func calculer_bras_tenue() -> ArrayMesh:
-	var instance := (load(TENUE) as PackedScene).instantiate()
-	var bras := instance.get_node("Armature/Skeleton3D/Female_Peasant_Arms") as MeshInstance3D
-	var os_mains := PackedStringArray()
-	for i in bras.skin.get_bind_count():
-		var nom := String(bras.skin.get_bind_name(i))
-		for prefixe in PREFIXES_MAINS:
-			if nom.begins_with(prefixe):
-				os_mains.append(nom)
-	var manches := MasqueCorps.garder_os(bras.mesh, bras.skin, os_mains, 0.5, true)
-	var mains := MasqueCorps.garder_os(bras.mesh, bras.skin, os_mains, 0.5, false)
+## Le Skin commun (celui du corps de base ; les tenues ont les mêmes liaisons).
+static func calculer_skin() -> Skin:
+	var instance := (load(CORPS) as PackedScene).instantiate()
+	var skin := (instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D).skin.duplicate() as Skin
 	instance.free()
+	return skin
+
+
+## Une pièce de tenue : les maillages de l'emplacement fusionnés en une surface de tissu ; pour
+## « bras », deux surfaces : 0 = manches (tissu), 1 = mains (peau). Paysanne : les gants du pack
+## sont séparés des manches par les poids des os des mains ; exploratrice : la peau des bras est
+## la 2e surface du pack (matériau MI_Regular_Female).
+static func calculer_piece(emplacement: String, source: String) -> ArrayMesh:
+	var instance := (load(SOURCES[source]["gltf"]) as PackedScene).instantiate()
+	var sq := instance.get_node("Armature/Skeleton3D")
+	var tissu: Array = []
+	var peau: Array = []
+	for nom: String in SOURCES[source][emplacement]:
+		var mi := sq.get_node(nom) as MeshInstance3D
+		for s in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(s)
+			var est_peau := mat != null and "Regular" in mat.resource_name
+			if emplacement == "bras" and source == "paysanne":
+				var os_mains := PackedStringArray()
+				for i in mi.skin.get_bind_count():
+					var nom_os := String(mi.skin.get_bind_name(i))
+					for prefixe in PREFIXES_MAINS:
+						if nom_os.begins_with(prefixe):
+							os_mains.append(nom_os)
+				var seule := ArrayMesh.new()
+				seule.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.mesh.surface_get_arrays(s), [], {},
+						mi.mesh.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+				tissu.append(MasqueCorps.garder_os(seule, mi.skin, os_mains, 0.5, true).surface_get_arrays(0))
+				peau.append(MasqueCorps.garder_os(seule, mi.skin, os_mains, 0.5, false).surface_get_arrays(0))
+			elif est_peau:
+				peau.append(mi.mesh.surface_get_arrays(s))
+			else:
+				tissu.append(mi.mesh.surface_get_arrays(s))
+	instance.free()
+	var tableaux_tissu := MasqueCorps.fusionner_tableaux(tissu)
+	if emplacement == "haut":
+		aplatir_poitrine(tableaux_tissu)
 	var resultat := ArrayMesh.new()
-	for morceau in [manches, mains]:
-		resultat.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, morceau.surface_get_arrays(0), [], {},
-				morceau.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-	resultat.surface_set_name(0, "manches")
-	resultat.surface_set_name(1, "mains")
+	resultat.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, tableaux_tissu)
+	resultat.surface_set_name(0, "manches" if emplacement == "bras" else emplacement)
+	if emplacement == "bras":
+		resultat.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MasqueCorps.fusionner_tableaux(peau))
+		resultat.surface_set_name(1, "mains")
 	return MasqueCorps.avec_lods(resultat)
+
+
+## Les hauts du pack sont taillés pour une femme adulte : la poitrine est aplatie (silhouette
+## d'enfant de 11 ans). Devant le buste, ce qui dépasse d'un plan à POITRINE["plan"] m est
+## ramené à POITRINE["reste"] de sa saillie, en fondu en hauteur et en largeur.
+const POITRINE := {"plan": 0.062, "reste": 0.12, "y": 1.30, "demi_hauteur": 0.11, "demi_largeur": 0.16}
+
+
+static func aplatir_poitrine(tableaux: Array) -> void:
+	var sommets: PackedVector3Array = tableaux[Mesh.ARRAY_VERTEX]
+	var normales: PackedVector3Array = tableaux[Mesh.ARRAY_NORMAL]
+	for v in sommets.size():
+		var p := sommets[v]
+		if p.z <= POITRINE["plan"]:
+			continue
+		var w := (1.0 - smoothstep(0.6, 1.0, absf(p.y - POITRINE["y"]) / POITRINE["demi_hauteur"])) \
+				* (1.0 - smoothstep(0.7, 1.0, absf(p.x) / POITRINE["demi_largeur"]))
+		if w <= 0.0:
+			continue
+		var z := POITRINE["plan"] + (p.z - POITRINE["plan"]) * POITRINE["reste"]
+		sommets[v] = Vector3(p.x, p.y, lerpf(p.z, z, w))
+		normales[v] = normales[v].lerp(Vector3(normales[v].x * 0.5, normales[v].y * 0.3, 1.0).normalized(), w * 0.7).normalized()
+	tableaux[Mesh.ARRAY_VERTEX] = sommets
+	tableaux[Mesh.ARRAY_NORMAL] = normales
 
 
 ## Bibliothèque avec les seules animations utilisées, copiées de UAL1_Standard.glb.

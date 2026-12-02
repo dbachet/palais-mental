@@ -13,15 +13,23 @@ extends RefCounted
 ## - finRappel() : 80 % des points sur toute la liste (pas sur une session partielle) font monter
 ##   d'un niveau, jamais descendre ; Ninja par les niveaux ou par « tout maîtrisé » ; 5 étoiles.
 ##
-## Listes de mots et de langue (js/app.js), sans clavier ni chronomètre (décision de Damien) :
+## Listes de mots et de langue (js/app.js) : la dictée de l'app web, portée fidèlement (étape 5b,
+## Damien : « les mots et les listes de langue, il faut les écrire »), sans chronomètre (trouble de
+## la double tâche) :
 ## - niveaux 0, 1, 2… : createWordPattern() cache min(2 + niveau, longueur) lettres d'un seul bloc
 ##   (au moins 1), les autres restent visibles ; getListMaxLevel() = max(0, plus long mot - 2) + 1
-##   est le niveau Ninja (le mot entier caché, avec des cases en trop dans l'app web : ici, plus
-##   aucune case) ; juste avant Ninja, le mot le plus long est entièrement caché : on ne voit plus
-##   que le nombre de cases ;
-## - starsPerWord('progressive', niveau) = 1 + niveau étoiles par mot su ; sans faute (5 mots au
-##   moins) : bonusSansFaute + niveau étoiles et un coffre rare (finishInterrogationLevel()) ;
-## - showResultsScreen() : 80 % de réussite font monter d'un niveau (jamais descendre).
+##   est le niveau Ninja : le mot entier à écrire, avec 1 ou 2 cases pièges en plus (isNinjaLevel(),
+##   et toujours en interrogation complète) ;
+## - validateAnswer() : la saisie et les lettres attendues, en minuscules et apostrophes normalisées
+##   (normalizeApostrophes()), doivent être identiques (les accents comptent) ;
+## - starsPerWord(mode, niveau) = 1 (2 en interrogation complète) + niveau étoiles par mot juste ;
+##   finishInterrogationLevel() : un paquet sans faute (5 mots au moins) donne bonusSansFaute + niveau
+##   étoiles et un coffre rare ;
+## - showResultsScreen() : 80 % de réussite sur la session font monter d'un niveau (directement
+##   Ninja en interrogation complète), jamais descendre ; aussi pour « Me rappeler ceux-là »
+##   (startInterrogationOnWords() est une interrogation normale sur les mots difficiles) ;
+## - un mot est « à revoir » (« mots à travailler ») s'il a déjà été demandé et que sa réussite
+##   (lastScore = réussites / essais) est sous 0,8.
 ## Pour une liste de langue, les « mots » sont les traductions à écrire (words = traductions).
 
 const NINJA_REVISION := 2
@@ -150,47 +158,113 @@ static func lettres_a_trouver(mot: String, niveau: int) -> int:
 	return maxi(1, mini(Reglages.LETTRES_A_TROUVER_DEPART + niveau, mot.length()))
 
 
-## L'indice d'un mot (createWordPattern()) : { cases: faux en Ninja (aucune case), visibles: une
-## valeur par caractère (vrai : la lettre est montrée), debut, nombre (lettres à trouver) }.
-## Les lettres à trouver forment un seul bloc, qui commence au hasard (`alea`).
-static func motif_mot(mot: String, niveau: int, niveau_max: int, alea: RandomNumberGenerator) -> Dictionary:
+## isNinjaLevel() : l'interrogation complète, ou le niveau maximum de la liste.
+static func est_niveau_ninja(niveau: int, niveau_max: int, complet := false) -> bool:
+	return complet or niveau >= niveau_max
+
+
+## createWordPattern() : { ninja, debut (missingLettersStart), nombre (missingLettersCount),
+## pieges (decoyCount : 1 ou 2 au niveau Ninja, 0 sinon), visibles (une valeur par caractère :
+## vrai si la lettre est montrée) }. Les lettres à trouver forment un seul bloc, qui commence au
+## hasard (`alea`) ; au niveau Ninja, tout le mot est à écrire.
+static func motif_mot(mot: String, niveau: int, niveau_max: int, alea: RandomNumberGenerator, complet := false) -> Dictionary:
 	var n := mot.length()
-	if niveau >= niveau_max:
-		return {"cases": false, "visibles": [], "debut": 0, "nombre": n}
+	var visibles: Array = []
+	if est_niveau_ninja(niveau, niveau_max, complet):
+		for i in n:
+			visibles.append(false)
+		return {"ninja": true, "debut": 0, "nombre": n, "pieges": 1 + alea.randi_range(0, 1), "visibles": visibles}
 	var nombre := lettres_a_trouver(mot, niveau)
 	var debut := alea.randi_range(0, maxi(0, n - nombre))
-	var visibles: Array = []
 	for i in n:
 		visibles.append(not (i >= debut and i < debut + nombre))
-	return {"cases": true, "visibles": visibles, "debut": debut, "nombre": nombre}
+	return {"ninja": false, "debut": debut, "nombre": nombre, "pieges": 0, "visibles": visibles}
 
 
-## starsPerWord('progressive', niveau) : étoiles pour un mot su.
-static func etoiles_par_mot(niveau: int) -> int:
-	return Reglages.ETOILES_PAR_BONNE_REPONSE + niveau
+## Le nombre de caractères qu'on peut taper (handleKeyPress() : missingLettersCount + decoyCount).
+static func saisie_max(motif: Dictionary) -> int:
+	return int(motif.get("nombre", 0)) + int(motif.get("pieges", 0))
 
 
-## La fin d'une session de mots (showResultsScreen() et finishInterrogationLevel()) :
-## { apres, monte, ninja, sans_faute, bonus (étoiles du sans-faute), coffre_rare }.
-## `partiel` : « Me rappeler ceux-là » ne change pas le niveau (écart : l'app web le permet pour les mots).
-static func fin_mots(niveau: int, niveau_max: int, justes: int, total: int, partiel: bool) -> Dictionary:
+## Les lettres attendues (validateAnswer() : currentWord.slice(début, début + nombre)).
+static func lettres_attendues(mot: String, motif: Dictionary) -> String:
+	return mot.substr(int(motif.get("debut", 0)), int(motif.get("nombre", 0)))
+
+
+## normalizeApostrophes() : toutes les variantes d'apostrophe deviennent « ' » (U+0027).
+static func normaliser_apostrophes(texte: String) -> String:
+	for variante in ["\u2019", "\u2018", "`", "\u00B4", "\u2032", "\u02BC"]:
+		texte = texte.replace(variante, "'")
+	return texte
+
+
+## validateAnswer() : juste si la saisie et les lettres attendues sont identiques, en minuscules et
+## apostrophes normalisées. Les accents comptent (« ete » n'est pas « été »).
+static func reponse_juste(saisie: String, attendu: String) -> bool:
+	return normaliser_apostrophes(saisie.to_lower()) == normaliser_apostrophes(attendu.to_lower())
+
+
+## animateWordError() : pour chaque lettre attendue (indice dans le bloc à trouver), vrai si elle
+## est fausse (lettre tapée différente, en minuscules, apostrophes normalisées, décomposée NFD
+## comme l'app web : on compare donc aussi les accents ; la décomposition ne change rien ici
+## puisque les deux côtés le sont).
+static func lettres_fausses(saisie: String, attendu: String) -> Array:
+	var fausses: Array = []
+	for k in attendu.length():
+		var tape := saisie[k] if k < saisie.length() else ""
+		fausses.append(normaliser_apostrophes(tape.to_lower()) != normaliser_apostrophes(attendu[k].to_lower()))
+	return fausses
+
+
+## La ligne du niveau sous le titre (difficulty-hint de choisirInterrogation()) :
+## « Niveau 1 (Facile) · 2 lettres à trouver · 1 étoile par mot ». `motif` : SeRappeler.motif().
+static func texte_difficulte(motif: Dictionary) -> String:
+	var niveau := int(motif.get("niveau", 0))
+	var niveau_max := int(motif.get("niveau_max", 0))
+	var n := int(motif.get("nombre", 0))
+	var quoi := "%d lettre%s à trouver" % [n, "s" if n > 1 else ""]
+	if motif.get("ninja", false):
+		quoi = "tout le mot, avec des cases en trop"
+	var nom := "Ninja" if motif.get("complet", false) else "Niveau %d (%s)" % [niveau + 1, nom_niveau_mots(niveau, niveau_max)]
+	var e := int(motif.get("etoiles", etoiles_par_mot(niveau)))
+	return "%s · %s · %d étoile%s par mot" % [nom, quoi, e, "s" if e > 1 else ""]
+
+
+## starsPerWord(mode, niveau) : étoiles pour un mot juste (`complet` : interrogation complète).
+static func etoiles_par_mot(niveau: int, complet := false) -> int:
+	return (Reglages.ETOILES_PAR_BONNE_REPONSE_COMPLET if complet else Reglages.ETOILES_PAR_BONNE_REPONSE) + niveau
+
+
+## finishInterrogationLevel() : un paquet (un niveau de l'interrogation, une pièce ici) sans faute,
+## d'au moins 5 mots, donne bonusSansFaute + niveau étoiles et un coffre rare. Renvoie le bonus (0 : rien).
+static func bonus_sans_faute(justes: int, total: int, niveau: int) -> int:
+	if total >= Reglages.MIN_SANS_FAUTE and justes == total:
+		return Reglages.BONUS_SANS_FAUTE + niveau
+	return 0
+
+
+## Mot « à revoir » (startInterrogationOnWords()) : déjà demandé, et lastScore < 0,8.
+static func mot_a_revoir(essais: int, reussites: int) -> bool:
+	return essais > 0 and float(reussites) / essais < Reglages.SEUIL_MOT_A_TRAVAILLER
+
+
+## La fin d'une session de mots (showResultsScreen()) : { apres, monte, ninja, devenu_ninja }.
+## 80 % de mots justes sur la session : un niveau de plus (Ninja d'un coup en interrogation
+## complète), jamais de descente. Une session « Me rappeler ceux-là » compte aussi, comme dans
+## l'app web. Le bonus sans faute est donné par paquet (bonus_sans_faute()).
+static func fin_mots(niveau: int, niveau_max: int, justes: int, total: int, complet := false) -> Dictionary:
 	var precision := float(justes) / total if total > 0 else 0.0
 	var apres := niveau
-	if not partiel and total > 0 and precision >= Reglages.SEUIL_PASSAGE_NIVEAU and niveau < niveau_max:
-		apres = niveau + 1
-	var sans_faute := total >= Reglages.MIN_SANS_FAUTE and justes == total
-	var devient_ninja := apres >= niveau_max and niveau < niveau_max
-	return {"apres": apres, "monte": apres > niveau, "ninja": apres >= niveau_max, "devenu_ninja": devient_ninja,
-			"sans_faute": sans_faute, "bonus": Reglages.BONUS_SANS_FAUTE + niveau if sans_faute else 0,
-			"coffre_rare": sans_faute or devient_ninja}
+	if total > 0 and precision >= Reglages.SEUIL_PASSAGE_NIVEAU and niveau < niveau_max:
+		apres = niveau_max if complet else niveau + 1
+	return {"apres": apres, "monte": apres > niveau, "ninja": apres >= niveau_max,
+			"devenu_ninja": apres >= niveau_max and niveau < niveau_max}
 
 
 ## La ligne de niveau des résultats d'une liste de mots.
-static func texte_niveau_mots(fin: Dictionary, niveau: int, niveau_max: int, partiel: bool) -> String:
+static func texte_niveau_mots(fin: Dictionary, niveau: int, niveau_max: int) -> String:
 	if fin["monte"]:
 		return "Niveau %d atteint : %s !" % [fin["apres"] + 1, nom_niveau_mots(fin["apres"], niveau_max)]
-	if partiel:
-		return ""
 	if niveau >= niveau_max:
 		return "Niveau maximum : Ninja"
 	return "Niveau %d (%s) · %d %% de réussite pour passer au suivant" % [niveau + 1, nom_niveau_mots(niveau, niveau_max),
@@ -199,7 +273,7 @@ static func texte_niveau_mots(fin: Dictionary, niveau: int, niveau_max: int, par
 
 static func sous_titre_niveau_mots(apres: int, niveau_max: int) -> String:
 	if apres >= niveau_max:
-		return "Plus aucune case : le mot entier, de tête"
+		return "Mot entier avec des cases en trop"
 	return "%d lettres à trouver · %d étoiles par mot" % [Reglages.LETTRES_A_TROUVER_DEPART + apres, etoiles_par_mot(apres)]
 
 

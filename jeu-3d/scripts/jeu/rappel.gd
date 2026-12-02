@@ -1,7 +1,7 @@
 class_name SeRappeler
 extends Node3D
 ## Le mode « Se rappeler » dans une maison (étape 5 ; PLAN §3, « Révision : Se rappeler » de l'app
-## web, js/revision.js, et l'interrogation des mots de js/app.js, sans clavier) :
+## web, js/revision.js, et, depuis l'étape 5b, la dictée des mots de js/app.js, sans chronomètre) :
 ## les objets ne sont plus là ; chaque cachette utilisée porte un petit repère doux (un point
 ## lumineux et un cercle), orange quand l'élément est « à revoir » (boîte 1). La joueuse va à une
 ## cachette et la touche (ou « Me rappeler » à moins de 1,5 m) : la scène principale fige le monde
@@ -12,7 +12,10 @@ extends Node3D
 ## en deux paquets, comme les étages de l'app web (ouvrirPaquet()) : la 2e pièce n'étant pas encore
 ## construite, le 2e paquet reprend les mêmes cachettes. Quand tout est fait : la fin
 ## (terminer()), avec les points, le niveau, les étoiles, le meuble offert, le coffre rare.
-## « Me rappeler ceux-là » : seulement les éléments à revoir, sans changement de niveau (partiel).
+## « Me rappeler ceux-là » : seulement les éléments à revoir (partiel) ; une révision n'y change pas
+## de niveau, une liste de mots si (startInterrogationOnWords() de l'app web).
+## Mots et langue : chaque réponse est notée (essais, réussites : « à revoir » sous 80 %), chaque mot
+## juste rapporte starsPerWord(), et un paquet sans faute (5 mots au moins) le bonus et un coffre rare.
 ##
 ## Budget (PLAN §7) : tous les points en un MultiMesh, tous les cercles en un autre.
 
@@ -57,6 +60,14 @@ var finie := false
 var resultat := {}
 ## Hasard des lettres montrées (createWordPattern() : le bloc caché commence au hasard).
 var alea := RandomNumberGenerator.new()
+## Interrogation complète (mots : tout au niveau Ninja, 2 + niveau étoiles par mot, 80 % : Ninja).
+## Le jeu ne la propose pas encore devant la porte ; les règles sont prêtes (ReglesRappel).
+var complet := false
+## Mots et langue : la réponse de chaque élément raté { saisie, attendu, motif } (pour la fin).
+var reponses := {}
+## Mots et langue : bonus des paquets sans faute, et coffres rares ouverts pendant la session.
+var bonus_sans_faute := 0
+var coffres: Array = []
 
 var _points: MultiMeshInstance3D
 var _cercles: MultiMeshInstance3D
@@ -240,7 +251,7 @@ func etat_cachette(k: int) -> String:
 		if faits.has(i):
 			continue
 		a_faire = true
-		if boite_de(i) == Reglages.BOITE_A_REVOIR:
+		if Listes.est_a_revoir(numero, id_de(i)):
 			orange = true
 	if not a_faire:
 		return "fait"
@@ -310,24 +321,38 @@ func element_a_montrer(k: int) -> int:
 	return -1
 
 
-## L'indice de lettres d'un mot (ou d'une traduction) pour l'élément `i`, au niveau de la session.
-func motif(i: int) -> Dictionary:
+## Le mot à écrire de l'élément `i` (la traduction pour une liste de langue).
+func mot_a_ecrire(i: int) -> String:
 	var item: Dictionary = liste["items"][i]
-	var mot := str(item.get("vers", "")) if type_liste() == "langue" else str(item.get("mot", ""))
-	return ReglesRappel.motif_mot(mot, niveau_depart, niveau_max, alea)
+	return str(item.get("vers", "")) if type_liste() == "langue" else str(item.get("mot", ""))
+
+
+## Les cases de la dictée (createWordPattern()) pour l'élément `i`, au niveau de la session.
+## Il porte aussi de quoi écrire la ligne du niveau : niveau, niveau_max, complet, etoiles (par mot).
+func motif(i: int) -> Dictionary:
+	var m := ReglesRappel.motif_mot(mot_a_ecrire(i), niveau_depart, niveau_max, alea, complet)
+	m["niveau"] = niveau_depart
+	m["niveau_max"] = niveau_max
+	m["complet"] = complet
+	m["etoiles"] = ReglesRappel.etoiles_par_mot(niveau_depart, complet)
+	return m
 
 
 # --- Verdict ------------------------------------------------------------------------------
 
-## verdict() : elle a donné `points` (1, 0,5 ou 0) pour l'élément `i`. La boîte change et la
-## sauvegarde est écrite tout de suite. Renvoie { boite, etoiles (gagnées tout de suite) } ou {}.
-func verdict(i: int, pts: float) -> Dictionary:
+## verdict() : `points` (1, 0,5 ou 0) pour l'élément `i` (révision : son auto-évaluation ; mots et
+## langue : 1 si la dictée est juste, sinon 0, avec `reponse` = { saisie, attendu, motif }). La boîte
+## change (et, pour un mot, ses essais) et la sauvegarde est écrite tout de suite.
+## Renvoie { boite, etoiles (gagnées tout de suite) } ou {}.
+func verdict(i: int, pts: float, reponse: Dictionary = {}) -> Dictionary:
 	if faits.has(i) or finie:
 		return {}
 	var id := id_de(i)
 	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(numero, id), pts)
 	if Listes.regler_boite(numero, id, boite):
 		devenue_ninja = true
+	if type_liste() != "revision":
+		Listes.noter_mot(numero, id, pts >= 1.0)
 	points += pts
 	total += 1
 	var gain := 0
@@ -335,15 +360,37 @@ func verdict(i: int, pts: float) -> Dictionary:
 		justes += 1
 		if type_liste() != "revision":
 			# starsPerWord() : chaque mot su rapporte 1 étoile, plus le niveau de la liste.
-			gain = ReglesRappel.etoiles_par_mot(niveau_depart)
+			gain = ReglesRappel.etoiles_par_mot(niveau_depart, complet)
 			etoiles_gagnees += gain
 			Sauvegarde.ajouter_etoiles(gain)
 	else:
 		a_revoir.append(i)
+		if not reponse.is_empty():
+			reponses[i] = reponse
 	faits[i] = pts
+	if type_liste() != "revision" and paquet_fait():
+		_fin_paquet_mots()
 	_mettre_a_jour_reperes()
 	compteur_change.emit(faits_paquet(), total_paquet())
 	return {"boite": boite, "etoiles": gain}
+
+
+## finishInterrogationLevel() : un paquet de mots sans faute (5 mots au moins) donne
+## bonusSansFaute + niveau étoiles et un coffre rare.
+func _fin_paquet_mots() -> void:
+	var justes_paquet := 0
+	for i: int in paquets[paquet]:
+		if float(faits.get(i, 0.0)) >= 1.0:
+			justes_paquet += 1
+	var bonus := ReglesRappel.bonus_sans_faute(justes_paquet, total_paquet(), niveau_depart)
+	if bonus <= 0:
+		return
+	bonus_sans_faute += bonus
+	etoiles_gagnees += bonus
+	Sauvegarde.ajouter_etoiles(bonus)
+	var c: Dictionary = Sauvegarde.ouvrir_coffre_rare()
+	etoiles_gagnees += int(c["etoiles"])
+	coffres.append(c)
 
 
 ## paquetFini() : passe au paquet suivant s'il y en a un. Vrai si un nouveau paquet commence.
@@ -358,16 +405,17 @@ func tout_fait() -> bool:
 	return paquet_fait() and paquet + 1 >= paquets.size()
 
 
-## finRappel() / showResultsScreen() : étoiles, niveau (80 % sur toute la liste, jamais en
-## session partielle), meuble offert pour un niveau gagné, coffre rare pour Ninja (et, pour les
-## mots, pour une session sans faute). Tout est sauvegardé. Renvoie le résultat pour l'écran de fin :
+## finRappel() / showResultsScreen() : étoiles, niveau (révision : 80 % sur toute la liste, jamais
+## en session partielle ; mots : 80 % de la session, même partielle), meuble offert pour un niveau
+## gagné, coffre rare pour Ninja (et, pour les mots, pour chaque paquet sans faute, déjà ouvert).
+## Tout est sauvegardé. Renvoie le résultat pour l'écran de fin :
 ## { type, points, total, etoiles, monte, ninja, devenue_ninja, ligne_niveau, sous_titre, meuble,
-##   coffre ({ etoiles, objet } ou {}), a_retravailler: [textes], parfait, partiel }.
+##   coffres: [{ etoiles, objet }], coffre (le premier, ou {}), a_retravailler: [textes], parfait, partiel }.
 func terminer() -> Dictionary:
 	if finie:
 		return resultat
 	finie = true
-	var r := {"type": type_liste(), "points": points, "total": total, "partiel": partiel, "meuble": "", "coffre": {},
+	var r := {"type": type_liste(), "points": points, "total": total, "partiel": partiel, "meuble": "", "coffres": [],
 			"a_retravailler": textes_a_retravailler(), "parfait": is_equal_approx(points, float(total))}
 	var fin: Dictionary
 	if type_liste() == "revision":
@@ -380,23 +428,25 @@ func terminer() -> Dictionary:
 		r["sous_titre"] = ReglesRappel.sous_titre_niveau_revision(fin["apres"]) if fin["monte"] else ""
 		r["devenue_ninja"] = fin["coffre_rare"]
 	else:
-		fin = ReglesRappel.fin_mots(niveau_depart, niveau_max, justes, total, partiel)
+		fin = ReglesRappel.fin_mots(niveau_depart, niveau_max, justes, total, complet)
 		if fin["monte"]:
 			Listes.regler_niveau(numero, fin["apres"])
-		if fin["bonus"] > 0:
-			Sauvegarde.ajouter_etoiles(fin["bonus"])
-			etoiles_gagnees += fin["bonus"]
-		r["ligne_niveau"] = ReglesRappel.texte_niveau_mots(fin, niveau_depart, niveau_max, partiel)
+		r["ligne_niveau"] = ReglesRappel.texte_niveau_mots(fin, niveau_depart, niveau_max)
 		r["sous_titre"] = ReglesRappel.sous_titre_niveau_mots(fin["apres"], niveau_max) if fin["monte"] else ""
 		r["devenue_ninja"] = fin["devenu_ninja"]
+		# Les coffres des paquets sans faute sont déjà ouverts ; Ninja en donne un s'il n'y en a pas eu.
+		r["coffres"] = coffres.duplicate()
+		fin["coffre_rare"] = fin["devenu_ninja"] and coffres.is_empty()
 	r["monte"] = fin["monte"]
 	r["ninja"] = fin["ninja"]
 	r["apres"] = fin["apres"]
 	if fin["monte"]:
 		r["meuble"] = Sauvegarde.gagner_meuble_niveau()
 	if fin["coffre_rare"]:
-		r["coffre"] = Sauvegarde.ouvrir_coffre_rare()
-		etoiles_gagnees += int(r["coffre"]["etoiles"])
+		var c: Dictionary = Sauvegarde.ouvrir_coffre_rare()
+		etoiles_gagnees += int(c["etoiles"])
+		r["coffres"].append(c)
+	r["coffre"] = r["coffres"][0] if not r["coffres"].is_empty() else {}
 	r["etoiles"] = etoiles_gagnees
 	Sauvegarde.rappel_fini(numero)
 	resultat = r
@@ -409,10 +459,16 @@ func textes_a_retravailler() -> Array:
 	for i: int in a_revoir:
 		var it: Dictionary = liste["items"][i]
 		match type_liste():
-			"mots":
-				textes.append({"titre": str(it.get("mot", "")), "detail": ""})
-			"langue":
-				textes.append({"titre": str(it.get("de", "")), "detail": "Réponse : %s" % it.get("vers", "")})
+			"mots", "langue":
+				# showResultsScreen() : « mot de départ → mot », « Il fallait : … », « Tu as écrit : … ».
+				var mot := mot_a_ecrire(i)
+				var titre := "%s → %s" % [it.get("de", ""), mot] if type_liste() == "langue" else mot
+				var detail := ""
+				if reponses.has(i):
+					var rep: Dictionary = reponses[i]
+					var ecrit := str(rep.get("saisie", ""))
+					detail = "Il fallait : %s\nTu as écrit : %s" % [rep.get("attendu", ""), ecrit if ecrit != "" else "(rien)"]
+				textes.append({"titre": titre, "detail": detail})
 			_:
 				if it.get("kind") == "lecon":
 					var titre := str(it.get("titre", "")) if it.get("titre") != null else ""

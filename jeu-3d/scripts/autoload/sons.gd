@@ -1,0 +1,166 @@
+extends Node
+## Autoload « Sons » : les petits sons doux du jeu (retour de Damien du 2 déc. 2026 : les sons
+## Kenney étaient désagréables). Les fichiers sont synthétisés par `outils/sons.py`
+## (assets/sons/*.wav : clochette et marimba, gamme pentatonique majeure, comme playTone(),
+## playGlide() et playStarSound() de l'app web), jamais téléchargés.
+##
+## - jouer(nom) : un son de NOMS (« carte », « juste », « a_revoir »…), au volume général ;
+## - jouer_bouton() : le tout petit « tok » d'un bouton de l'enfant, sauf si un autre son part
+##   dans la même image (le bouton « Je savais » ne joue que le son de la bonne réponse) ;
+## - jouer_pas(surface) : un pas très feutré (« herbe » ou « bois »), seulement si les bruits de
+##   pas sont activés dans l'espace parents (désactivés par défaut).
+## Réglages, dans la Sauvegarde (clé « reglages ») : « volume_sons » (0 à 1) et « bruits_pas ».
+## Les sons tournent même quand le monde est figé (PROCESS_MODE_ALWAYS).
+
+signal reglages_changes
+
+const DOSSIER := "res://assets/sons/"
+## Les sons du jeu (assets/sons/<nom>.wav).
+const NOMS: PackedStringArray = ["carte", "trouve", "bouton", "juste", "a_revoir", "reveler", "niveau",
+		"ninja", "etoiles", "coffre", "entrer", "sortir"]
+const SURFACES: PackedStringArray = ["herbe", "bois"]
+## Variantes de chaque bruit de pas (pas_herbe_1.wav à pas_herbe_4.wav).
+const VARIANTES_PAS := 4
+const LECTEURS := 4
+
+## Nombre de fois que chaque son a vraiment été lancé (tests) : nom -> nombre.
+var joues := {}
+## Le dernier son lancé (tests).
+var dernier := ""
+
+var _flux := {}
+var _lecteurs: Array[AudioStreamPlayer] = []
+var _lecteur_pas: AudioStreamPlayer
+var _suivant := 0
+var _image_dernier_son := -1
+var _bouton_en_attente := false
+var _hasard := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_hasard.randomize()
+	for i in LECTEURS:
+		var l := AudioStreamPlayer.new()
+		l.name = "Lecteur%d" % i
+		add_child(l)
+		_lecteurs.append(l)
+	_lecteur_pas = AudioStreamPlayer.new()
+	_lecteur_pas.name = "Pas"
+	_lecteur_pas.max_polyphony = 2
+	add_child(_lecteur_pas)
+
+
+## Le fichier d'un son (chargé une fois), ou null s'il n'existe pas.
+func flux(nom: String) -> AudioStream:
+	if not _flux.has(nom):
+		var chemin := DOSSIER + nom + ".wav"
+		_flux[nom] = load(chemin) as AudioStream if ResourceLoader.exists(chemin) else null
+	return _flux[nom]
+
+
+## Tous les fichiers attendus (sons et pas), sans « .wav ».
+static func tous_les_noms() -> PackedStringArray:
+	var noms := NOMS.duplicate()
+	for surface in SURFACES:
+		for k in range(1, VARIANTES_PAS + 1):
+			noms.append("pas_%s_%d" % [surface, k])
+	return noms
+
+
+## Joue un son (nom de NOMS). Vrai s'il a été lancé.
+func jouer(nom: String) -> bool:
+	var son := flux(nom)
+	if son == null:
+		push_warning("Sons : son inconnu « %s »" % nom)
+		return false
+	_image_dernier_son = Engine.get_process_frames()
+	var l := _lecteurs[_suivant]
+	_suivant = (_suivant + 1) % _lecteurs.size()
+	l.stream = son
+	l.volume_db = _db(volume())
+	l.play()
+	_compter(nom)
+	return true
+
+
+## Le « tok » d'un bouton : joué à la fin de l'image, seulement si aucun autre son n'est parti.
+func jouer_bouton() -> void:
+	if _bouton_en_attente:
+		return
+	_bouton_en_attente = true
+	_bouton_differe.call_deferred(Engine.get_process_frames())
+
+
+func _bouton_differe(image: int) -> void:
+	_bouton_en_attente = false
+	if _image_dernier_son != image:
+		jouer("bouton")
+
+
+## Un bruit de pas sur `surface` (« herbe » ou « bois ») ; rien si les pas sont désactivés.
+## Vrai s'il a été lancé.
+func jouer_pas(surface: String) -> bool:
+	if not bruits_pas():
+		return false
+	var nom := "pas_%s_%d" % [surface, _hasard.randi_range(1, VARIANTES_PAS)]
+	var son := flux(nom)
+	if son == null:
+		return false
+	_lecteur_pas.stream = son
+	_lecteur_pas.volume_db = _db(volume())
+	_lecteur_pas.pitch_scale = _hasard.randf_range(0.94, 1.06)
+	_lecteur_pas.play()
+	_compter("pas_" + surface)
+	return true
+
+
+func _compter(nom: String) -> void:
+	joues[nom] = int(joues.get(nom, 0)) + 1
+	dernier = nom
+
+
+static func _db(lineaire: float) -> float:
+	return linear_to_db(maxf(lineaire, 0.0001))
+
+
+# --- Réglages (Sauvegarde, clé « reglages ») ---------------------------------------------------
+
+func volume() -> float:
+	return clampf(float(Sauvegarde.reglage("volume_sons", Sauvegarde.VOLUME_SONS_DEFAUT)), 0.0, 1.0)
+
+
+## Règle le volume général (0 à 1). `enregistrer` faux : seulement en mémoire (pendant que le doigt
+## glisse sur le curseur, pour ne pas écrire le fichier à chaque cran) ; enregistrer() ensuite.
+func regler_volume(v: float, enregistrer := true) -> void:
+	var valeur := snappedf(clampf(v, 0.0, 1.0), 0.01)
+	if enregistrer:
+		Sauvegarde.regler("volume_sons", valeur)
+	else:
+		Sauvegarde.donnees["reglages"]["volume_sons"] = valeur
+	for l in _lecteurs:
+		l.volume_db = _db(volume())
+	reglages_changes.emit()
+
+
+func bruits_pas() -> bool:
+	return bool(Sauvegarde.reglage("bruits_pas", Sauvegarde.BRUITS_PAS_DEFAUT))
+
+
+func regler_bruits_pas(oui: bool) -> void:
+	Sauvegarde.regler("bruits_pas", oui)
+	if not oui:
+		_lecteur_pas.stop()
+	reglages_changes.emit()
+
+
+## Coupe tout (tests, fin du jeu).
+func arreter() -> void:
+	for l in _lecteurs + [_lecteur_pas]:
+		l.stop()
+		l.stream = null
+
+
+func _exit_tree() -> void:
+	# Un son encore en cours quand le jeu se ferme resterait en mémoire (fuite signalée par Godot).
+	arreter()

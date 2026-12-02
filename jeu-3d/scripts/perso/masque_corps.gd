@@ -21,10 +21,11 @@ const OS_TETE: PackedStringArray = ["Head", "neck_01"]
 ## triangles dont au moins 2 sommets sur 3 ont un poids total ≥ `seuil` sur `os_gardes`.
 ## `skin` donne le nom de l'os de chaque index de ARRAY_BONES (les index du maillage sont
 ## ceux des liaisons du Skin, pas ceux du squelette). Les sommets inutilisés sont retirés.
+## `garder_aussi` (facultatif) : position -> vrai pour garder aussi ce sommet.
 ## Avec `inverser`, garde au contraire tous les autres triangles (le complément exact).
 ## Les matériaux des surfaces ne sont pas copiés (on les reprend du modèle importé).
 static func garder_os(maillage: Mesh, skin: Skin, os_gardes: PackedStringArray = OS_TETE,
-		seuil := 0.5, inverser := false) -> ArrayMesh:
+		seuil := 0.5, inverser := false, garder_aussi := Callable()) -> ArrayMesh:
 	# Index de liaison du Skin -> l'os fait-il partie des os gardés ?
 	var liaison_gardee := PackedByteArray()
 	liaison_gardee.resize(skin.get_bind_count())
@@ -47,7 +48,7 @@ static func garder_os(maillage: Mesh, skin: Skin, os_gardes: PackedStringArray =
 				var i := v * par_sommet + k
 				if poids[i] > 0.0 and liaison_gardee[os[i]] == 1:
 					total += poids[i]
-			sommet_garde[v] = 1 if total >= seuil else 0
+			sommet_garde[v] = 1 if total >= seuil or (garder_aussi.is_valid() and garder_aussi.call(sommets[v])) else 0
 		# 2. Triangles gardés, avec renumérotation compacte des sommets.
 		var index: PackedInt32Array = tableaux[Mesh.ARRAY_INDEX]
 		var nouveau_numero := PackedInt32Array()
@@ -94,6 +95,31 @@ static func avec_lods(maillage: ArrayMesh) -> ArrayMesh:
 	# Angles par défaut de l'import de scènes de Godot.
 	importeur.generate_lods(60.0, 25.0, [])
 	return importeur.get_mesh()
+
+
+## Fusionne plusieurs surfaces (tableaux de surface_get_arrays, même Skin) en une : les sommets
+## à la suite, les index décalés. Seuls les tableaux présents dans toutes les surfaces sont gardés.
+static func fusionner_tableaux(liste: Array) -> Array:
+	var resultat := []
+	resultat.resize(Mesh.ARRAY_MAX)
+	if liste.is_empty():
+		return resultat
+	var types := [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_COLOR,
+			Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]
+	types = types.filter(func(t: int) -> bool: return liste.all(func(a: Array) -> bool: return a[t] != null))
+	var index := PackedInt32Array()
+	var decalage := 0
+	for a: Array in liste:
+		for t in types:
+			if resultat[t] == null:
+				resultat[t] = a[t].duplicate()
+			else:
+				resultat[t].append_array(a[t])
+		for i in a[Mesh.ARRAY_INDEX]:
+			index.append(i + decalage)
+		decalage += (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	resultat[Mesh.ARRAY_INDEX] = index
+	return resultat
 
 
 ## Nombre total de triangles d'un maillage (toutes surfaces).

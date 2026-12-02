@@ -47,10 +47,10 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 
 ## Jouer
 
-- **Se déplacer** : poser le pouce n'importe où sur la moitié gauche de l'écran, puis glisser. Pousser à fond fait courir.
+- **Se déplacer** : poser le pouce n'importe où sur la moitié gauche de l'écran, puis glisser. Pousser à fond fait courir. Le joystick ne démarre que si le doigt glisse (plus de 14 px) ou reste posé plus d'un quart de seconde, depuis le point de contact ; un toucher court à gauche choisit l'objet, la porte ou le repère touché, comme à droite.
 - **Tourner la caméra** : glisser un doigt sur la moitié droite. Elle revient derrière la joueuse après 2 s.
 - **Rapprocher ou éloigner la caméra** : pincer à deux doigts sur la moitié droite (molette sur ordinateur), seulement quand le monde n'est pas figé. Dehors de 2,5 à 7 m, dedans de 2 à 4,5 m ; les deux distances sont gardées dans la sauvegarde. Pendant un pincement, la caméra ne tourne pas.
-- **Toucher une cible** (porte, objet, repère, coffre, tableau) : le doigt choisit la cible la plus proche à l'écran (90 px à 1180 × 820), même cachée derrière un meuble ; à égalité, la plus proche de la joueuse. Le gros bouton (« Regarder », « Me rappeler », « Ouvrir le coffre ») apparaît à 2 m ou moins (à plat), même pour une cible posée en hauteur.
+- **Toucher une cible** (porte, objet, repère, coffre, tableau, miroir de l'atelier) : le doigt choisit la cible la plus proche à l'écran (90 px à 1180 × 820), même cachée derrière un meuble ; à égalité, la plus proche de la joueuse. Le gros bouton (« Regarder », « Me rappeler », « Ouvrir le coffre », « Atelier ») apparaît à 2 m ou moins (à plat), même pour une cible posée en hauteur.
 - **Compteur de performances** : toucher l'écran avec 3 doigts (F3 sur ordinateur).
 - **Sur ordinateur** : Z Q S D ou les flèches (Maj pour courir) ; la souris imite un doigt.
 
@@ -70,25 +70,25 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 5. Les images des leçons sont aussi des **tableaux** accrochés au mur, près de la cachette de leur leçon : près d'un tableau, **Regarder le tableau** (ou le toucher) le montre en grand.
 6. Quand tout est vu : « Bravo ! Tu as vu 12 objets » et **3 étoiles** (une fois par visite, comme l'app web). On peut continuer à se promener et revoir les objets.
 
-Pas de chronomètre, pas de son fort : un petit son doux à l'ouverture d'une carte et quand un objet est trouvé. Les boutons n'ont pas d'emoji (l'iPad ne les affiche pas avec la police du jeu) : leurs icônes viennent du Kenney Mobile Controls.
+Pas de chronomètre, pas de son fort : un petit son doux à l'ouverture d'une carte et quand un objet est trouvé (voir « Sons »). Les boutons n'ont pas d'emoji (l'iPad ne les affiche pas avec la police du jeu) : leurs icônes viennent du Kenney Mobile Controls.
 
 ## Jouer : Se rappeler
 
 Les règles sont celles de l'app web (`verdict()`, `finRappel()`, `createWordPattern()`), portées dans `scripts/jeu/regles_rappel.gd`.
 
 1. « Se rappeler » : les objets ont disparu ; chaque cachette porte un **repère doux** (un point rond qui respire, visible à travers les meubles, et un cercle au sol). Les éléments « à revoir » ont un repère **orange**. Le compteur « Fait 0/12 » est en haut.
-2. Toucher un repère, ou s'approcher (2 m ou moins) et toucher **Me rappeler** : le monde se fige et la carte s'ouvre. Elle demande de se rappeler, sans clavier :
+2. Toucher un repère, ou s'approcher (2 m ou moins) et toucher **Me rappeler** : le monde se fige et la carte s'ouvre. Elle demande de se rappeler :
    - question : la question, **Voir la réponse**, puis **Je savais** ou **À revoir** ;
    - leçon : un indice selon le niveau (niveau 1 : le titre et les 5 premiers mots ; niveau 2 : le titre seul ; Ninja : rien), **Voir le cours**, puis **Presque rien** (0), **Une partie** (½) ou **L'essentiel** (1) ;
-   - mot : la voix dit le mot, des **cases de lettres** montrent le mot avec un bloc de lettres à trouver (2 au niveau 1, une de plus par niveau ; aucune case au niveau Ninja). On l'épelle dans sa tête ou sur une feuille, puis **Voir le mot** l'anime lettre par lettre ;
-   - langue : la même chose, sur la traduction.
+   - mot : la **dictée** de l'app web (étape 5b), sans chronomètre. La voix dit le mot (**Réécouter**) ; « Complète le mot » et la ligne du niveau (« Niveau 1 (Facile) · 2 lettres à trouver · 1 étoile par mot ») ; des **cases** montrent le mot avec un bloc de lettres à trouver (2 au niveau 1, une de plus par niveau ; au niveau Ninja tout le mot, avec 1 ou 2 cases pièges). On tape avec le **clavier à l'écran** (AZERTY, signes ' - ( ), accents toujours visibles, espace, **Effacer**, **Valider** à droite) : les lettres tapées sont roses. Juste : le mot en vert, « Bravo ! » et les étoiles. Faux : les bonnes lettres en vert ou en rouge, puis le mot juste dit et animé lettre par lettre. Puis **Continuer** ;
+   - langue : la même dictée : le mot de départ montré et dit dans sa langue, on écrit la traduction.
    **Plus tard** ferme la carte sans rien noter. Un repère fait s'éteint et porte une coche.
 3. Les boîtes (0 jamais vue, 1 à revoir, 2 ça vient, 3 maîtrisée) changent tout de suite et sont écrites dans la sauvegarde : « Je savais » fait passer de 0 à 2, sinon +1 jusqu'à 3 ; moins d'un point remet en boîte 1.
 4. Une session, c'est la pièce : 12 cachettes au plus (une liste plus longue se fait en plusieurs paquets sur les mêmes cachettes). À la fin, un écran calme : le score (« 10,5 / 12 points »), **+5 étoiles**, le niveau, puis « À retravailler » avec ses éléments.
    - Révision : 80 % des points sur toute la liste fait monter d'un niveau (jamais descendre). Toutes les boîtes à 3 : la liste devient **Ninja**.
-   - Mots et langue : 80 % de mots sus fait monter d'un niveau ; le dernier niveau est Ninja. Chaque mot su rapporte 1 + niveau étoiles, et une session sans faute (5 mots au moins) un bonus et un coffre rare.
+   - Mots et langue : la réponse doit être exacte (accents compris ; majuscules et apostrophes typographiques acceptées). 80 % de mots justes fait monter d'un niveau ; le dernier niveau est Ninja. Chaque mot juste rapporte 1 + niveau étoiles, et une pièce sans faute (5 mots au moins) un bonus (5 + niveau) et un coffre rare. Un mot est « à revoir » s'il a déjà été demandé et réussi moins de 80 % du temps.
    - Niveau gagné : un **meuble** du Furniture Kit va dans le sac. Liste Ninja : la **maison devient dorée** sur la place, et un **coffre rare** donne 10 étoiles et une gourmandise rare du Food Kit.
-5. **Me rappeler ceux-là** (devant la porte) refait une session avec les seuls éléments « à revoir » ; elle ne change pas le niveau.
+5. **Me rappeler ceux-là** (devant la porte) refait une session avec les seuls éléments « à revoir » ; elle ne change pas le niveau d'une révision, mais peut monter celui d'une liste de mots (comme l'app web).
 
 ## Le coffre
 
@@ -100,9 +100,45 @@ Les règles sont celles de l'app web (`verdict()`, `finRappel()`, `createWordPat
 10 cartes par partie, tirées au hasard en favorisant celles à revoir. Pas de chronomètre. Les listes de mots se révisent en se rappelant (le coffre est grisé et le dit). À la fin : les étoiles gagnées, « Encore une partie », « Changer de jeu » et les cartes à revoir.
 
 - **Voix** : la synthèse vocale de l'iPad (`DisplayServer.tts_speak`), une voix française, anglaise, espagnole ou allemande selon `Reglages.LANGUES` ; sans voix installée, rien n'est dit et tout marche quand même. Sur Linux, elle n'est essayée qu'avec `PALAIS_VOIX=1`.
-- **Sauvegarde** : un seul fichier, `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 2). Il garde les étoiles, le sac, les meubles, les éléments déjà vus, l'objet de chaque élément, les réglages (vitesse des lettres, distances de la caméra), et la progression des listes (identifiants, cachettes, boîtes, niveau, Ninja). Chaque changement est écrit tout de suite : d'abord dans `sauvegarde.json.tmp`, puis les copies tournent (`.1`, `.2`, `.3` : les trois états précédents) et le temporaire est renommé. Un fichier principal illisible (coupure, disque plein) est gardé à côté en `.illisible` et la copie `.1` est reprise (puis `.2`, `.3`). Une sauvegarde du schéma 1 est migrée, et l'ancien `user://progression_listes.json` (étape 3) y est repris puis renommé en `.migre`.
+- **Sauvegarde** : un seul fichier, `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 3). Il garde les étoiles, le sac, les meubles, les achats de l'atelier et la tenue gardée, les éléments déjà vus, l'objet de chaque élément, les réglages (vitesse des lettres, distances de la caméra), et la progression des listes (identifiants, cachettes, boîtes, niveau, Ninja). Chaque changement est écrit tout de suite : d'abord dans `sauvegarde.json.tmp`, puis les copies tournent (`.1`, `.2`, `.3` : les trois états précédents) et le temporaire est renommé. Un fichier principal illisible (coupure, disque plein) est gardé à côté en `.illisible` et la copie `.1` est reprise (puis `.2`, `.3`). Une sauvegarde du schéma 1 ou 2 est migrée (le schéma 3 ajoute `garde_robe` : `achats` et `tenue`), et l'ancien `user://progression_listes.json` (étape 3) y est repris puis renommé en `.migre`.
 - **Places des tableaux** : clé `tableaux` de chaque `donnees/maisons/maison_N.cfg` (6 par pièce).
-- **Captures** : `./outils/capture.sh decouvrir=1 vus=3` (objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). Étape 5 : `rappel=1` (repères), `carte=question|lecon|0` et `revele=1`, `resultats=1`, `a_revoir=1:3`, `coffre=1 jeu=qcm|paires coups=1`, `ninja=1` (maison dorée). `./outils/budget.sh` mesure aussi les pièces en mode Découvrir.
+- **Captures** : `./outils/capture.sh decouvrir=1 vus=3` (objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). Étape 5 : `rappel=1` (repères), `carte=question|lecon|0` et `revele=1`, `resultats=1`, `a_revoir=1:3`, `coffre=1 jeu=qcm|paires coups=1`, `ninja=1` (maison dorée). Étape 5b : `niveau=2:10` (niveau de la liste), `saisie=ou` ou `saisie=juste`, `valider=1` (dictée). Étape 6 : `atelier=vetements|coiffure|accessoires|maquillage|couleurs`, `essai=tenue:bonbon,accessoire:couronne`, `acheter=1`, `etoiles=40`, `tenue=exploratrice`, `accessoires=noeud,sac`. `./outils/budget.sh` mesure aussi les pièces en mode Découvrir, l'atelier et le personnage seul.
+
+## L'atelier
+
+Dans **Ma maison** (maison 6), un grand miroir rose. Le toucher, ou s'en approcher (2 m ou moins) et toucher **Atelier** : le monde se fige, la fille est posée devant le miroir et une caméra la montre de face, sous une lumière douce ; elle tourne doucement sur elle-même (un tour en 24 s). À droite, cinq onglets à gros boutons :
+
+- **Vêtements** : 6 tenues complètes (Village, Exploratrice, Promenade, Aventure, Printemps, Bonbon), puis les hauts, les bas et les chaussures à mélanger ;
+- **Coiffure** : 4 coiffures (deux chignons, cheveux longs, carré, cheveux courts) et 8 couleurs de cheveux ;
+- **Accessoires** : nœud, serre-tête, barrettes étoiles, fleur, lunettes rondes, petit sac, oreilles de chat, couronne ; 8 à la fois au plus (les toucher les met ou les enlève) ;
+- **Maquillage** : fard à paupières (4 couleurs), joues roses (sans, léger, rose, très rose), rouge à lèvres (4 couleurs), paillettes ;
+- **Couleurs** : choisir la partie (haut, bas, chaussures, cheveux, peau, chaque accessoire porté), puis une des 12 couleurs pastel (ou des 4 teintes de peau).
+
+Toucher une vignette **essaie** la pièce tout de suite, même si elle n'est pas encore à elle. Chaque vignette dit « à toi » ou son prix en étoiles ; le nombre d'étoiles est en haut. **Acheter** demande une confirmation simple (« Acheter « Couronne » pour 15 étoiles ? », Oui / Non) ; sans assez d'étoiles, un mot doux dit combien il en manque. **Garder cette tenue** n'est possible que si tout est à elle (sinon le message dit quoi acheter) : elle la porte alors partout, et la garde après une relance. **Fermer** sans garder remet la tenue gardée. Le kit de départ (prix 0) est à elle d'emblée : une tenue, 6 couleurs, 5 couleurs de cheveux, les 4 teintes de peau, 2 coiffures, le nœud et le serre-tête, les joues roses.
+
+- **Catalogue** : `donnees/garde_robe.cfg` (identifiants, noms, couleurs, prix, tenue de départ). Une tenue complète achetée donne ses pièces et ses couleurs ; un accessoire acheté, sa couleur d'origine.
+- **Visage kawaii** : la tête du corps de base, grossie (× 1,5) et arrondie, porte un visage dessiné par un shader (`scripts/perso/peau_visage.gdshader`) à partir de textures faites par `python3 outils/visages.py` : grands yeux brillants, petite bouche souriante, sourcils fins, joues roses, et les couches du maquillage. `python3 outils/visages.py --apercu` écrit un aperçu dans `build/apercu_visage.png`.
+- **Pièces et accessoires** : préparés une fois par `outils/preparer_personnage.gd` (voir [ASSETS.md](ASSETS.md)). Les accessoires sont construits par code (`scripts/perso/accessoires.gd`, `SurfaceTool`) et fusionnés en un seul maillage sur le squelette.
+- **Portrait** (relire le visage ou une tenue de près, sans le village) :
+
+```bash
+xvfb-run -a .outils/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility \
+    --resolution 1180x820 -s res://outils/portrait.gd -- sortie=build/captures/portrait.png \
+    cadrage=visage tenue=bonbon coiffure=longs accessoires=noeud,lunettes fard=rose paillettes=1
+```
+
+- **Budget** : le personnage complet fait 8 appels de dessin au plus (7 avec ombre) et 20 000 à 31 000 triangles selon la tenue, 8 accessoires compris (`PersonnageQuaternius.mesures()`, vérifié par `test_garde_robe.gd` et `./outils/budget.sh`).
+
+## Sons
+
+Tous les sons sont **synthétisés** (aucun pack téléchargé) : clochette et marimba sur la gamme pentatonique majeure, comme les sons de l'app web, attaque lente, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Pour les refaire, puis voir leurs mesures (durée, crête, attaque, clics, centroïde spectral) :
+
+```bash
+python3 outils/sons.py            # écrit assets/sons/*.wav et affiche les mesures
+python3 outils/sons.py --mesurer  # mesure seulement
+```
+
+L'autoload `Sons` les joue : `Sons.jouer("juste")`, `Sons.jouer_bouton()` (le « tok » d'un bouton de l'enfant, que `StyleJeu.bouton()` branche tout seul ; il se tait si le bouton lance déjà un son), `Sons.jouer_pas("herbe")`. Dans l'espace parents, la section **Réglages** règle le volume des sons (curseur, 80 % par défaut ; un petit son d'essai au lâcher) et les **bruits de pas** (oui / non, **non** par défaut). Les deux sont gardés dans la sauvegarde (`reglages.volume_sons`, `reglages.bruits_pas`).
 
 ## Ajouter une liste (dans le jeu, sur l'iPad)
 
@@ -153,14 +189,15 @@ L'intérieur de la maison N est dans `donnees/maisons/maison_N.cfg` (le format e
 | `donnees/` | `village.cfg` (le village), `maisons/maison_N.cfg` (les intérieurs et leurs cachettes), `reglages.gd` (les nombres de l'app web, avec leur source), `listes_exemple/` (les 3 listes du premier lancement) |
 | `scripts/listes/` | parseurs portés du JS (`format_revision.gd`, `format_mots.gd`, `format_langue.gd`, `texte_js.gd`), noms des listes d'exemple, stockage (`stockage_listes.gd`), identifiants et cachettes stables (`progression_listes.gd`) |
 | `scripts/autoload/listes.gd` | autoload `Listes` : les listes des maisons, `liste_de_maison(n)`, signal `listes_pretes` |
-| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) ; étape 5 : carte de rappel et écran de fin (`carte_rappel.gd`), cases de lettres (`cases_lettres.gd`), jeux du coffre (`jeu_coffre.gd`), visionneuse d'image au doigt (`visionneuse_image.gd`) |
+| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) ; étape 5 : carte de rappel et écran de fin (`carte_rappel.gd`), cases de lettres (`cases_lettres.gd`), jeux du coffre (`jeu_coffre.gd`), visionneuse d'image au doigt (`visionneuse_image.gd`) ; étape 6 : l'atelier (`atelier.gd`), vignettes dessinées par code (`vignettes.gd`) |
 | `scripts/jeu/` | mode Découvrir (`decouvrir.gd` : objets, scintillement, coches, tableaux), objets du Food Kit (`objets_a_trouver.gd`), shader du scintillement ; étape 5 : Se rappeler (`rappel.gd`, repères `repere_point.gdshader` et `repere_cercle.gdshader`), règles de l'app web (`regles_rappel.gd`), parties QCM et Paires (`partie_cartes.gd`), coffre (`coffre.gd`), meubles et objets rares (`recompenses.gd`) |
-| `scripts/autoload/sauvegarde.gd`, `voix.gd` | autoloads `Sauvegarde` (schéma 2 : étoiles, sac, meubles, éléments vus, progression des listes ; copies tournantes) et `Voix` (synthèse vocale) |
+| `scripts/autoload/sauvegarde.gd`, `voix.gd` | autoloads `Sauvegarde` (schéma 3 : étoiles, sac, meubles, éléments vus, progression des listes, achats de l'atelier et tenue gardée ; copies tournantes) et `Voix` (synthèse vocale) |
 | `scripts/monde/` | village (`village.gd`, `maison_exterieure.gd`, shader pastel), intérieurs (`interieur.gd`), fusion des maillages (`assembleur.gd`), grille de navigation des tests, bruits de pas, joueuse, caméra, joystick, compteur, actions du clavier |
-| `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli |
+| `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli ; étape 6 : visage kawaii (`visage_kawaii.gd`, `peau_visage.gdshader`), accessoires (`accessoires.gd`), garde-robe (`garde_robe.gd` : catalogue, prix, achats, tenue portée) |
 | `tests/` | `lancer_tests.gd` et les fichiers `test_*.gd` ; `reference_js/` : copie du JS de l'app web, exécutée par node pour vérifier que les parseurs donnent exactement le même résultat |
-| `outils/` | scripts shell, capture, icône (`icone.py`), compilation du plugin iOS (`compiler_plugin_ios.sh`) |
+| `outils/` | scripts shell, capture, portrait du personnage (`portrait.gd`), textures du visage (`visages.py`), pièces et accessoires préparés (`preparer_personnage.gd`), icône (`icone.py`), compilation du plugin iOS (`compiler_plugin_ios.sh`) |
 | `plugins_ios/selecteur_photos/` | code du plugin iOS « SelecteurPhotos » (photothèque, PHPickerViewController) : partie Godot en C++, partie iOS en Objective-C++, modèle `.gdip`. Compilé sur le Mac dans `ios/plugins/selecteur_photos/` (pas dans le dépôt) |
 | `assets/icone/` | icône 1024 px générée par `outils/icone.py` |
-| `assets/kenney/` | maisons, nature, meubles et bruits de pas Kenney (CC0), seulement les fichiers utilisés |
-| `assets/quaternius/` | corps, tenue Peasant, coiffures et animations Quaternius (CC0) ; `genere/` : ressources dérivées. Détail dans [ASSETS.md](ASSETS.md) |
+| `assets/kenney/` | maisons, nature, meubles, objets et icônes Kenney (CC0), seulement les fichiers utilisés |
+| `assets/sons/` | les sons doux, synthétisés par `outils/sons.py` (aucun pack) ; autoload `Sons` (`scripts/autoload/sons.gd`) |
+| `assets/quaternius/` | corps, tenues Peasant et Ranger, coiffures et animations Quaternius (CC0) ; `genere/` : ressources dérivées (tête, pièces, textures claires, visage). Détail dans [ASSETS.md](ASSETS.md) |

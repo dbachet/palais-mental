@@ -3,20 +3,23 @@ extends CarteDecouverte
 ## La carte plein écran de « Se rappeler » (étape 5), ouverte quand le monde est figé. Même allure
 ## que la carte de Découvrir (elle en hérite : texte, voix, image, lettres animées, vitesse), avec
 ## les étapes de htmlRappel() de js/revision.js et de l'interrogation des mots de js/app.js, sans
-## clavier ni chronomètre :
+## chronomètre (trouble de la double tâche) :
 ## - question : la question et « Écouter » ; « Voir la réponse » ; puis « À revoir » / « Je savais » ;
 ## - leçon : l'indice du niveau (indice() : titre et 5 premiers mots, titre seul, rien en Ninja :
 ##   « Qu'est-ce qui est rangé ici ? »), « Raconte ce que tu sais, à voix haute ou dans ta tête » ;
 ##   « Voir le cours » ; puis « Presque rien » / « Une partie » / « L'essentiel » (0, ½, 1 point) ;
-## - mot : le mot est dit à voix haute (« Réécouter ») ; l'indice du niveau (cases avec des lettres
-##   montrées, puis seulement les cases, rien en Ninja) ; « Épelle-le dans ta tête ou sur une
-##   feuille » ; « Voir le mot » l'anime lettre par lettre ; puis « À revoir » / « Je savais » ;
-## - langue : le mot montré, dit dans sa langue ; l'indice de la traduction comme pour les mots ;
-##   « Voir la traduction » ; puis l'auto-évaluation.
+## - mot (étape 5b, la dictée de l'app web : showInterrogationQuestion(), validateAnswer()) : le mot
+##   est dit à voix haute (« Réécouter ») ; « Complète le mot », la ligne du niveau (« Niveau 1
+##   (Facile) · 2 lettres à trouver · 1 étoile par mot ») ; les cases (CasesLettres : lettres
+##   montrées, cases à remplir en rose, cases pièges au niveau Ninja) ; le clavier à l'écran
+##   (ClavierDictee) et « Valider ». Juste : le mot en vert, « Bravo ! » et les étoiles. Faux : les
+##   bonnes lettres en vert ou en rouge (animateWordError()), puis le mot juste dit et animé lettre
+##   par lettre. Puis « Continuer » ;
+## - langue : « Traduis en français : » et le mot montré, dit dans sa langue ; on écrit la traduction.
 ## Et l'écran de fin (resultats() de js/revision.js) : points, étoiles, niveau gagné, meuble offert,
 ## coffre rare, « À retravailler ».
 
-## Elle s'est évaluée : `points` vaut 1, 0,5 ou 0.
+## Elle s'est évaluée (ou la dictée est jugée) : `points` vaut 1, 0,5 ou 0.
 signal verdict_donne(points: float)
 ## « Rejouer » sur l'écran de fin.
 signal rejouer_demande
@@ -29,6 +32,16 @@ var bouton_rejouer_session: Button
 ## Les boutons de verdict (2 ou 3), et les points de chacun.
 var boutons_verdict: Array[Button] = []
 var cases: CasesLettres
+## La dictée (mots et langue) : le clavier, « Continuer » après la validation, le résultat.
+var clavier: ClavierDictee
+var bouton_continuer: Button
+var en_dictee := false
+var juste := false
+## La dernière dictée validée : { saisie, attendu, motif } (vide pour une révision).
+var derniere_reponse := {}
+var _mot_dictee := ""
+var _voix_dictee := "fr-FR"
+var _marges: MarginContainer
 ## L'élément en cours : liste, indice, lieu, niveau, motif des lettres.
 var _liste: Dictionary = {}
 var _indice := -1
@@ -58,6 +71,23 @@ func _ready() -> void:
 		rejouer_demande.emit())
 	_bas.add_child(bouton_rejouer_session)
 	_bas.move_child(bouton_rejouer_session, 0)
+	bouton_continuer = StyleJeu.bouton("Continuer", 34, true, "checkmark")
+	bouton_continuer.name = "Continuer"
+	bouton_continuer.custom_minimum_size.x = 300
+	bouton_continuer.pressed.connect(func() -> void: donner_verdict(1.0 if juste else 0.0))
+	_bas.add_child(bouton_continuer)
+	# Le clavier de la dictée, en bas de l'écran sur toute la largeur ; la carte se range au-dessus.
+	_marges = _lieu.get_parent().get_parent() as MarginContainer
+	clavier = ClavierDictee.new()
+	clavier.name = "Clavier"
+	clavier.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	clavier.offset_left = 10
+	clavier.offset_right = -10
+	clavier.offset_bottom = -10
+	clavier.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	clavier.visible = false
+	clavier.touche.connect(_touche_dictee)
+	_racine.add_child(clavier)
 	_rangee_verdict = HBoxContainer.new()
 	_rangee_verdict.name = "Verdict"
 	_rangee_verdict.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -74,6 +104,13 @@ func _preparer() -> void:
 	bouton_reveler.visible = false
 	bouton_plus_tard.visible = false
 	bouton_rejouer_session.visible = false
+	bouton_continuer.visible = false
+	en_dictee = false
+	juste = false
+	derniere_reponse = {}
+	clavier.visible = false
+	_marges.add_theme_constant_override("margin_bottom", 26)
+	_contenu.add_theme_constant_override("separation", 22)
 	for b in boutons_verdict:
 		b.queue_free()
 	boutons_verdict.clear()
@@ -93,18 +130,16 @@ func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}
 	_lieu.text = "Rangé %s" % lieu if lieu != "" else ""
 	var item: Dictionary = l["items"][i]
 	match str(l.get("type", "")):
-		"mots":
-			_avant_mot(str(item.get("mot", "")))
-		"langue":
-			_avant_langue(l, item)
+		"mots", "langue":
+			_dictee(l, item)
 		_:
 			if item.get("kind") == "lecon":
 				_avant_lecon(item)
 			else:
 				_avant_question(item)
+			bouton_reveler.visible = true
 	bouton_plus_tard.visible = true
-	bouton_reveler.visible = true
-	_montrer(SON_OUVERTURE)
+	_montrer("carte")
 
 
 func _consigne(texte: String) -> Label:
@@ -139,54 +174,159 @@ func _avant_lecon(item: Dictionary) -> void:
 	bouton_ecouter.visible = false
 
 
-## L'indice des lettres (cases), ou rien au niveau Ninja.
-func _ajouter_cases(mot: String) -> void:
-	if not _motif.get("cases", false):
-		return
+# --- La dictée (mots et langue, étape 5b) -------------------------------------------------
+
+## showInterrogationQuestion() : le titre, la ligne du niveau, les cases, le clavier ; la voix dit
+## le mot (ou, pour une langue, le mot de départ dans sa langue : speakQuestion()).
+func _dictee(l: Dictionary, item: Dictionary) -> void:
+	var langue := str(l.get("type", "")) == "langue"
+	type_carte = "langue" if langue else "mot"
+	en_dictee = true
+	_contenu.add_theme_constant_override("separation", 10)
+	var vers := Reglages.LANGUES.get(str(l.get("langue_vers", "fr")), Reglages.LANGUES["fr"]) as Dictionary
+	var question := ""
+	var voix_question := "fr-FR"
+	if langue:
+		var de := Reglages.LANGUES.get(str(l.get("langue_de", "en")), Reglages.LANGUES["fr"]) as Dictionary
+		_mot_dictee = str(item.get("vers", ""))
+		_voix_dictee = vers["voix"]
+		question = str(item.get("de", ""))
+		voix_question = de["voix"]
+		# promptHTML() : le mot de départ, et la langue à écrire (sans drapeau : pas d'emoji).
+		var ligne := HBoxContainer.new()
+		ligne.alignment = BoxContainer.ALIGNMENT_CENTER
+		ligne.add_theme_constant_override("separation", 18)
+		var consigne := StyleJeu.texte("Traduis en %s :" % vers["nom"], 34, StyleJeu.TEXTE_DOUX)
+		consigne.autowrap_mode = TextServer.AUTOWRAP_OFF
+		consigne.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ligne.add_child(consigne)
+		var montre := StyleJeu.titre(question, 56)
+		montre.add_theme_color_override("font_color", StyleJeu.TEXTE)
+		montre.autowrap_mode = TextServer.AUTOWRAP_OFF
+		montre.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ligne.add_child(montre)
+		_contenu.add_child(ligne)
+		textes.append(consigne.text)
+		textes.append(question)
+	else:
+		_mot_dictee = str(item.get("mot", ""))
+		_voix_dictee = "fr-FR"
+		question = _mot_dictee
+		_ajouter(StyleJeu.titre("Complète le mot", 42))
+	var aide := _ajouter(StyleJeu.texte(ReglesRappel.texte_difficulte(_motif), 26, StyleJeu.TEXTE_DOUX))
+	aide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cases = CasesLettres.new()
 	cases.name = "Cases"
 	cases.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_contenu.add_child(cases)
-	cases.preparer(mot, _motif.get("visibles", []))
+	cases.preparer(_mot_dictee, _motif)
 	textes.append(cases.texte())
-
-
-func _avant_mot(mot: String) -> void:
-	type_carte = "mot"
-	_ajouter(StyleJeu.titre("Écoute le mot.", 44))
-	_ajouter_cases(mot)
-	_consigne("Épelle-le dans ta tête ou sur une feuille.")
-	bouton_reveler.text = "Voir le mot"
+	clavier.preparer(str(l.get("langue_vers", "fr")) if langue else "fr")
+	clavier.activer(true)
+	clavier.bouton_valider.disabled = true
+	clavier.visible = true
+	var rangees := clavier.get_node("Rangees").get_child_count()
+	_marges.add_theme_constant_override("margin_bottom", 10 + rangees * ClavierDictee.HAUTEUR + (rangees - 1) * ClavierDictee.ECART + 14)
 	bouton_ecouter.text = "Réécouter"
-	_lecture = func() -> void: Voix.dire(mot, "fr-FR")
-	Voix.dire(mot, "fr-FR")
+	_lecture = func() -> void: Voix.dire(question, voix_question)
+	Voix.dire(question, voix_question)
 
 
-func _avant_langue(l: Dictionary, item: Dictionary) -> void:
-	type_carte = "langue"
-	var de := Reglages.LANGUES.get(str(l.get("langue_de", "en")), Reglages.LANGUES["fr"]) as Dictionary
-	var vers := Reglages.LANGUES.get(str(l.get("langue_vers", "fr")), Reglages.LANGUES["fr"]) as Dictionary
-	var montre := str(item.get("de", ""))
-	_ajouter(StyleJeu.titre(montre, 56))
-	var en := _ajouter(StyleJeu.texte("en %s :" % vers["nom"], 32, StyleJeu.TEXTE_DOUX))
-	en.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ajouter_cases(str(item.get("vers", "")))
-	_consigne("Dis la traduction dans ta tête, puis épelle-la.")
-	bouton_reveler.text = "Voir la traduction"
-	bouton_ecouter.text = "Réécouter"
-	_lecture = func() -> void: Voix.dire(montre, de["voix"])
-	Voix.dire(montre, de["voix"])
+## Une touche du clavier (handleKeyPress()) : une lettre dans la case suivante, « Effacer »,
+## ou « Valider ». « Valider » attend au moins une lettre (pas de validation par mégarde).
+func _touche_dictee(t: String) -> void:
+	if not visible or not en_dictee or revele:
+		return
+	match t:
+		"EFFACER":
+			cases.effacer()
+		"VALIDER":
+			valider()
+			return
+		_:
+			cases.taper(t)
+	clavier.bouton_valider.disabled = cases.saisie.is_empty()
+
+
+## Tape une suite de caractères (tests, captures).
+func taper(texte: String) -> void:
+	for c in texte:
+		_touche_dictee(c)
+
+
+## validateAnswer() : juste si la saisie est exactement les lettres attendues (minuscules et
+## apostrophes normalisées). Juste : le mot en vert et les étoiles ; faux : les bonnes lettres en
+## vert ou en rouge, puis le mot juste dit et animé lettre par lettre. Puis « Continuer ».
+func valider() -> void:
+	if not visible or not en_dictee or revele:
+		return
+	var attendu := ReglesRappel.lettres_attendues(_mot_dictee, _motif)
+	juste = ReglesRappel.reponse_juste(cases.saisie, attendu)
+	derniere_reponse = {"saisie": cases.saisie, "attendu": attendu, "motif": _motif}
+	revele = true
+	clavier.visible = false
+	_marges.add_theme_constant_override("margin_bottom", 26)
+	bouton_plus_tard.visible = false
+	Sons.jouer("juste" if juste else "a_revoir")
+	if juste:
+		cases.montrer_juste()
+		var bravo := _ajouter(StyleJeu.titre("Bravo !", 52))
+		bravo.add_theme_color_override("font_color", StyleJeu.VERT)
+		var n := int(_motif.get("etoiles", 0))
+		if n > 0:
+			var rangee := HBoxContainer.new()
+			rangee.alignment = BoxContainer.ALIGNMENT_CENTER
+			rangee.add_theme_constant_override("separation", 12)
+			rangee.add_child(StyleJeu.image_icone("star", 48, OR))
+			var gain := StyleJeu.texte("+%d étoile%s" % [n, "s" if n > 1 else ""], 36, Color(0.78, 0.5, 0.05))
+			gain.autowrap_mode = TextServer.AUTOWRAP_OFF
+			gain.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			rangee.add_child(gain)
+			textes.append(gain.text)
+			_contenu.add_child(rangee)
+		_lecture = func() -> void: Voix.dire(_mot_dictee, _voix_dictee)
+	else:
+		cases.montrer_faux()
+		var mot := _mot_dictee
+		var voix := _voix_dictee
+		var phrase := _ajouter(StyleJeu.texte("Regarde bien comment il s'écrit :", 32, StyleJeu.TEXTE_DOUX))
+		phrase.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_ajouter_animation(mot)
+		_lecture = func() -> void: Voix.dire(mot, voix)
+		Voix.dire_suite([[mot, voix]], _lancer_animation)
+	textes.append(cases.texte())
+	bouton_continuer.visible = true
+
+
+func _unhandled_input(evenement: InputEvent) -> void:
+	# Sur ordinateur : le vrai clavier tape aussi dans les cases.
+	if not visible or not en_dictee or revele or not evenement is InputEventKey:
+		return
+	var e := evenement as InputEventKey
+	if not e.pressed or e.echo:
+		return
+	if e.keycode == KEY_BACKSPACE:
+		_touche_dictee("EFFACER")
+	elif e.keycode == KEY_ENTER or e.keycode == KEY_KP_ENTER:
+		if not cases.saisie.is_empty():
+			valider()
+	elif e.unicode >= 32:
+		_touche_dictee(String.chr(e.unicode).to_lower())
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 # --- Révéler, puis s'évaluer --------------------------------------------------------------
 
 ## reveler() : la réponse, le cours, le mot animé ou la traduction ; puis les boutons de verdict.
 func reveler() -> void:
-	if not visible or revele or _indice < 0:
+	if not visible or revele or _indice < 0 or en_dictee:
 		return
 	var item: Dictionary = _liste["items"][_indice]
 	_preparer()
 	revele = true
+	Sons.jouer("reveler")
 	_lieu.text = "Rangé %s" % _nom_lieu if _nom_lieu != "" else ""
 	var lecon := false
 	match str(_liste.get("type", "")):
@@ -234,6 +374,10 @@ func donner_verdict(points: float) -> void:
 		animation.arreter()
 	visible = false
 	type_carte = ""
+	# « À revoir » (ou « Presque rien ») : un son neutre, jamais un son d'échec. La dictée l'a
+	# déjà joué à la validation.
+	if not en_dictee:
+		Sons.jouer("juste" if points >= 1.0 else "a_revoir")
 	verdict_donne.emit(points)
 
 
@@ -290,10 +434,11 @@ func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
 	_contenu.add_child(rangee)
 	if str(r.get("ligne_niveau", "")) != "":
 		_encadre_niveau(r)
-	if not r.get("monte", false) and not (r.get("coffre", {}) as Dictionary).is_empty():
-		# Mots sans faute : un coffre rare, sans niveau gagné.
+	if not r.get("monte", false) and not (r.get("coffres", []) as Array).is_empty():
+		# Mots sans faute : un coffre rare par paquet, sans niveau gagné.
 		var boite_coffre := _encadre(Color(1.0, 0.95, 0.78), OR)
-		_ligne_coffre(boite_coffre.get_child(0), r["coffre"])
+		for c: Dictionary in r["coffres"]:
+			_ligne_coffre(boite_coffre.get_child(0), c)
 	if not r["a_retravailler"].is_empty():
 		var boite := _encadre(Color(1.0, 0.94, 0.88), Color(0.95, 0.66, 0.4))
 		var dedans: VBoxContainer = boite.get_child(0)
@@ -314,7 +459,8 @@ func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
 	else:
 		var tout := _ajouter(StyleJeu.titre("Tout est là !", 40))
 		tout.add_theme_color_override("font_color", StyleJeu.VERT)
-	_montrer(SON_BRAVO)
+	# Liste Ninja : la montée scintillante ; niveau gagné : la petite fanfare ; sinon les étoiles.
+	_montrer("ninja" if r.get("ninja", false) else ("niveau" if r.get("monte", false) else "etoiles"))
 
 
 func _encadre(fond: Color, bord: Color) -> PanelContainer:
@@ -353,8 +499,8 @@ func _encadre_niveau(r: Dictionary) -> void:
 		var dore := StyleJeu.titre("Ta maison devient dorée !", 32)
 		dedans.add_child(dore)
 		textes.append(dore.text)
-	if not (r.get("coffre", {}) as Dictionary).is_empty():
-		_ligne_coffre(dedans, r["coffre"])
+	for c: Dictionary in r.get("coffres", []):
+		_ligne_coffre(dedans, c)
 
 
 func _ligne_coffre(dedans: VBoxContainer, c: Dictionary) -> void:

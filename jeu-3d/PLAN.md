@@ -19,7 +19,7 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 4 | Découvrir : objets à trouver, cartes, voix, pause, tableaux | ✅ fait dans le cloud (tests, budget, export, captures) ; reste l'essai sur l'iPad (voix iOS, sons, toucher) |
 | 3b | Corrections après le test de l'étape 3 sur l'iPad : emoji invisibles, éditeur à deux colonnes sans défilement de fenêtre, sélecteur de photos iOS natif (plugin compilé sur le Mac) | ✅ fait dans le cloud ; plugin compilé sur le Mac du premier coup (SDK iPhoneOS 27.2, 2 déc.) et inclus dans la version envoyée (ios-etape4) ; reste l'essai sur l'iPad |
 | 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | ✅ fait dans le cloud (90 tests, budget, export, captures), avec les retours de Damien (toucher en espace écran, visionneuse d'image, pincement de la caméra) ; reste l'essai sur l'iPad |
-| 6 | Atelier : habiller, accessoires, maquillage, étoiles | à faire |
+| 6 | Atelier : habiller, accessoires, maquillage, étoiles ; visage kawaii | 🔨 en cours |
 | 7 | Jeu libre : meubler sa maison, temps de jeu du jour | à faire |
 | 8 | Finitions, performances mesurées, réinstallation hebdomadaire | à faire |
 

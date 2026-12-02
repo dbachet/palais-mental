@@ -16,7 +16,7 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 1 | Personnage qui marche dans un village vide, sur l'iPad | ✅ fait, installé et testé sur l'iPad le 2 déc. 2026 (marche et course OK) |
 | 2 | Le village : 6 maisons, nature, entrer et sortir | ✅ fait dans le cloud (tests, budget, export) ; reste la mesure des images/s sur l'iPad |
 | 3 | Les listes : lecture du format, saisie dans le jeu, stockage | ✅ fait dans le cloud (tests, export) ; écart (Damien, 2 déc.) : listes saisies à la main dans le jeu comme dans l'app web, pas d'URL ; reste l'essai sur l'iPad |
-| 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |
+| 4 | Découvrir : objets à trouver, cartes, voix, pause, tableaux | 🔨 en cours |
 | 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | à faire |
 | 6 | Atelier : habiller, accessoires, maquillage, étoiles | à faire |
 | 7 | Jeu libre : meubler sa maison, temps de jeu du jour | à faire |

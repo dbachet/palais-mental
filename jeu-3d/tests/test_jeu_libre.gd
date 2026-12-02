@@ -370,6 +370,60 @@ func test_poser_sur_un_meuble_et_relire() -> void:
 	_remettre()
 
 
+## Retour iPad « la TV ne peut pas se mettre sur table » : la télévision se pose au doigt sur une
+## table basse, une table d'appoint ou une petite étagère (réduite, au-dessus du plateau, pas plus
+## large que la case), et toujours au sol ; relue à l'identique après une relance.
+func test_television_sur_une_table() -> void:
+	_rediriger()
+	Sauvegarde.ajouter_meuble("televisionVintage")
+	Sauvegarde.ajouter_meuble("televisionVintage")
+	Sauvegarde.ajouter_meuble("sideTable")
+	Sauvegarde.ajouter_meuble("bookcaseOpenLow")
+	var tele := "meuble:televisionVintage"
+	verifier(MaMaison.est_petit(tele), "la télévision est un petit objet (elle va sur un meuble)")
+	var principal: Node = await _principal_dans_ma_maison()
+	var m: MaMaison = principal.ma_maison
+	var cases := m.cases_utilisables(0)
+	var supports := {"offert:tableCoffee": cases[12], "meuble:sideTable": cases[20], "meuble:bookcaseOpenLow": cases[28]}
+	for cle: String in supports:
+		verifier(m.poser(cle, supports[cle]), "%s posé" % cle)
+	principal.ouvrir_decoration()
+	var d: Meubler = principal.meubler
+	await get_tree().process_frame
+	# Au doigt : la télévision choisie, puis le doigt sur le plateau de la table basse.
+	d.choisir(tele)
+	var table: Vector2i = supports["offert:tableCoffee"]
+	await _clic(d.ecran_de_case(table))
+	var t := m.objet_dessus(table)
+	verifier(t >= 0 and m.objets[t]["cle"] == tele and m.objets[t]["dessus"], "télévision posée sur la table basse")
+	for cle: String in supports:
+		var c: Vector2i = supports[cle]
+		if cle != "offert:tableCoffee":
+			verifier(m.place_libre(tele, c) == MaMaison.DESSUS and m.poser(tele, c), "télévision posée sur %s" % cle)
+		var i := m.objet_dessus(c)
+		if i < 0:
+			continue
+		# Au-dessus du plateau, pas plus large que la case, de la taille d'une petite télé.
+		var boite: AABB = m.transformation_de(i) * Assembleur.boite_modele(MaMaison.chemin_modele(tele))
+		var plateau := m.hauteur_dessus_meuble(cle)
+		verifier(boite.position.y >= plateau and boite.position.y < plateau + 0.02, "%s : la télé est sur le plateau (%.2f, %.2f)" % [cle, boite.position.y, plateau])
+		verifier(maxf(boite.size.x, boite.size.z) <= m.cote_case + 0.001 and boite.size.y > 0.15 and boite.size.y < 0.45,
+				"%s : taille raisonnable (%.2f × %.2f m)" % [cle, maxf(boite.size.x, boite.size.z), boite.size.y])
+	# Toujours au sol aussi (et plus grande qu'au-dessus d'un meuble).
+	verifier(m.poses(tele) == 3, "trois télévisions sur trois meubles (%d)" % m.poses(tele))
+	var sol: Vector2i = cases[36]
+	verifier(m.place_libre(tele, sol) == MaMaison.SOL and m.poser(tele, sol), "télévision posée au sol")
+	var au_sol: AABB = m.transformation_de(m.objet_en(sol)) * Assembleur.boite_modele(MaMaison.chemin_modele(tele))
+	verifier(au_sol.position.y < 0.02 and au_sol.size.y > 0.3, "au sol, grande (%.2f m)" % au_sol.size.y)
+	var attendu := m.objets.duplicate(true)
+	d.fermer()
+	principal.free()
+	principal = await _principal_dans_ma_maison()
+	verifier(principal.ma_maison.objets == attendu, "après la relance : les télévisions sur leurs meubles et au sol")
+	principal.free()
+	_remettre()
+
+
 func test_ranger_le_meuble_du_dessous() -> void:
 	_rediriger()
 	Sauvegarde.ajouter_au_sac("cupcake")

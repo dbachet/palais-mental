@@ -71,7 +71,8 @@ var maisons: Array[MaisonExterieure] = []
 var obstacles: Array[Dictionary] = []
 ## Ce sur quoi on s'assoit ou s'allonge (ActionsMaison) : [{ id (« banc:N », « transat:N »),
 ## action (« s_asseoir », « s_allonger »), modele, boite (AABB, repère du village), devant, tete,
-## dessus (hauteur de l'assise), taille (Vector2 : largeur, profondeur ou longueur), objet: -1 }].
+## dessus (hauteur de l'assise), taille (Vector2 : largeur, profondeur ou longueur), objet: -1 ; bancs : chemin et
+## modele_transformation, leur modèle tel que posé, pour le dessus réel de l'assise) }].
 var sieges: Array[Dictionary] = []
 
 var _cfg := ConfigFile.new()
@@ -399,8 +400,10 @@ func _construire_objets_de_ville() -> void:
 		_boite(p, demi, angle, 0.6)
 		# On s'y assoit face à la fontaine (le X local du banc pointe vers elle).
 		var devant := Vector3(vers.x, 0.0, vers.y)
+		var t_banc := Transform3D(base, Vector3(p.x, 0, p.y) - base * centre_modele)
+		# « chemin », « modele_transformation » : le dessus réel du banc (ActionsMaison.pose_assise()).
 		sieges.append({"id": "banc:%d" % sieges.size(), "action": "s_asseoir", "modele": "banc", "objet": -1,
-				"sur_meuble": false, "boite": Transform3D(base, Vector3(p.x, 0, p.y) - base * centre_modele) * boite_banc,
+				"sur_meuble": false, "boite": t_banc * boite_banc, "chemin": banc, "modele_transformation": t_banc,
 				"devant": devant, "tete": -devant, "dessus": boite_banc.end.y * echelle,
 				"taille": Vector2(boite_banc.size.z, boite_banc.size.x) * echelle})
 	for t: Array in _cfg.get_value("transats", "liste", []):

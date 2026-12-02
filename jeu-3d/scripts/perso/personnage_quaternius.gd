@@ -88,7 +88,8 @@ const ANIMATIONS := {
 }
 ## Actions du jeu libre (Ma maison : manger, s'asseoir, s'allonger, toucher un objet), jouées par
 ## jouer_action() : action -> animation. « allongee » : Idle (la fille est couchée par ActionsMaison),
-## avec PoseAllongee par-dessus (bassin, dos et jambes droits).
+## avec PoseAllongee par-dessus (bassin, dos et jambes droits) ; « assise » : Sitting_Idle, avec
+## PoseAssise par-dessus (mollets avancés selon le siège, ActionsMaison.pose_assise()).
 ## Les actions d'un coup (manger, interagir) reviennent seules au repos ; les autres attendent
 ## finir_action().
 const ACTIONS := {"manger": "Manger", "interagir": "Interact", "assise": "Sitting_Idle", "allongee": "Idle"}
@@ -148,7 +149,10 @@ var lecteur: AnimationPlayer
 var modificateur: ModificateurChibi
 ## Pose couchée (dos et jambes droits), active seulement pendant l'action « allongee ».
 var pose_allongee: PoseAllongee
+## Pose assise accordée au siège (mollets avancés), active seulement pendant l'action « assise ».
+var pose_assise: PoseAssise
 var _fondu_pose: Tween
+var _fondu_assise: Tween
 ## La source (« paysanne », « exploratrice ») de chaque emplacement.
 var pieces := {"haut": "paysanne", "bas": "paysanne", "chaussures": "paysanne"}
 ## Les accessoires portés : [[nom, couleur], …].
@@ -211,6 +215,11 @@ func assembler() -> bool:
 	pose_allongee.influence = 0.0
 	pose_allongee.active = false
 	squelette.add_child(pose_allongee)
+	pose_assise = PoseAssise.new()
+	pose_assise.name = "PoseAssise"
+	pose_assise.influence = 0.0
+	pose_assise.active = false
+	squelette.add_child(pose_assise)
 	definir_forme_tete(forme_tete)
 	_preparer_animations()
 	for partie in COULEURS_DEFAUT:
@@ -485,6 +494,7 @@ func jouer_action(action: String) -> bool:
 		return false
 	_etat = action
 	_poser_allongee(action == "allongee")
+	_poser_assise(action == "assise")
 	if lecteur == null:
 		return true
 	lecteur.play(ACTIONS[action], 0.2)
@@ -498,6 +508,7 @@ func finir_action() -> void:
 		return
 	_etat = "repos"
 	_poser_allongee(false)
+	_poser_assise(false)
 	if lecteur:
 		lecteur.play(ANIMATIONS["repos"], fondu)
 		lecteur.speed_scale = 1.0
@@ -505,22 +516,33 @@ func finir_action() -> void:
 
 ## Pose couchée (PoseAllongee) : en fondu de 0,2 s, comme l'animation.
 func _poser_allongee(oui: bool) -> void:
-	if pose_allongee == null:
-		return
-	if _fondu_pose and _fondu_pose.is_valid():
-		_fondu_pose.kill()
+	_fondu_pose = _fondre(pose_allongee, oui, _fondu_pose)
+
+
+## Pose assise (PoseAssise) : en fondu de 0,2 s, comme l'animation.
+func _poser_assise(oui: bool) -> void:
+	_fondu_assise = _fondre(pose_assise, oui, _fondu_assise)
+
+
+## Active (ou retire) le modificateur de pose `pose` en fondu de 0,2 s ; renvoie le nouveau fondu.
+func _fondre(pose: SkeletonModifier3D, oui: bool, fondu: Tween) -> Tween:
+	if pose == null:
+		return fondu
+	if fondu and fondu.is_valid():
+		fondu.kill()
 	if oui:
-		pose_allongee.active = true
-	elif not pose_allongee.active:
-		return
+		pose.active = true
+	elif not pose.active:
+		return null
 	if not is_inside_tree():
-		pose_allongee.influence = 1.0 if oui else 0.0
-		pose_allongee.active = oui
-		return
-	_fondu_pose = create_tween()
-	_fondu_pose.tween_property(pose_allongee, "influence", 1.0 if oui else 0.0, 0.2)
+		pose.influence = 1.0 if oui else 0.0
+		pose.active = oui
+		return null
+	var nouveau := create_tween()
+	nouveau.tween_property(pose, "influence", 1.0 if oui else 0.0, 0.2)
 	if not oui:
-		_fondu_pose.tween_callback(func() -> void: pose_allongee.active = false)
+		nouveau.tween_callback(func() -> void: pose.active = false)
+	return nouveau
 
 
 func en_action() -> bool:

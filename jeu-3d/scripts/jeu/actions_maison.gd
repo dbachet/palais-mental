@@ -8,7 +8,9 @@ extends Node3D
 ## - gourmandise : « Manger » ; elle la prend (elle disparaît de sa place), la porte à la bouche
 ##   (animation Manger, AnimationManger), trois bouchées avec un petit « croc » doux, la
 ##   gourmandise diminue dans sa main ; puis elle revient à sa place : rien n'est perdu ;
-## - chaise, fauteuil, chaise longue, pouf : « S'asseoir » (Sitting_Idle, posée sur le siège) ;
+## - chaise, fauteuil, chaise longue, pouf : « S'asseoir » (Sitting_Idle avec la pose PoseAssise :
+##   les cuisses sur le siège, les mollets qui pendent devant son bord ; place, hauteur et avancée
+##   des mollets prises sur le dessus réel du siège : pose_assise()) ;
 ## - lit : « S'allonger » (couchée sur le dos, la tête sur l'oreiller, Idle ralenti avec la pose
 ##   PoseAllongee : dos et jambes à plat ; place et hauteur prises au profil réel du lit : pose_allongee()) ;
 ## - lampe : « Allumer » / « Éteindre » (Interact, une lumière chaude s'allume ; 3 au plus, 2 dans
@@ -57,9 +59,38 @@ const MUSIQUE: PackedStringArray = ["radio", "speakerSmall", "speaker", "televis
 const SANS_ACTION: PackedStringArray = ["rugRound", "rugSquare", "rugRectangle", "rugRounded", "rugDoormat"]
 ## Les actions où elle reste (jusqu'à « Se lever ») ; les autres finissent seules.
 const TENUES: PackedStringArray = ["s_asseoir", "s_allonger"]
-## Fille chibi assise (Sitting_Idle) : hauteur des fesses au-dessus des pieds, et recul des
-## hanches derrière la position de la joueuse (m, mesurés sur PersonnageQuaternius).
-const ASSISE := {"fesses": 0.17, "recul": 0.23}
+## Fille chibi assise (Sitting_Idle et PoseAssise), mesurée sur PersonnageQuaternius (m, repère du
+## modèle : z vers son devant, y au-dessus de ses pieds debout ; retour iPad « les jambes passent à
+## travers le banc ou le fauteuil ») : « fesses » : le dessous des fesses et des cuisses ; « genou »,
+## « cheville » : (z, y) des articulations (le mollet tourne autour du genou, PoseAssise.mollets) ;
+## « recul » : le bassin est à tant derrière la position de la joueuse.
+const ASSISE := {"fesses": 0.192, "genou": Vector2(-0.034, 0.228), "cheville": Vector2(-0.026, -0.01), "recul": 0.235}
+## Le corps assis en boîtes (repère du modèle) : [z de l'arrière, z de l'avant, y du bas, demi-largeur] :
+## cuisses et fesses (la première : elle repose sur le siège), bas du dos, dos, épaules, bras,
+## avant-bras, mains, tête et cheveux. Rien du siège ne doit monter dans ces boîtes.
+## Le 5e nombre : de combien la demi-largeur diminue, par sinus de l'angle des bras rapprochés
+## (PoseAssise.bras ; mesuré : bras, avant-bras, mains).
+const CORPS_ASSIS := [[-0.285, -0.03, 0.192, 0.148, 0.0], [-0.3, -0.138, 0.285, 0.116, 0.0],
+		[-0.256, -0.133, 0.376, 0.085, 0.0], [-0.25, -0.105, 0.448, 0.125, 0.0], [-0.24, -0.14, 0.394, 0.166, 0.14],
+		[-0.236, -0.085, 0.288, 0.164, 0.13], [-0.115, 0.025, 0.264, 0.125, 0.24], [-0.25, 0.02, 0.577, 0.17, 0.0]]
+## Les bras essayés (radians, PoseAssise.bras) : comme dans Sitting_Idle, puis un peu rapprochés du
+## corps (entre les accoudoirs serrés de la chaise longue).
+const BRAS_ASSIS: Array[float] = [0.0, 0.15]
+## Le bas des jambes (repère du modèle, Sitting_Idle) : points du mollet (z, y), tournés autour du genou,
+## et du pied (z, y), qui suit la cheville en restant à plat ; demi-largeur des deux jambes.
+const MOLLETS_ASSIS: Array[Vector2] = [Vector2(-0.093, 0.19), Vector2(-0.093, 0.13), Vector2(-0.093, 0.07),
+		Vector2(-0.093, 0.01), Vector2(0.011, 0.19), Vector2(0.011, 0.1), Vector2(0.011, 0.01), Vector2(-0.04, -0.017)]
+const PIEDS_ASSIS: Array[Vector2] = [Vector2(-0.058, -0.06), Vector2(0.0, -0.06), Vector2(0.05, -0.06), Vector2(0.093, -0.058),
+		Vector2(-0.058, 0.03), Vector2(0.093, -0.028), Vector2(0.045, 0.03)]
+const LARGEUR_JAMBES := 0.18
+## Pas (m) de la carte du dessus d'un siège (assise), et sa demi-largeur autour du milieu du siège.
+const PAS_CARTE := 0.01
+const DEMI_CARTE := 0.24
+## Jeu (m) gardé entre le corps et le siège, au-dessus et en arrière (dossier), et au-dessus du sol.
+const JEU_ASSISE := 0.006
+## Les mollets avancent au plus de tant (radians), par pas de PAS_MOLLETS.
+const MOLLETS_MAX := 1.5
+const PAS_MOLLETS := 0.0873
 ## Allongée (PoseAllongee : dos et jambes droits), mesurés sur la fille chibi couchée (m) :
 ## « dos » : hauteur du repère du modèle (ses pieds) au-dessus du matelas pour que le dos, les
 ## jambes et les talons le frôlent ; « taille » : des pieds au haut de la tête ; « tete » : de la
@@ -111,7 +142,8 @@ var portee := PORTEE
 ## ma_maison.objets, -1 pour un meuble fixe), et pour certains : taille (Vector2 : largeur sur le
 ## côté, profondeur vers le devant ; lit et transat : largeur, longueur vers la tête ; pour un
 ## meuble tourné, la boîte alignée sur les axes serait trop grande), support (AABB du meuble qui
-## porte la bonbonnière : elle se place devant lui) }].
+## porte la bonbonnière : elle se place devant lui) ; sièges : chemin et modele_transformation (leur
+## modèle tel que posé, pour le dessus réel : carte_siege()), et carte, calculée à la première assise }].
 var elements: Array[Dictionary] = []
 ## L'action en cours (« manger », « s_asseoir »…, "" : aucune) et son élément.
 var action := ""
@@ -245,6 +277,8 @@ func _elements_ma_maison() -> void:
 		e["dessus"] = (e["boite"] as AABB).end.y
 		if a == "s_asseoir":
 			e["dessus"] = ma_maison.hauteur_dessus_meuble(o["cle"]) + (ma_maison.hauteur_dessus(o["case"]) if o["dessus"] else 0.0)
+			e["chemin"] = MaMaison.chemin_modele(o["cle"])
+			e["modele_transformation"] = t
 		elements.append(e)
 	for m: Dictionary in interieur.meubles:
 		if not interieur.bonbonniere.is_empty() and m["boite"] == interieur.bonbonniere["support"]:
@@ -260,6 +294,9 @@ func _elements_ma_maison() -> void:
 			e["dessus"] = _dessus_fixe(boite)
 		if a == "s_allonger":
 			e["profil"] = _profil_fixe(e, str(m["modele"]), t)
+		if a == "s_asseoir":
+			e["chemin"] = Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
+			e["modele_transformation"] = m["modele_transformation"]
 		elements.append(e)
 
 
@@ -363,6 +400,179 @@ static func pose_allongee(e: Dictionary) -> Dictionary:
 		a += PAS_PROFIL
 	return {"pieds": centre + tete * (sommet - ALLONGEE["taille"]), "dessus": dessus, "relever": minf(relever, RELEVER_MAX),
 			"sommet": sommet, "nuque": nuque}
+
+
+## La carte du dessus réel du siège `e` (ses triangles, comme les cases de Décorer), dans son propre
+## repère : rangées le long de son devant (du dos vers le devant), colonnes sur le côté (DEMI_CARTE de
+## part et d'autre du milieu), tous les PAS_CARTE ; 0 là où il n'y a rien (le sol).
+## { carte (PackedFloat32Array), rangees, colonnes, debut (distance au milieu de la 1re rangée) }.
+## Calculée une fois par siège (gardée dans `e`).
+static func carte_siege(e: Dictionary) -> Dictionary:
+	if e.has("carte"):
+		return e["carte"]
+	var devant: Vector3 = e["devant"]
+	var cote := devant.cross(Vector3.UP).normalized()
+	var b: AABB = e["boite"]
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	var profondeur := dimensions(e).y
+	var debut := -profondeur * 0.5 - PAS_CARTE
+	var rangees := int(ceil((profondeur + PAS_CARTE * 2.0) / PAS_CARTE)) + 1
+	var colonnes := int(round(DEMI_CARTE * 2.0 / PAS_CARTE)) + 1
+	var carte := PackedFloat32Array()
+	carte.resize(rangees * colonnes)
+	carte.fill(0.0)
+	var tris := MaMaison._triangles_modele(str(e.get("chemin", "")))
+	var t: Transform3D = e.get("modele_transformation", Transform3D.IDENTITY)
+	# Chaque triangle, dans le repère du siège (a : vers le devant, c : sur le côté), est tramé sur
+	# les cases qu'il couvre (le plus haut l'emporte).
+	for k in range(0, tris.size() - 2, 3):
+		var p: Array[Vector3] = []
+		for q in 3:
+			var monde := t * tris[k + q]
+			var v := monde - centre
+			p.append(Vector3(v.dot(devant), monde.y, v.dot(cote)))
+		var a0 := int(floor((minf(p[0].x, minf(p[1].x, p[2].x)) - debut) / PAS_CARTE))
+		var a1 := int(ceil((maxf(p[0].x, maxf(p[1].x, p[2].x)) - debut) / PAS_CARTE))
+		var c0 := int(floor((minf(p[0].z, minf(p[1].z, p[2].z)) + DEMI_CARTE) / PAS_CARTE))
+		var c1 := int(ceil((maxf(p[0].z, maxf(p[1].z, p[2].z)) + DEMI_CARTE) / PAS_CARTE))
+		if a1 < 0 or a0 >= rangees or c1 < 0 or c0 >= colonnes:
+			continue
+		var v0 := Vector2(p[1].x - p[0].x, p[1].z - p[0].z)
+		var v1 := Vector2(p[2].x - p[0].x, p[2].z - p[0].z)
+		var den := v0.x * v1.y - v1.x * v0.y
+		if absf(den) < 1e-9:
+			continue
+		for ia in range(maxi(a0, 0), mini(a1, rangees - 1) + 1):
+			for ic in range(maxi(c0, 0), mini(c1, colonnes - 1) + 1):
+				var v2 := Vector2(debut + ia * PAS_CARTE - p[0].x, -DEMI_CARTE + ic * PAS_CARTE - p[0].z)
+				var u := (v2.x * v1.y - v1.x * v2.y) / den
+				var w := (v0.x * v2.y - v2.x * v0.y) / den
+				if u < -1e-4 or w < -1e-4 or u + w > 1.0001:
+					continue
+				var y := p[0].y + u * (p[1].y - p[0].y) + w * (p[2].y - p[0].y)
+				var i := ia * colonnes + ic
+				carte[i] = maxf(carte[i], y)
+	var resultat := {"carte": carte, "rangees": rangees, "colonnes": colonnes, "debut": debut}
+	e["carte"] = resultat
+	return resultat
+
+
+## Le profil du siège (carte_siege()) sur une bande de `demi` m de part et d'autre de son milieu : la
+## hauteur la plus haute de chaque rangée.
+static func _bande(carte: Dictionary, demi: float) -> PackedFloat32Array:
+	var colonnes: int = carte["colonnes"]
+	var milieu := colonnes / 2
+	var n := mini(int(ceil(demi / PAS_CARTE)), milieu)
+	var c: PackedFloat32Array = carte["carte"]
+	var bande := PackedFloat32Array()
+	bande.resize(int(carte["rangees"]))
+	for ia in bande.size():
+		var h := 0.0
+		for ic in range(milieu - n, milieu + n + 1):
+			h = maxf(h, c[ia * colonnes + ic])
+		bande[ia] = h
+	return bande
+
+
+## Le plus haut du profil `bande` entre `a0` et `a1` (m, vers le devant du siège) ; 0 hors du siège.
+static func _plus_haut(carte: Dictionary, bande: PackedFloat32Array, a0: float, a1: float) -> float:
+	var debut: float = carte["debut"]
+	var i0 := maxi(int(floor((a0 - debut) / PAS_CARTE)), 0)
+	var i1 := mini(int(ceil((a1 - debut) / PAS_CARTE)), bande.size() - 1)
+	var h := 0.0
+	for i in range(i0, i1 + 1):
+		h = maxf(h, bande[i])
+	return h
+
+
+## Le plus bas du profil `bande` entre `a0` et `a1` (m) ; 0 hors du siège.
+static func _plus_bas(carte: Dictionary, bande: PackedFloat32Array, a0: float, a1: float) -> float:
+	var debut: float = carte["debut"]
+	var i0 := int(floor((a0 - debut) / PAS_CARTE))
+	var i1 := int(ceil((a1 - debut) / PAS_CARTE))
+	var h := INF
+	for i in range(i0, i1 + 1):
+		h = minf(h, bande[i] if i >= 0 and i < bande.size() else 0.0)
+	return h
+
+
+## Comment elle s'assoit sur `e` (repère de la pièce) : `place` (au sol, sous ses pieds debout),
+## `hauteur` (du modèle : ses pieds debout), `mollets` et `bras` (PoseAssise), `assise` (le dessus
+## sous ses cuisses) et `ecart` (m : le plus qu'une partie du corps entre dans le siège ; 0 ou moins :
+## rien). Sur la carte du dessus réel du siège, on cherche la pose la plus simple (bras comme dans
+## Sitting_Idle, puis rapprochés ; mollets verticaux si possible, puis avancés), puis la plus au fond :
+## les cuisses posées sur l'assise (pas sur le dossier), le dos devant le dossier, les bras au-dessus
+## des accoudoirs ou entre eux, les mollets devant le bord du siège (ou au-dessus d'un repose-jambes),
+## les pieds au-dessus du sol.
+static func pose_assise(e: Dictionary) -> Dictionary:
+	var carte := carte_siege(e)
+	var bandes := {}
+	var jambes := _bande(carte, LARGEUR_JAMBES)
+	var milieu := _bande(carte, 0.1)
+	# L'assise : le dessus au milieu du siège (pas le haut du dossier ni des accoudoirs).
+	var niveau := _plus_haut(carte, milieu, -0.1, 0.1)
+	var profondeur := dimensions(e).y
+	var cuisses: Array = CORPS_ASSIS[0]
+	var cuisses_bande := _bande(carte, cuisses[3])
+	var meilleur := {}
+	for bras: float in BRAS_ASSIS:
+		# Les boîtes du haut du corps (bras rapprochés : moins larges) et le profil sous chacune.
+		var boites: Array = []
+		for k in range(1, CORPS_ASSIS.size()):
+			var boite: Array = CORPS_ASSIS[k]
+			var demi: float = snappedf(boite[3] - boite[4] * sin(bras), 0.001)
+			if not bandes.has(demi):
+				bandes[demi] = _bande(carte, demi)
+			boites.append([boite[0], boite[1], boite[2], bandes[demi]])
+		var mollets := 0.0
+		while mollets <= MOLLETS_MAX + 0.001:
+			var points := _bas_des_jambes(mollets)
+			var s := -profondeur * 0.5
+			while s <= profondeur * 0.5 + 0.3:
+				var assise := _plus_haut(carte, cuisses_bande, s + cuisses[0], s + cuisses[1])
+				var bassin := _plus_bas(carte, milieu, s - ASSISE["recul"] - 0.05, s - ASSISE["recul"] + 0.03)
+				# Assise sur le siège : son dessus partout sous les fesses, pas plus haut que l'assise du milieu.
+				if assise > 0.1 and assise <= niveau + 0.03 and bassin >= assise - 0.02:
+					var hauteur: float = assise - ASSISE["fesses"] + JEU_ASSISE * 0.5
+					var ecart := -INF
+					for boite: Array in boites:
+						var h := _plus_haut(carte, boite[3], s + boite[0] - JEU_ASSISE, s + boite[1])
+						ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + boite[2]))
+					for p in points:
+						var h := maxf(_plus_haut(carte, jambes, s + p.x - JEU_ASSISE, s + p.x + JEU_ASSISE), 0.0)
+						ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + p.y))
+					if meilleur.is_empty() or ecart < meilleur["ecart"] - 0.001:
+						meilleur = {"s": s, "hauteur": hauteur, "mollets": mollets, "bras": bras, "assise": assise, "ecart": ecart}
+					if ecart <= 0.0:
+						return _pose_assise_trouvee(e, meilleur)
+				s += 0.01
+			mollets += PAS_MOLLETS
+	if meilleur.is_empty():
+		# Rien qui ressemble à une assise (ne devrait pas arriver) : l'ancienne place, au milieu.
+		meilleur = {"s": ASSISE["recul"], "hauteur": float(e["dessus"]) - ASSISE["fesses"], "mollets": 0.0, "bras": 0.0,
+				"assise": float(e["dessus"]), "ecart": 0.0}
+	return _pose_assise_trouvee(e, meilleur)
+
+
+## Les points du bas des jambes (repère du modèle, (z, y)) quand les mollets avancent de `mollets`
+## radians autour du genou (PoseAssise) : le mollet tourne, le pied suit la cheville en restant à plat.
+static func _bas_des_jambes(mollets: float) -> Array[Vector2]:
+	var genou: Vector2 = ASSISE["genou"]
+	var cheville: Vector2 = ASSISE["cheville"]
+	var points: Array[Vector2] = []
+	for p in MOLLETS_ASSIS:
+		points.append(genou + (p - genou).rotated(mollets))
+	var cheville_tournee := genou + (cheville - genou).rotated(mollets)
+	for p in PIEDS_ASSIS:
+		points.append(cheville_tournee + p - cheville)
+	return points
+
+
+static func _pose_assise_trouvee(e: Dictionary, m: Dictionary) -> Dictionary:
+	var b: AABB = e["boite"]
+	var r := m.duplicate()
+	r["place"] = Vector3(b.get_center().x, 0.0, b.get_center().z) + (e["devant"] as Vector3) * float(m["s"])
+	return r
 
 
 static func _horizontal(v: Vector3) -> Vector3:
@@ -486,10 +696,14 @@ func utiliser(k: int) -> bool:
 	_avant = to_local(joueuse.global_position)
 	match action:
 		"s_asseoir":
-			var devant: Vector3 = element["devant"]
-			var siege := centre + devant * ASSISE["recul"]
-			_placer(Vector3(siege.x, sol, siege.z), devant, Vector3(0, float(element["dessus"]) - ASSISE["fesses"] - sol, 0), 0.0)
+			var pose := pose_assise(element)
+			var place: Vector3 = pose["place"]
+			_placer(Vector3(place.x, sol, place.z), element["devant"], Vector3(0, float(pose["hauteur"]) - sol, 0), 0.0)
 			_animer("assise")
+			var personnage := _personnage()
+			if personnage and personnage.pose_assise:
+				personnage.pose_assise.mollets = pose["mollets"]
+				personnage.pose_assise.bras = pose["bras"]
 			_jouer("bouton")
 		"s_allonger":
 			var tete: Vector3 = element["tete"]

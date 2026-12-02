@@ -67,7 +67,11 @@ extends SceneTree
 ##                                       joueuse se sert du premier objet de ce genre (ActionsMaison)
 ##                                       Aussi « bonbon » (maison avec une bonbonnière, avec entrer=2)
 ##                                       et, dans le village, « s_asseoir » (bancs) et « s_allonger » (transats)
-##   siege=banc:3                        …l'élément de cet identifiant (bancs « banc:N », transats « transat:N »)
+##   siege=banc:3                        …l'élément de cet identifiant (bancs « banc:N », transats « transat:N »,
+##                                       « fixe:fauteuil », ou la clé d'un objet posé, ex. « meuble:loungeChair »)
+##   poser=meuble:loungeChair,offert:tableCoffee+meuble:televisionVintage   Ma maison : pose ces objets (donnés
+##                                       s'il le faut) sur des cases libres près du milieu de la grande pièce ;
+##                                       « a+b » : b posé sur a
 ##   apres=1.0                           …et la capture est prise 1 s après (temps du jeu) ; -1 : elle
 ##                                       s'approche seulement (le gros bouton propose l'action)
 ##   face=20                             …caméra devant elle (20° de côté), sans recentrage
@@ -87,7 +91,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
 		"meublee2": "", "piece": "", "passage": "",
-		"voix_simulees": "0", "maison": "", "tourne": "", "siege": ""}
+		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": ""}
 
 
 func _initialize() -> void:
@@ -268,7 +272,7 @@ func _utiliser(principal: Node) -> void:
 		var e: Dictionary = actions.elements[k]
 		if e["action"] != _options["utiliser"]:
 			continue
-		if _options["siege"] != "" and e["id"] != _options["siege"]:
+		if _options["siege"] != "" and e["id"] != _options["siege"] and not str(e["id"]).begins_with(_options["siege"] + "@"):
 			continue
 		var b: AABB = e.get("support", e["boite"])
 		var devant: Vector3 = e["devant"]
@@ -307,7 +311,7 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 		principal.demander_entree(6)
 		return
 	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1" and _options["empiler"] != "1" \
-			and _options["meublee2"] == "" and _options["piece"] == "" and _options["passage"] == "":
+			and _options["meublee2"] == "" and _options["piece"] == "" and _options["passage"] == "" and _options["poser"] == "":
 		return
 	await principal.entrer(6)
 	var m = principal.ma_maison
@@ -325,6 +329,8 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 		_meubler_chambre(m, int(_options["meublee2"]))
 	if _options["empiler"] == "1":
 		_empiler(m, sauvegarde)
+	if _options["poser"] != "":
+		_poser(m, sauvegarde)
 	if _options["piece"] != "" or _options["passage"] != "":
 		await _placer_dans_ma_maison(principal)
 	if _options["decorer"] == "1":
@@ -421,6 +427,24 @@ func _empiler(m: Node, sauvegarde: Node) -> void:
 		k += 3
 	if not m.dessus_fixes.is_empty():
 		m.poser("objet:watermelon", m.dessus_fixes.keys()[0], 0)
+
+
+## Pose les objets de l'option « poser » (donnés s'il le faut) sur des cases libres près du milieu de
+## la grande pièce ; « a+b » : b sur a.
+func _poser(m: Node, sauvegarde: Node) -> void:
+	for groupe: String in str(_options["poser"]).split(","):
+		var cles := groupe.split("+")
+		for cle in cles:
+			var gi: PackedStringArray = cle.split(":")
+			if gi[0] == "meuble":
+				sauvegarde.donnees["meubles"][gi[1]] = maxi(1, int(sauvegarde.donnees["meubles"].get(gi[1], 0)))
+		sauvegarde.enregistrer()
+		var meilleure := Vector2i(-1, -1)
+		for c: Vector2i in m.cases_utilisables(0):
+			if m.case_libre(c) and (meilleure.x < 0 or m.centre_case(c).length() < m.centre_case(meilleure).length()):
+				meilleure = c
+		for cle in cles:
+			m.poser(cle, meilleure, 0)
 
 
 ## Fait défiler la liste de `dt` (DefilementTactile) de la valeur de l'option « defiler ».

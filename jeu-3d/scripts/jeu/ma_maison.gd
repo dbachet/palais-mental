@@ -47,9 +47,11 @@ const DESSUS := 1
 ## Les meubles (modèles du Furniture Kit) dont le dessus porte un petit objet, posés ou fixes.
 const SUPPORTS: PackedStringArray = ["tableCoffee", "sideTable", "bookcaseOpenLow", "loungeSofaOttoman",
 		"bedSingle", "bedDouble", "desk", "table", "tableRound", "cabinetBed", "cabinetBedDrawer"]
-## Les petits meubles qui se posent sur un meuble (les gourmandises aussi, toutes).
+## Les petits meubles qui se posent sur un meuble (les gourmandises aussi, toutes). Les télévisions
+## aussi (retour iPad : « la TV ne peut pas se mettre sur table ») : au sol, ou sur une table, une
+## étagère basse… (réduites comme les autres petits meubles posés dessus : EMPRISE_DESSUS).
 const PETITS: PackedStringArray = ["books", "plantSmall1", "plantSmall2", "plantSmall3", "lampRoundTable",
-		"lampSquareTable", "radio", "pillow", "speakerSmall"]
+		"lampSquareTable", "radio", "pillow", "speakerSmall", "televisionVintage", "televisionModern"]
 ## Taille d'une gourmandise sur un meuble (m), et part de la case prise par un petit meuble posé
 ## dessus (vu de haut), agrandi au plus de ECHELLE_DESSUS_MAX (comme les meubles des maisons).
 const TAILLE_OBJET_DESSUS := 0.3

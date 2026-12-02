@@ -23,6 +23,12 @@ const PHRASES_ESSAI := {
 }
 ## Repli sans voix : délai avant la suite (speakWord() : setTimeout(onEndCallback, 500)).
 const DELAI_SANS_VOIX := 0.5
+## Réchauffage du moteur de la voix au démarrage (retour iPad après l'étape 8) : délai après le
+## lancement, et le texte dit à volume 0.
+const DELAI_PRECHAUFFAGE := 0.8
+const TEXTE_PRECHAUFFAGE := "a"
+## Écart minimal entre le départ d'un son du jeu et celui de la voix (s).
+const ECART_SON: float = preload("res://scripts/autoload/sons.gd").ECART_VOIX
 
 ## Vrai si la synthèse vocale peut être utilisée ici.
 var disponible := false
@@ -33,6 +39,10 @@ var journal: Array[Dictionary] = []
 var voix_simulees: Array = []
 ## Ce qui aurait été envoyé au système avec des voix simulées : [{ "texte", "voix", "debit" }].
 var envoyes: Array[Dictionary] = []
+## L'attente (s) du dernier énoncé après le départ d'un son (attente_avant_parole()), pour les tests.
+var derniere_attente := 0.0
+## Vrai quand le moteur de la voix a été réchauffé (un énoncé muet au démarrage).
+var prechauffee := false
 
 var _voix_par_langue := {}
 var _prochain_id := 1
@@ -48,6 +58,28 @@ func _ready() -> void:
 	if disponible:
 		DisplayServer.tts_set_utterance_callback(DisplayServer.TTS_UTTERANCE_ENDED, _fin_utterance)
 		DisplayServer.tts_set_utterance_callback(DisplayServer.TTS_UTTERANCE_CANCELED, _fin_utterance)
+		get_tree().create_timer(DELAI_PRECHAUFFAGE, true).timeout.connect(prechauffer)
+
+
+## Retour iPad après l'étape 8 : la toute première phrase d'AVSpeechSynthesizer démarre le moteur
+## de la voix et active la session audio partagée avec les sons du jeu ; arrivée en même temps que
+## le « kling » de la première carte, elle le faisait bégayer. On dit donc, peu après le lancement
+## (pendant qu'on regarde le village, sans aucun son), un énoncé muet (volume 0) : le moteur et
+## la session sont prêts avant la première carte. Rien si une phrase a déjà été demandée.
+func prechauffer() -> void:
+	if prechauffee or not disponible or not voix_simulees.is_empty() or not _suites.is_empty():
+		return
+	prechauffee = true
+	var voix := voix_pour("fr-FR")
+	if voix != "":
+		DisplayServer.tts_speak(TEXTE_PRECHAUFFAGE, voix, 0, 1.0, 1.0, 0, false)
+
+
+## Secondes qu'un énoncé doit attendre pour ne pas démarrer en même temps qu'un son du jeu (le
+## départ du son, puis la voix, jamais dans la même image) : `depuis_son` = secondes depuis le
+## départ du dernier son (Sons.depuis_dernier_son()).
+static func attente_avant_parole(depuis_son: float) -> float:
+	return maxf(0.0, ECART_SON - depuis_son)
 
 
 func _systeme_a_une_voix() -> bool:
@@ -239,10 +271,18 @@ func _dire_depuis(textes: Array, i: int, fin: Callable, jeton: int) -> void:
 	var id := _prochain_id
 	_prochain_id += 1
 	_suites[id] = suite
+	var attente := attente_avant_parole(Sons.depuis_dernier_son())
+	derniere_attente = attente
 	if not voix_simulees.is_empty():
 		envoyes.append({"texte": texte, "voix": voix, "debit": debit()})
 		_fin_utterance(id)
 		return
+	prechauffee = true
+	if attente > 0.0:
+		# Un son vient de partir (le « kling » de la carte) : la voix démarre juste après.
+		await get_tree().create_timer(attente, true).timeout
+		if jeton != _jeton or not _suites.has(id):
+			return
 	DisplayServer.tts_speak(texte, voix, 100, 1.0, debit(), id, false)
 	# Filet de sécurité : si le système ne signale jamais la fin, on continue quand même.
 	get_tree().create_timer(2.0 + texte.length() * 0.12, true).timeout.connect(func() -> void:

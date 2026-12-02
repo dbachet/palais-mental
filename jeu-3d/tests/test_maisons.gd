@@ -102,3 +102,63 @@ func test_reperes_des_cachettes_caches_par_defaut() -> void:
 	interieur.afficher_reperes(true)
 	verifier(reperes.visible, "on peut les afficher")
 	interieur.free()
+
+
+## Retour iPad après l'étape 8 : « un vide entre les murs et le toit ». Pour les deux toits, le
+## dessous du toit touche (ou chevauche de peu) le haut des murs tout le long du tour de la
+## maison, le toit couvre les murs, et le pied de la cheminée est caché dans le toit.
+func test_toits_poses_sur_les_murs() -> void:
+	var dossier := MaisonExterieure.DOSSIER
+	var e := MaisonExterieure.ECHELLE
+	var haut_murs := 0.0
+	var murs := AABB()
+	for modele in ["wall", "wall-door", "wall-window-shutters"]:
+		var b := Assembleur.boite_modele(dossier + modele + ".glb")
+		haut_murs = maxf(haut_murs, b.end.y * e)
+	verifier_proche(haut_murs, MaisonExterieure.HAUT_MURS * e, 0.001, "les murs du kit font une tuile de haut")
+	var demi := MaisonExterieure.demi_emprise()
+	# Épaisseur des murs : 0,1 tuile, du bord extérieur vers l'intérieur.
+	var epaisseur := 0.1 * e
+	for toit in ["pignon", "pointu"]:
+		var modele := MaisonExterieure.modele_toit(toit)
+		var t := MaisonExterieure.transformation_toit(toit)
+		var tris := MaisonExterieure.triangles_modele(dossier + modele + ".glb", t)
+		verifier(tris.size() > 30, "%s : triangles du toit lus" % toit)
+		var boite := AABB(tris[0], Vector3.ZERO)
+		for p in tris:
+			boite = boite.expand(p)
+		verifier(boite.position.x <= -demi.x and boite.end.x >= demi.x and boite.position.z <= -demi.y and boite.end.z >= demi.y,
+				"%s : le toit couvre les murs (AABB %s)" % [toit, boite])
+		verifier(boite.position.y <= haut_murs + 0.001, "%s : le bas du toit (%.3f) touche le haut des murs (%.3f)" % [toit, boite.position.y, haut_murs])
+		# Tout le tour, dans l'épaisseur des murs : la première face du toit au-dessus du mur est à
+		# sa hauteur (au plus 1 mm au-dessus, au plus 5 cm dedans).
+		var pires := Vector2(INF, -INF)
+		var trous := 0
+		for k in 48:
+			var f := (k + 0.5) / 48.0 * 2.0 - 1.0
+			for d in [0.02, epaisseur * 0.5, epaisseur - 0.02]:
+				for p: Vector2 in [Vector2(f * (demi.x - d), demi.y - d), Vector2(f * (demi.x - d), -demi.y + d),
+						Vector2(demi.x - d, f * (demi.y - d)), Vector2(-demi.x + d, f * (demi.y - d))]:
+					var y := MaisonExterieure.traversees_verticale(tris, p.x, p.y).x
+					if y == INF:
+						trous += 1
+						continue
+					pires.x = minf(pires.x, y)
+					pires.y = maxf(pires.y, y)
+		verifier(trous == 0, "%s : le toit est au-dessus de tout le tour des murs (%d trous)" % [toit, trous])
+		verifier(pires.y <= haut_murs + 0.001, "%s : aucun vide entre murs et toit (dessous du toit jusqu'à %.3f m, murs %.3f m)" % [toit, pires.y, haut_murs])
+		verifier(pires.x >= haut_murs - 0.05, "%s : le toit n'est pas enfoncé dans les murs (%.3f m)" % [toit, pires.x])
+		# Cheminée : son pied est sous la pente, à ses quatre coins.
+		var b_ch := Assembleur.boite_modele(dossier + "chimney.glb")
+		var s := MaisonExterieure.ECHELLE_CHEMINEE
+		var pied := MaisonExterieure.PIED_CHEMINEE
+		for coin in [Vector2(b_ch.position.x, b_ch.position.z), Vector2(b_ch.end.x, b_ch.position.z),
+				Vector2(b_ch.position.x, b_ch.end.z), Vector2(b_ch.end.x, b_ch.end.z)]:
+			var c: Vector2 = (Vector2(pied.x, pied.z) + coin * s) * e
+			var dessus := MaisonExterieure.traversees_verticale(tris, c.x, c.y).y
+			verifier(dessus > pied.y * e + 0.1, "%s : le pied de la cheminée est caché dans le toit (%s : toit %.2f m, pied %.2f m)" % [toit, c, dessus, pied.y * e])
+	# Les six maisons du village utilisent ces deux toits (et rien d'autre).
+	var cfg := ConfigFile.new()
+	cfg.load("res://donnees/village.cfg")
+	for n in range(1, 7):
+		verifier(cfg.get_value("maison_%d" % n, "toit_modele", "pignon") in ["pignon", "pointu"], "maison %d : toit connu" % n)

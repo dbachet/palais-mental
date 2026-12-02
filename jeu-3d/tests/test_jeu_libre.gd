@@ -512,7 +512,6 @@ func test_defilement_au_doigt_atelier() -> void:
 	var principal: Node = await _principal_dans_ma_maison()
 	principal.ouvrir_atelier()
 	var a: Atelier = principal.atelier
-	a.tourner = false
 	a.montrer_onglet("vetements")
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -537,6 +536,112 @@ func test_defilement_au_doigt_atelier() -> void:
 	await get_tree().process_frame
 	verifier(a.selection != selection_avant and not a.selection.is_empty(), "atelier : un toucher court essaie la carte (%s)" % [a.selection])
 	a.fermer()
+	principal.free()
+	_remettre()
+
+
+## Retour iPad après l'étape 8 : à l'atelier, la fille est immobile et de face ; glisser le doigt
+## sur elle (à gauche, hors du panneau) la fait tourner, avec un peu d'élan ; « De face » la remet
+## de face ; la liste du panneau défile toujours au doigt sans la faire tourner.
+func test_tourner_la_fille_au_doigt_atelier() -> void:
+	_rediriger()
+	var principal: Node = await _principal_dans_ma_maison()
+	principal.ouvrir_atelier()
+	var a: Atelier = principal.atelier
+	a.montrer_onglet("vetements")
+	for i in 30:
+		await get_tree().process_frame
+	verifier(a.angle() == 0.0, "à l'ouverture : de face, immobile (%.3f rad après 30 images)" % a.angle())
+	verifier(not a.bouton_face.visible, "« De face » caché quand elle est déjà de face")
+	var ecran := get_viewport().get_visible_rect().size
+	var panneau := a.get_node("Panneau") as Control
+	var sur_elle := Vector2(panneau.get_global_rect().position.x * 0.3, ecran.y * 0.45)
+	verifier(a.sur_zone_rotation(sur_elle), "la zone de la fille (à gauche) fait tourner")
+	verifier(not a.sur_zone_rotation(panneau.get_global_rect().get_center()), "le panneau ne fait pas tourner")
+	# Un toucher court sur elle ne la tourne pas.
+	_doigt("appui", sur_elle)
+	_doigt("glisse", sur_elle + Vector2(3, 1), Vector2(3, 1))
+	_doigt("lacher", sur_elle + Vector2(3, 1))
+	await get_tree().process_frame
+	verifier(a.angle() == 0.0, "un toucher court ne la tourne pas")
+	# Glisser lentement de 250 unités vers la droite (en s'arrêtant avant de lâcher) : elle tourne
+	# d'environ 250 × RADIANS_PAR_UNITE, son devant vers la droite, et s'arrête (pas d'élan).
+	var echelle := ecran.y / 820.0
+	var p := sur_elle
+	verifier(a.sur_zone_rotation(sur_elle + Vector2(250.0 * echelle, 0)), "le glissé reste sur la zone de la fille")
+	_doigt("appui", p)
+	for i in 10:
+		p += Vector2(25.0 * echelle, 0)
+		_doigt("glisse", p, Vector2(25.0 * echelle, 0))
+		await get_tree().process_frame
+	var attendu := 250.0 * Atelier.RADIANS_PAR_UNITE
+	verifier(absf(a.angle() - attendu) < 0.05, "glisser de 250 la tourne de %.2f rad (%.2f)" % [attendu, a.angle()])
+	var t0 := Time.get_ticks_msec()
+	var images := 0
+	while Time.get_ticks_msec() - t0 < 120 or images < 4:
+		await get_tree().process_frame
+		images += 1
+	_doigt("lacher", p)
+	var au_lacher := a.angle()
+	for i in 5:
+		await get_tree().process_frame
+	verifier(absf(a.angle() - au_lacher) < 0.001, "doigt arrêté avant le lâcher : pas d'élan")
+	verifier(a.bouton_face.visible, "tournée : « De face » apparaît")
+	# Glisser vite vers la gauche et lâcher : un peu d'élan, qui s'éteint doucement.
+	p = sur_elle + Vector2(100.0 * echelle, 0)
+	verifier(a.sur_zone_rotation(p), "toujours sur la zone de la fille")
+	_doigt("appui", p)
+	for i in 6:
+		p -= Vector2(25.0 * echelle, 0)
+		_doigt("glisse", p, Vector2(-25.0 * echelle, 0))
+		await get_tree().process_frame
+	_doigt("lacher", p)
+	var lache := a.angle()
+	verifier(a.elan_rotation < 0.0, "élan vers la gauche au lâcher (%.2f rad/s)" % a.elan_rotation)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	verifier(a.angle() < lache, "élan : elle continue un peu après le lâcher")
+	var t1 := Time.get_ticks_msec()
+	while a.elan_rotation != 0.0 and Time.get_ticks_msec() - t1 < 4000:
+		await get_tree().process_frame
+	verifier(a.elan_rotation == 0.0, "l'élan s'éteint de lui-même")
+	var arretee := a.angle()
+	for i in 10:
+		await get_tree().process_frame
+	verifier(a.angle() == arretee, "puis elle reste immobile")
+	# Un glissé sur la liste du panneau la fait défiler, sans tourner la fille.
+	var dt: DefilementTactile = a.find_child("DefilementTactile", true, false)
+	var b := _bouton_visible(dt)
+	var defile := await _glisser_liste(dt, b.get_global_rect().get_center(), -300.0)
+	verifier(absf(defile - 300.0) < 15.0, "la liste défile toujours au doigt (%.0f)" % defile)
+	verifier(a.angle() == arretee, "défiler la liste ne tourne pas la fille")
+	# Un glissé horizontal sur le panneau ne la tourne pas non plus.
+	dt.elan = 0.0
+	var c := panneau.get_global_rect().get_center()
+	_doigt("appui", c)
+	for i in 5:
+		_doigt("glisse", c + Vector2(30.0 * (i + 1), 0), Vector2(30, 0))
+		await get_tree().process_frame
+	_doigt("lacher", c + Vector2(150, 0))
+	await get_tree().process_frame
+	verifier(a.angle() == arretee, "glisser sur le panneau ne la tourne pas")
+	# « De face » (un vrai toucher sur le bouton) : elle revient doucement de face, puis le bouton se cache.
+	var bf := a.bouton_face.get_global_rect().get_center()
+	verifier(not a.sur_zone_rotation(bf), "toucher « De face » ne fait pas tourner")
+	_doigt("appui", bf)
+	await get_tree().process_frame
+	_doigt("lacher", bf)
+	await get_tree().process_frame
+	verifier(a.retour_face, "« De face » touché : retour doux")
+	var t2 := Time.get_ticks_msec()
+	while a.retour_face and Time.get_ticks_msec() - t2 < 3000:
+		await get_tree().process_frame
+	verifier(a.angle() == 0.0, "de nouveau de face (%.3f)" % a.angle())
+	verifier(not a.bouton_face.visible, "« De face » se cache")
+	# Fermer remet son orientation d'avant.
+	a.tourner_de(1.0)
+	a.fermer()
+	verifier(principal.joueuse.get_node("Modele").rotation.y == 0.0, "fermer : le modèle reprend son orientation")
 	principal.free()
 	_remettre()
 

@@ -274,7 +274,8 @@ func afficher_qcm() -> void:
 		grille.add_child(b)
 		bulles.append(b)
 		textes.append(texte)
-	bouton_ecouter.visible = true
+	# Liste de langue qui ne dit pas sa langue de départ : la question n'est pas lue.
+	bouton_ecouter.visible = not langue or FormatLangue.dire_langue_de(liste)
 
 
 func _bulle(texte: String) -> Button:
@@ -307,6 +308,8 @@ func ecouter() -> void:
 		return
 	var c := partie.carte_actuelle()
 	if c.is_empty():
+		return
+	if liste.get("type") == "langue" and not FormatLangue.dire_langue_de(liste):
 		return
 	var de := Reglages.LANGUES.get(str(liste.get("langue_de", "fr")), Reglages.LANGUES["fr"]) as Dictionary
 	Voix.dire(c["q"], de["voix"] if liste.get("type") == "langue" else "fr-FR")

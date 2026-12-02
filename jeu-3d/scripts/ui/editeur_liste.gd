@@ -47,6 +47,8 @@ var maison := 1
 var type := "mots"
 var langue_de := "fr"
 var langue_vers := "en"
+## Liste de langue : la voix dit aussi le mot montré dans sa langue (FormatLangue.dire_langue_de()).
+var dire_langue_de := true
 ## Images de la liste en cours d'édition : { n: chemin } (enAttente de js/revision.js).
 var images := {}
 var existe := false
@@ -63,6 +65,8 @@ var champ_nom: LineEdit
 var rangee_langues: HBoxContainer
 var choix_de: OptionButton
 var choix_vers: OptionButton
+## « Dire aussi le mot en <langue montrée> » (retour iPad : couper le français en français > anglais).
+var case_dire_de: CheckBox
 var etiquette_zone: Label
 var zone: ZoneTexte
 var colonne_droite: VBoxContainer
@@ -195,6 +199,22 @@ func _colonne_gauche() -> Control:
 	choix_vers = _choix_langue()
 	rangee_langues.add_child(choix_vers)
 	haut_gauche.add_child(rangee_langues)
+	case_dire_de = CheckBox.new()
+	case_dire_de.name = "DireLangueDe"
+	case_dire_de.focus_mode = Control.FOCUS_NONE
+	case_dire_de.custom_minimum_size.y = 56
+	case_dire_de.add_theme_font_size_override("font_size", StyleParents.TAILLE - 2)
+	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		case_dire_de.add_theme_color_override(etat, StyleParents.COULEUR_TEXTE)
+	var cochee := _image_case(true)
+	var vide := _image_case(false)
+	for nom in ["checked", "checked_disabled"]:
+		case_dire_de.add_theme_icon_override(nom, cochee)
+	for nom in ["unchecked", "unchecked_disabled"]:
+		case_dire_de.add_theme_icon_override(nom, vide)
+	case_dire_de.add_theme_constant_override("h_separation", 14)
+	case_dire_de.toggled.connect(func(oui: bool) -> void: dire_langue_de = oui)
+	haut_gauche.add_child(case_dire_de)
 
 	etiquette_zone = StyleParents.texte("", StyleParents.TAILLE - 4)
 	haut_gauche.add_child(etiquette_zone)
@@ -282,6 +302,29 @@ func _choix_langue() -> OptionButton:
 	return choix
 
 
+## La case de « Dire aussi le mot en … » (40 px, au doigt) : carré bordé de rose, coche foncée.
+static func _image_case(cochee: bool) -> ImageTexture:
+	var cote := 40
+	var image := Image.create(cote, cote, false, Image.FORMAT_RGBA8)
+	for y in cote:
+		for x in cote:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var q := (p - Vector2(cote, cote) * 0.5).abs() - Vector2(cote * 0.5 - 2.0, cote * 0.5 - 2.0) + Vector2(8, 8)
+			var d := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - 8.0
+			var couleur := Color(0, 0, 0, 0)
+			if d <= 0.0:
+				couleur = StyleParents.COULEUR_BORD if d > -3.5 else (Color(1.0, 0.82, 0.88) if cochee else Color.WHITE)
+				couleur.a = clampf(-d + 0.5, 0.0, 1.0)
+			if cochee:
+				var t := minf(Geometry2D.get_closest_point_to_segment(p, Vector2(10, 21), Vector2(17, 28)).distance_to(p),
+						Geometry2D.get_closest_point_to_segment(p, Vector2(17, 28), Vector2(30, 12)).distance_to(p))
+				var a := clampf(3.5 - t, 0.0, 1.0)
+				if a > 0.0:
+					couleur = couleur.lerp(Color(StyleParents.COULEUR_TEXTE, 1.0), a)
+			image.set_pixel(x, y, couleur)
+	return ImageTexture.create_from_image(image)
+
+
 static func _selectionner(choix: OptionButton, code: String) -> void:
 	for i in choix.item_count:
 		if choix.get_item_metadata(i) == code:
@@ -306,6 +349,7 @@ func ouvrir(n: int) -> void:
 		images = (liste["images"] as Dictionary).duplicate()
 		langue_de = liste["langue_de"] if liste["langue_de"] != "" else "fr"
 		langue_vers = liste["langue_vers"] if liste["langue_vers"] != "" else "en"
+		dire_langue_de = FormatLangue.dire_langue_de(liste)
 	else:
 		type = "mots"
 		champ_nom.text = ""
@@ -313,6 +357,7 @@ func ouvrir(n: int) -> void:
 		images = {}
 		langue_de = "fr"
 		langue_vers = "en"
+		dire_langue_de = true
 	zone.scroll_vertical = 0
 	zone.set_caret_line(0)
 	zone.set_caret_column(0)
@@ -333,6 +378,9 @@ func _afficher_type() -> void:
 	for t in boutons_type:
 		boutons_type[t].button_pressed = t == type
 	rangee_langues.visible = type == "langue"
+	case_dire_de.visible = type == "langue"
+	case_dire_de.text = "Dire aussi le mot en %s" % (Reglages.LANGUES.get(langue_de, Reglages.LANGUES["fr"]) as Dictionary)["nom"]
+	case_dire_de.set_pressed_no_signal(dire_langue_de)
 	_selectionner(choix_de, langue_de)
 	_selectionner(choix_vers, langue_vers)
 	boite_revision.visible = type == "revision"
@@ -389,7 +437,8 @@ func _process(_delta: float) -> void:
 
 func liste_saisie() -> Dictionary:
 	return {"nom": champ_nom.text, "type": type, "langue_de": langue_de if type == "langue" else "",
-			"langue_vers": langue_vers if type == "langue" else "", "texte": zone.text, "images": images}
+			"langue_vers": langue_vers if type == "langue" else "", "texte": zone.text, "images": images,
+			"dire_langue_de": dire_langue_de or type != "langue"}
 
 
 ## Recalcule les erreurs et l'aperçu ; « Enregistrer » n'est possible que sans erreur.

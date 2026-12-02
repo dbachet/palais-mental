@@ -43,6 +43,7 @@ extends SceneTree
 ##   atelier=vetements|coiffure|accessoires|maquillage|couleurs   entre dans « Ma maison » et ouvre l'atelier sur cet onglet
 ##   essai=accessoire:couronne           à l'atelier : essaie cet élément (plusieurs, séparés par des virgules)
 ##   acheter=1                           à l'atelier : demande l'achat du dernier élément essayé (confirmation)
+##   tourne=60                           à l'atelier : la fille tournée de 60° (comme au doigt ; « De face » visible)
 ##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
 ##   valider=1                           dictée : valide la saisie (juste ou faux)
@@ -63,6 +64,8 @@ extends SceneTree
 ##   apres=1.0                           …et la capture est prise 1 s après (temps du jeu) ; -1 : elle
 ##                                       s'approche seulement (le gros bouton propose l'action)
 ##   face=20                             …caméra devant elle (20° de côté), sans recentrage
+##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
+##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
@@ -76,7 +79,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
-		"voix_simulees": "0"}
+		"voix_simulees": "0", "maison": "", "tourne": ""}
 
 
 func _initialize() -> void:
@@ -199,6 +202,8 @@ func _capturer() -> void:
 			espace.question = Vector2i(7, 8)
 			espace.taper("5")
 			espace.get_node("Calcul").get_child(0).get_child(1).text = "Combien font 7 × 8 ?"
+	if _options["maison"] != "":
+		_camera_maison(principal)
 	for i in int(_options["images"]):
 		await process_frame
 	if _options["saut"] != "":
@@ -223,6 +228,25 @@ func _capturer() -> void:
 	var erreur := image.save_png(chemin)
 	print("Capture : %s (%s)" % [chemin, error_string(erreur)])
 	quit(0 if erreur == OK else 1)
+
+
+## Retour iPad (toits) : une caméra libre autour d'une maison, pour voir la jonction murs / toit.
+func _camera_maison(principal: Node) -> void:
+	var v: PackedStringArray = str(_options["maison"]).split(":")
+	var maison: Node3D = principal.village.maison(int(v[0]))
+	var angle := deg_to_rad(float(v[1]) if v.size() > 1 else 0.0)
+	var haut := float(v[2]) if v.size() > 2 else 2.4
+	var dist := float(v[3]) if v.size() > 3 else 7.0
+	var dir: Vector3 = maison.global_transform.basis * Vector3(sin(angle), 0.0, cos(angle))
+	var cible: Vector3 = maison.global_position + Vector3(0.0, 2.3, 0.0)
+	var camera := Camera3D.new()
+	camera.fov = 50.0
+	principal.add_child(camera)
+	camera.global_position = maison.global_position + dir * dist + Vector3(0.0, haut, 0.0)
+	camera.look_at(cible)
+	camera.make_current()
+	principal.get_node("Joueuse/Modele").visible = false
+	principal.get_node("Interface").visible = false
 
 
 ## Retour iPad (manger, s'asseoir…) : la joueuse va près du premier objet de ce genre et s'en sert.
@@ -343,8 +367,9 @@ func _atelier(principal: Node) -> void:
 	await principal.entrer(6)
 	principal.ouvrir_atelier()
 	var a = principal.atelier  # sans type : StyleJeu (via Atelier) utilise l'autoload Sons
-	a.tourner = false
 	a.montrer_onglet(_options["atelier"])
+	if _options["tourne"] != "":
+		a.tourner_de(deg_to_rad(float(_options["tourne"])))
 	if _options["defiler"] != "":
 		await _defiler(a.find_child("DefilementTactile", true, false))
 	if _options["essai"] != "":

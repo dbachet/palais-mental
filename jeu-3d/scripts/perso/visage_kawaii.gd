@@ -49,6 +49,21 @@ const MENTON := {"haut": 1.615, "bas": 1.50, "remontee": 0.024, "joues": 0.1}
 ## s'élargissent un peu (« pommettes », vers y = « y_pommettes »). Seul le devant bouge (fondu de
 ## z = « z_nul » à « z_plein »), au-dessus du cou (comme arrondir()) : l'arrière du crâne reste plein.
 const COEUR := {"haut": 1.592, "bas": 1.515, "resserre": 0.36, "pommettes": 0.05, "y_pommettes": 1.615, "z_nul": -0.085, "z_plein": -0.015}
+## Visage bombé (retour iPad après l'étape 8 : « la forme plate devant fait bizarre »). Le dôme
+## ajusté sur le pourtour du visage est presque un plan incliné de 27° (il prend le dessous du
+## menton et le cou dans son pourtour) : le front avance de 1,5 cm sur celui d'origine, le bas du
+## visage et les joues reculent de 2 à 4 cm ; de profil, une ligne droite du front au menton, de
+## trois quarts, un plan avec une arête vers la joue. On lui ajoute des bosses douces, chacune
+## h (1 - u)², u = (dx / rx)² + (dy / ry)² (nulle et sans pente pour u = 1 ; « ry_bas » sous le
+## centre, s'il est donné) :
+## - « joues » : joues pleines et bas du visage arrondi, raccord doux vers les côtés ; elle
+##   s'éteint avant le bord du lissage sous le menton (ry_bas), sans arête sous la mâchoire ;
+## - « front » (négative) : le haut du front recule vers celui d'origine.
+## De profil, le visage est le plus en avant vers le nez et s'arrondit vers le front et le menton.
+const BOMBES := [
+	{"cx": 0.0, "cy": 1.575, "rx": 0.09, "ry": 0.085, "ry_bas": 0.06, "hauteur": 0.03},
+	{"cx": 0.0, "cy": 1.70, "rx": 0.08, "ry": 0.05, "hauteur": -0.012},
+]
 ## Les yeux dessinés (pixels de la texture 512, comme YEUX de outils/visages.py).
 const YEUX_TEXTURE := {"dx": 84, "y": 218, "rx": 46, "ry": 54}
 const COTE_TEXTURE := 512.0
@@ -169,6 +184,31 @@ static func normale_dome(coef: PackedFloat64Array, x: float, y: float) -> Vector
 	return Vector3(-dzdx, -dzdy, 1.0).normalized()
 
 
+## Les bosses du visage bombé (m, vers l'avant) en (x, y) ; voir BOMBES.
+static func bombe(x: float, y: float) -> float:
+	var z := 0.0
+	for b: Dictionary in BOMBES:
+		var ry: float = b["ry_bas"] if y < b["cy"] and b.has("ry_bas") else b["ry"]
+		var u := Vector2((x - b["cx"]) / b["rx"], (y - b["cy"]) / ry).length_squared()
+		if u < 1.0:
+			z += b["hauteur"] * (1.0 - u) * (1.0 - u)
+	return z
+
+
+## La surface du visage : le dôme plus les bosses.
+static func hauteur_visage(coef: PackedFloat64Array, x: float, y: float) -> float:
+	return hauteur_dome(coef, x, y) + bombe(x, y)
+
+
+## Normale de hauteur_visage() (pente du dôme et de la bosse).
+static func normale_visage(coef: PackedFloat64Array, x: float, y: float) -> Vector3:
+	var dy := y - ELLIPSE["cy"]
+	var h := 0.0005
+	var dzdx := coef[1] + 2.0 * coef[3] * x + coef[4] * dy + (bombe(x + h, y) - bombe(x - h, y)) / (2.0 * h)
+	var dzdy := coef[2] + coef[4] * x + 2.0 * coef[5] * dy + (bombe(x, y + h) - bombe(x, y - h)) / (2.0 * h)
+	return Vector3(-dzdx, -dzdy, 1.0).normalized()
+
+
 ## Visage plus rond, comme un dessin d'enfant : le menton remonte (bas du visage plus court) et
 ## les joues s'élargissent un peu. Seul le devant du bas du visage bouge, en douceur.
 static func arrondir(p: Vector3) -> Vector3:
@@ -240,13 +280,13 @@ static func preparer(tete: ArrayMesh, yeux: ArrayMesh, coeur := false) -> ArrayM
 		var oeil := v >= nb_tete
 		var w := 1.0 if oeil else poids_devant(coef, p)
 		if w > 0.0:
-			var z := hauteur_dome(coef, p.x, p.y)
+			var z := hauteur_visage(coef, p.x, p.y)
 			if oeil:
 				z -= 0.0008
-			elif p.z < z - 0.004 and _ellipse(p) < 0.95:
+			elif p.z < hauteur_dome(coef, p.x, p.y) - 0.004 and _ellipse(p) < 0.95:
 				z -= 0.0015  # creux (bouche, narines, paupières) : juste derrière la surface
 			sommets[v] = Vector3(p.x, p.y, lerpf(p.z, z, w))
-			normales[v] = normales[v].lerp(normale_dome(coef, p.x, p.y), w).normalized()
+			normales[v] = normales[v].lerp(normale_visage(coef, p.x, p.y), w).normalized()
 		if not oeil:
 			sommets[v] = arrondir(sommets[v])
 		var uv := uv_visage(sommets[v])

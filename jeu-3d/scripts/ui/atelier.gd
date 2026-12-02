@@ -3,8 +3,11 @@ extends CanvasLayer
 ## L'atelier (étape 6), dans « Ma maison », devant le miroir : on habille la fille.
 ##
 ## Ouvert par la scène principale (toucher le miroir, ou « Atelier » à 2 m ou moins) : le monde
-## est figé (get_tree().paused), une caméra dédiée la montre de face, avec une lumière douce, et
-## elle tourne doucement sur elle-même (seul son modèle tourne, avec l'animation de repos).
+## est figé (get_tree().paused), une caméra dédiée la montre de face, avec une lumière douce.
+## Elle reste immobile, de face (avec l'animation de repos) ; glisser le doigt sur elle (toute la
+## partie gauche de l'écran, hors du panneau) la fait tourner sur elle-même, avec un peu d'élan
+## qui s'éteint doucement ; le petit bouton « De face » la remet de face (retour iPad après
+## l'étape 8 : avant, elle tournait seule, un tour en 24 s).
 ## À droite : 5 onglets à gros boutons (Vêtements, Coiffure, Accessoires, Visage (forme de la tête et maquillage), Couleurs),
 ## des vignettes dessinées par code (Vignettes), l'essai immédiat de chaque pièce, le prix et les
 ## étoiles disponibles, « Acheter » (avec une confirmation simple) et « Garder cette tenue ».
@@ -16,8 +19,19 @@ signal ferme
 const ONGLETS: PackedStringArray = ["vetements", "coiffure", "accessoires", "maquillage", "couleurs"]
 const NOMS_ONGLETS := {"vetements": "Vêtements", "coiffure": "Coiffure", "accessoires": "Accessoires",
 		"maquillage": "Visage", "couleurs": "Couleurs"}
-## Vitesse de rotation du personnage (radians par seconde) : un tour en 24 s.
-const ROTATION := TAU / 24.0
+## Tourner au doigt : radians par unité d'interface glissée (base 820 de haut) ; un glissé de
+## 500 unités fait un demi-tour.
+const RADIANS_PAR_UNITE := PI / 500.0
+## Un toucher devient un glissé au-delà de SEUIL_ROTATION unités (un toucher court ne tourne pas).
+const SEUIL_ROTATION := 8.0
+## Élan au lâcher : ralentissement exponentiel (par seconde), vitesse minimale et maximale (rad/s).
+const FROTTEMENT_ROTATION := 3.0
+const ELAN_ROTATION_MIN := 0.05
+const ELAN_ROTATION_MAX := 3.0 * TAU
+## Doigt arrêté plus longtemps que ça avant le lâcher : pas d'élan (s).
+const ARRET_ROTATION := 0.08
+## « De face » : retour doux (par seconde, exponentiel).
+const RETOUR_FACE := 9.0
 ## Largeur du panneau de droite (unités d'interface, base 1180 × 820).
 const LARGEUR_PANNEAU := 640
 
@@ -30,8 +44,11 @@ var onglet := "vetements"
 var partie_couleur := "haut"
 ## Le dernier élément touché : [catégorie, id] (ce que « Acheter » achète), ou [].
 var selection: Array = []
-## Faux pendant les tests et les captures : pas de rotation (image stable).
-var tourner := true
+## Vitesse de l'élan de rotation (rad/s ; positive : son devant part vers la droite de l'écran).
+var elan_rotation := 0.0
+## Vrai pendant le retour doux vers la face (« De face »).
+var retour_face := false
+var bouton_face: Button
 
 var _camera: Camera3D
 var _lumiere: OmniLight3D
@@ -52,6 +69,14 @@ var bouton_fermer: Button
 var _confirmation: PanelContainer
 var _texte_confirmation: Label
 var bouton_oui: Button
+var _panneau: PanelContainer
+## Le doigt qui fait tourner la fille (index du toucher), ou -1.
+var _doigt := -1
+var _glisse := false
+var _depart := Vector2.ZERO
+var _dernier := Vector2.ZERO
+var _instant := 0
+var _image_instant := 0
 
 
 func _ready() -> void:
@@ -85,7 +110,12 @@ func ouvrir(m: ModelePersonnage, monde: Node3D) -> void:
 	_process_avant = modele.process_mode
 	# Le modèle (animation de repos, squelette) continue de vivre pendant la pause du monde.
 	modele.process_mode = Node.PROCESS_MODE_ALWAYS
+	_doigt = -1
+	_glisse = false
+	elan_rotation = 0.0
+	retour_face = false
 	_poser_camera(monde)
+	_mettre_a_jour_face()
 	montrer_onglet("vetements")
 	_mettre_a_jour_etoiles()
 
@@ -96,6 +126,9 @@ func fermer() -> void:
 	_ouvert = false
 	visible = false
 	_confirmation.visible = false
+	_doigt = -1
+	elan_rotation = 0.0
+	retour_face = false
 	if is_instance_valid(modele):
 		modele.rotation.y = _rotation_avant
 		modele.process_mode = _process_avant
@@ -137,9 +170,111 @@ func _poser_camera(monde: Node3D) -> void:
 	modele.rotation.y = 0.0
 
 
+# ---------------------------------------------------------------------------------------
+# Tourner la fille au doigt
+# ---------------------------------------------------------------------------------------
+
+## Angle de la fille (0 : de face), entre -PI et PI.
+func angle() -> float:
+	return modele.rotation.y if is_instance_valid(modele) else 0.0
+
+
+## Tourne la fille de `radians` (positif : son devant part vers la droite de l'écran).
+func tourner_de(radians: float) -> void:
+	if is_instance_valid(modele):
+		modele.rotation.y = wrapf(modele.rotation.y + radians, -PI, PI)
+		_mettre_a_jour_face()
+
+
+## « De face » : arrête l'élan et la ramène doucement de face.
+func remettre_de_face() -> void:
+	elan_rotation = 0.0
+	retour_face = true
+
+
+## Vrai si ce point (d'interface) est sur la zone où l'on tourne la fille : à gauche, hors du
+## panneau, de la confirmation d'achat et du bouton « De face ».
+func sur_zone_rotation(p: Vector2) -> bool:
+	if not _ouvert or _confirmation.visible:
+		return false
+	if not get_viewport().get_visible_rect().has_point(p):
+		return false
+	if _panneau.get_global_rect().grow(8).has_point(p):
+		return false
+	if bouton_face.visible and bouton_face.get_global_rect().grow(8).has_point(p):
+		return false
+	return true
+
+
+func _input(evenement: InputEvent) -> void:
+	if not _ouvert:
+		return
+	if evenement is InputEventScreenTouch:
+		var t := evenement as InputEventScreenTouch
+		if t.pressed:
+			if _doigt != -1 or not sur_zone_rotation(t.position):
+				return
+			# Un doigt posé arrête l'élan et le retour de face : elle reste où elle est.
+			elan_rotation = 0.0
+			retour_face = false
+			_doigt = t.index
+			_glisse = false
+			_depart = t.position
+			_dernier = t.position
+			_instant = Time.get_ticks_usec()
+		elif t.index == _doigt:
+			_doigt = -1
+			# Doigt arrêté avant le lâcher (assez longtemps, et pendant plusieurs images : une image
+			# lente n'est pas un arrêt) : pas d'élan.
+			var arrete := (Time.get_ticks_usec() - _instant) / 1000000.0 > ARRET_ROTATION \
+					and Engine.get_process_frames() - _image_instant >= 3
+			if _glisse and arrete:
+				elan_rotation = 0.0
+			if not _glisse:
+				elan_rotation = 0.0
+			_glisse = false
+	elif evenement is InputEventScreenDrag:
+		var g := evenement as InputEventScreenDrag
+		if g.index != _doigt:
+			return
+		var echelle := get_viewport().get_visible_rect().size.y / 820.0
+		if not _glisse and g.position.distance_to(_depart) > SEUIL_ROTATION * echelle:
+			_glisse = true
+			_dernier = _depart
+		if _glisse:
+			var radians := (g.position.x - _dernier.x) / echelle * RADIANS_PAR_UNITE
+			tourner_de(radians)
+			var maintenant := Time.get_ticks_usec()
+			var dt := maxf((maintenant - _instant) / 1000000.0, 1.0 / 240.0)
+			elan_rotation = clampf(lerpf(elan_rotation, radians / dt, 0.6), -ELAN_ROTATION_MAX, ELAN_ROTATION_MAX)
+			_dernier = g.position
+			_instant = maintenant
+			_image_instant = Engine.get_process_frames()
+			get_viewport().set_input_as_handled()
+
+
 func _process(delta: float) -> void:
-	if _ouvert and tourner and is_instance_valid(modele):
-		modele.rotation.y = wrapf(modele.rotation.y + ROTATION * delta, -PI, PI)
+	if not _ouvert or not is_instance_valid(modele) or _doigt != -1:
+		return
+	if retour_face:
+		var a := modele.rotation.y
+		var nouveau := a * exp(-RETOUR_FACE * delta)
+		if absf(nouveau) < 0.002:
+			nouveau = 0.0
+			retour_face = false
+		modele.rotation.y = nouveau
+		_mettre_a_jour_face()
+	elif absf(elan_rotation) > ELAN_ROTATION_MIN:
+		tourner_de(elan_rotation * delta)
+		elan_rotation *= exp(-FROTTEMENT_ROTATION * delta)
+	else:
+		elan_rotation = 0.0
+
+
+## Le bouton « De face » ne se montre que quand elle n'est pas de face.
+func _mettre_a_jour_face() -> void:
+	if bouton_face and is_instance_valid(modele):
+		bouton_face.visible = absf(modele.rotation.y) > deg_to_rad(4.0)
 
 
 # ---------------------------------------------------------------------------------------
@@ -158,6 +293,20 @@ func _construire() -> void:
 	panneau.offset_top = 12
 	panneau.offset_bottom = -12
 	add_child(panneau)
+	_panneau = panneau
+	# « De face » : petit bouton discret en bas à gauche, sous la fille (seulement quand elle est tournée).
+	bouton_face = StyleJeu.bouton("De face", 22, false, "arrow_rotate")
+	bouton_face.name = "DeFace"
+	bouton_face.custom_minimum_size = Vector2(0, 60)
+	bouton_face.modulate = Color(1, 1, 1, 0.92)
+	bouton_face.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bouton_face.offset_left = 20
+	bouton_face.offset_top = -80
+	bouton_face.offset_bottom = -20
+	bouton_face.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_face.visible = false
+	bouton_face.pressed.connect(remettre_de_face)
+	add_child(bouton_face)
 	var colonne := VBoxContainer.new()
 	colonne.add_theme_constant_override("separation", 10)
 	panneau.add_child(colonne)

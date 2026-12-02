@@ -18,6 +18,11 @@ extends Node3D
 ## Rien n'est écrit dans la sauvegarde (lampes allumées comprises : c'est du jeu libre). Figer le
 ## monde (décorer, atelier, panneau du temps…) ou sortir arrête l'action en cours (arreter()).
 ## Le nœud est un enfant de l'intérieur, sans transformation : ses positions sont celles de la pièce.
+## Se lever (retour iPad : sur une chaise face au mur, elle se relevait dans le mur et tombait
+## dans le vide) : la place où elle se relève est cherchée au moment de se lever (place_debout()),
+## devant le siège, puis sur les côtés, derrière, puis là où elle était avant de s'asseoir, et
+## enfin en cercles autour ; chaque place est dans la pièce et vérifiée par une requête physique
+## (la capsule de la joueuse contre les murs et les meubles).
 
 ## Les actions, et le texte du gros bouton.
 const LIBELLES := {"manger": "Manger", "s_asseoir": "S'asseoir", "s_allonger": "S'allonger",
@@ -44,6 +49,10 @@ const ALLONGEE := {"dos": 0.1, "taille": 1.08, "oreiller": 0.3}
 ## Où elle se tient devant un objet (m), et la durée du petit déplacement pour s'y mettre (s).
 const DISTANCE_OBJET := 0.45
 const DUREE_PLACEMENT := 0.3
+## Se lever : écart (m) entre le bord du siège ou du lit et la place où elle se relève, et marge
+## gardée le long des murs (rayon de sa capsule et un peu plus).
+const ECART_LEVER := 0.4
+const MARGE_MUR := 0.3
 ## Interact (lampe, toucher) : instant où la main touche l'objet, et fin du geste (s, rythme compris).
 const INSTANT_TOUCHER := 0.55
 const FIN_INTERAGIR := 1.35
@@ -69,6 +78,8 @@ var element := {}
 var lampes := {}
 
 var _debout := Vector3.ZERO
+## Où elle était (repère de la pièce) quand elle s'est assise ou allongée.
+var _avant := Vector3.ZERO
 var _temps := 0.0
 var _bouchees := 0
 var _touche := false
@@ -263,12 +274,11 @@ func utiliser(k: int) -> bool:
 	var b: AABB = element["boite"]
 	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
 	var sol := to_local(joueuse.global_position).y
+	_avant = to_local(joueuse.global_position)
 	match action:
 		"s_asseoir":
 			var devant: Vector3 = element["devant"]
 			var siege := centre + devant * ASSISE["recul"]
-			_debout = centre + devant * (ASSISE["recul"] + 0.4)
-			_debout.y = sol
 			_placer(Vector3(siege.x, sol, siege.z), devant, Vector3(0, float(element["dessus"]) - ASSISE["fesses"] - sol, 0), 0.0)
 			_animer("assise")
 			_jouer("bouton")
@@ -277,13 +287,7 @@ func utiliser(k: int) -> bool:
 			var longueur := absf(tete.x) * b.size.x + absf(tete.z) * b.size.z
 			var place_tete := centre + tete * (longueur * 0.5 - ALLONGEE["oreiller"])
 			var pieds := place_tete - tete * ALLONGEE["taille"]
-			var cote := tete.cross(Vector3.UP).normalized()
-			var vers_elle := to_local(joueuse.global_position) - centre
-			if cote.dot(vers_elle) < 0.0:
-				cote = -cote
-			var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
-			_debout = centre + cote * (largeur * 0.5 + 0.35)
-			_debout.y = sol
+			# La place où elle se relèvera est cherchée au moment de se lever (place_debout()).
 			_placer(Vector3(pieds.x, sol, pieds.z), -tete, Vector3(0, float(element["dessus"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
 			_animer("allongee")
 			_jouer("bouton")
@@ -310,10 +314,11 @@ func terminer() -> void:
 	var personnage := _personnage()
 	if personnage:
 		personnage.finir_action()
-	var a_finir := action
+	_debout = place_debout()
 	action = "se_lever"
-	_placer(_debout, _horizontal(joueuse.global_basis.z) if a_finir == "s_asseoir" else _horizontal(_debout - to_local(joueuse.global_position)),
-			Vector3.ZERO, 0.0)
+	# Tournée vers où elle va : à l'opposé du meuble.
+	var b: AABB = element["boite"]
+	_placer(_debout, _horizontal(_debout - Vector3(b.get_center().x, _debout.y, b.get_center().z)), Vector3.ZERO, 0.0)
 	_tween.finished.connect(_liberer)
 
 
@@ -333,8 +338,11 @@ func arreter(sortie := false) -> void:
 		if modele:
 			modele.position = Vector3.ZERO
 			modele.rotation.x = 0.0
+		if action in TENUES:
+			_debout = place_debout()
 		if action in TENUES or action == "se_lever":
 			joueuse.global_position = to_global(_debout)
+			joueuse.velocity = Vector3.ZERO
 			joueuse.reset_physics_interpolation()
 	_lacher_gourmandise()
 	if sortie:
@@ -349,6 +357,103 @@ func _liberer() -> void:
 	element = {}
 	if is_instance_valid(joueuse):
 		joueuse.occupee = false
+		joueuse.velocity = Vector3.ZERO
+
+
+# ---------------------------------------------------------------------------------------
+# Se lever : une place libre dans la pièce
+# ---------------------------------------------------------------------------------------
+
+## Les places où elle peut se relever, dans l'ordre de préférence (repère de la pièce, au sol) :
+## assise, devant le siège, ses côtés, les coins de devant, derrière, puis où elle était avant ;
+## allongée, le côté d'où elle est venue, l'autre côté, le pied du lit, puis où elle était.
+func places_pour_se_lever() -> Array[Vector3]:
+	var places: Array[Vector3] = []
+	if element.is_empty():
+		return places
+	var b: AABB = element["boite"]
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	var avant := Vector3(_avant.x, 0.0, _avant.z)
+	if element["action"] == "s_allonger":
+		var tete: Vector3 = element["tete"]
+		var cote := tete.cross(Vector3.UP).normalized()
+		if cote.dot(avant - centre) < 0.0:
+			cote = -cote
+		var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
+		var longueur := absf(tete.x) * b.size.x + absf(tete.z) * b.size.z
+		for k: float in [0.0, -0.35, 0.35]:
+			places.append(centre + cote * (largeur * 0.5 + ECART_LEVER) - tete * k)
+		for k: float in [0.0, -0.35, 0.35]:
+			places.append(centre - cote * (largeur * 0.5 + ECART_LEVER) - tete * k)
+		places.append(centre - tete * (longueur * 0.5 + ECART_LEVER))
+	else:
+		var devant: Vector3 = element["devant"]
+		var cote := devant.cross(Vector3.UP).normalized()
+		var profondeur := absf(devant.x) * b.size.x + absf(devant.z) * b.size.z
+		var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
+		var avancee := maxf(ASSISE["recul"] + ECART_LEVER, profondeur * 0.5 + ECART_LEVER * 0.6)
+		places.append(centre + devant * avancee)
+		places.append(centre + cote * (largeur * 0.5 + ECART_LEVER))
+		places.append(centre - cote * (largeur * 0.5 + ECART_LEVER))
+		places.append(centre + devant * avancee + cote * (largeur * 0.5 + ECART_LEVER * 0.6))
+		places.append(centre + devant * avancee - cote * (largeur * 0.5 + ECART_LEVER * 0.6))
+		places.append(centre - devant * (profondeur * 0.5 + ECART_LEVER))
+	places.append(avant)
+	return places
+
+
+## Vrai si la joueuse peut se tenir debout en `place` (repère de la pièce, au sol) : dans la pièce,
+## loin des murs, et sa capsule ne touche ni mur ni meuble (requête physique). `objets_poses` : les
+## objets posés de Ma maison, sans collision, sont aussi évités (on ne se relève pas dans une table).
+func place_libre(place: Vector3, objets_poses := true) -> bool:
+	if not is_instance_valid(joueuse) or not is_inside_tree():
+		return false
+	var demi := Vector2(interieur.taille.x, interieur.taille.z) * 0.5 - Vector2(MARGE_MUR, MARGE_MUR)
+	if absf(place.x) > demi.x or absf(place.z) > demi.y:
+		return false
+	if objets_poses:
+		for e: Dictionary in elements:
+			if e.get("sur_meuble", false) or str(e["id"]) == str(element.get("id", "")):
+				continue
+			var boite: AABB = e["boite"]
+			if place.x > boite.position.x - 0.2 and place.x < boite.end.x + 0.2 \
+					and place.z > boite.position.z - 0.2 and place.z < boite.end.z + 0.2:
+				return false
+	var forme := joueuse.get_node_or_null("Forme") as CollisionShape3D
+	if forme == null or forme.shape == null:
+		return true
+	var requete := PhysicsShapeQueryParameters3D.new()
+	requete.shape = forme.shape
+	requete.collision_mask = joueuse.collision_mask
+	requete.exclude = [joueuse.get_rid()]
+	# Quelques centimètres au-dessus du sol : le sol lui-même ne compte pas.
+	var pied := to_global(Vector3(place.x, 0.04, place.z))
+	requete.transform = Transform3D(forme.global_basis, pied + joueuse.global_basis * forme.position)
+	return get_world_3d().direct_space_state.intersect_shape(requete, 1).is_empty()
+
+
+## Où elle se relève (repère de la pièce, au sol) : la première place libre de places_pour_se_lever(),
+## sinon la plus proche libre sur des cercles autour du meuble, en évitant d'abord les objets posés ;
+## en dernier recours, là où elle était avant de s'asseoir.
+func place_debout() -> Vector3:
+	var places := places_pour_se_lever()
+	if places.is_empty():
+		return Vector3(_avant.x, 0.0, _avant.z)
+	var b: AABB = element["boite"]
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	for objets_poses: bool in [true, false]:
+		for p in places:
+			if place_libre(p, objets_poses):
+				return p
+		var rayon := maxf(b.size.x, b.size.z) * 0.5 + ECART_LEVER
+		while rayon < 3.0:
+			for i in 16:
+				var angle := TAU * i / 16.0
+				var p := centre + Vector3(sin(angle), 0.0, cos(angle)) * rayon
+				if place_libre(p, objets_poses):
+					return p
+			rayon += 0.25
+	return places[-1]
 
 
 ## Déplace doucement la joueuse en `place` (repère de la pièce), regard vers `regard`, et son modèle

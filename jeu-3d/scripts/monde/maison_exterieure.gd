@@ -195,34 +195,112 @@ func _ajouter_murs(assembleur: Assembleur) -> void:
 		_piece(assembleur, "wall-window-shutters" if milieu else "wall", Vector3(-dx, 0, z), 180.0)
 
 
-func _ajouter_toit(assembleur: Assembleur) -> void:
-	var modele := "roof-high-gable-detail" if toit_modele == "pignon" else "roof-high-point"
+## Hauteur des murs du kit, en tuiles (wall, wall-door et wall-window-shutters vont de 0 à 1).
+const HAUT_MURS := 1.0
+## Le toit descend un peu dans les murs (en tuiles) : jamais de jour entre les deux, même arrondi.
+const ENFONCEMENT_TOIT := 0.01
+## Base « porteuse » de chaque toit du kit, dans le repère du modèle (mesurée sur les .glb) :
+## le rectangle de sa face du dessous à y = 0, qui doit se poser sur le haut des murs.
+## Le reste (débords, rebord qui pend sous y = 0) dépasse autour.
+## - roof-high-gable-detail : pentes le long de x ; pignons (triangles pleins) en x = -0,475 et
+##   x = 0,375, entourés d'un cadre un peu en avant (x = -0,5 et 0,4) ;
+##   avant-toits en z = ±0,5 qui pendent jusqu'à y = -0,09 en z = ±0,63. Les pignons sont posés
+##   dans le plan extérieur des murs (le mur continue dans le pignon, sans retrait ni rebord).
+## - roof-high-point : pyramide posée sur un carré de ±0,55, sans rebord sous y = 0.
+const BASES_TOITS := {
+	"roof-high-gable-detail": Rect2(-0.475, -0.5, 0.85, 1.0),
+	"roof-high-point": Rect2(-0.55, -0.55, 1.1, 1.1),
+}
+## Hauteur du toit au-dessus de sa base (tuiles) : silhouette « maison dessinée ».
+const HAUTEURS_TOITS := {"roof-high-gable-detail": 1.58, "roof-high-point": 1.45}
+## Le toit pointu déborde un peu autour des murs (tuiles, de chaque côté).
+const DEBORD_POINTU := 0.175
+## Cheminée : position de son origine (tuiles) et échelle.
+const PIED_CHEMINEE := Vector3(0.75, 1.15, -0.75)
+const ECHELLE_CHEMINEE := 1.3
+
+
+static func modele_toit(toit: String) -> String:
+	return "roof-high-gable-detail" if toit == "pignon" else "roof-high-point"
+
+
+## Transformation du modèle de toit dans le repère de la maison (mètres).
+## Cause du « vide entre les murs et le toit » (retour iPad) : on posait autrefois le bas de la
+## boîte englobante du toit sur les murs, mais ce bas est le rebord des avant-toits, qui pend
+## 0,09 sous la vraie base du toit : toute la base (et les pignons) flottait 19 cm au-dessus des
+## murs, et les pignons, mis à l'échelle de la boîte (débords compris), étaient rentrés de 40 cm
+## dans la maison. Maintenant la base porteuse se pose exactement sur le haut des murs.
+static func transformation_toit(toit: String) -> Transform3D:
+	var modele := modele_toit(toit)
+	var base: Rect2 = BASES_TOITS[modele]
 	var boite := Assembleur.boite_modele(DOSSIER + modele + ".glb")
-	# Le toit couvre les murs avec un petit débord ; hauteur choisie pour une silhouette « maison dessinée ».
-	var cible := Vector3(LARGEUR + 0.35, 1.7 if toit_modele == "pignon" else 1.45, PROFONDEUR + 0.35)
-	var echelle := Vector3(cible.x / boite.size.x, cible.y / boite.size.y, cible.z / boite.size.z)
-	var base := Basis.from_scale(echelle)
-	var centre_bas := base * (boite.position + Vector3(boite.size.x * 0.5, 0.0, boite.size.z * 0.5))
-	var origine := Vector3(0.0, 0.97, 0.0) - centre_bas
-	var t := Transform3D(Basis.from_scale(Vector3.ONE * ECHELLE), Vector3.ZERO) * Transform3D(base, origine)
+	var hauteur_modele := boite.end.y
+	# Le carré des murs (bords extérieurs) en tuiles : ±LARGEUR/2, ±PROFONDEUR/2.
+	var murs := Vector2(LARGEUR, PROFONDEUR)
+	if modele == "roof-high-point":
+		murs += Vector2.ONE * DEBORD_POINTU * 2.0
+	var echelle := Vector3(murs.x / base.size.x, HAUTEURS_TOITS[modele] / hauteur_modele, murs.y / base.size.y)
+	var centre := Vector3(base.get_center().x, 0.0, base.get_center().y)
+	var origine := Vector3(0.0, HAUT_MURS - ENFONCEMENT_TOIT, 0.0) - Basis.from_scale(echelle) * centre
+	return Transform3D(Basis.from_scale(Vector3.ONE * ECHELLE), Vector3.ZERO) \
+			* Transform3D(Basis.from_scale(echelle), origine)
+
+
+## Les triangles d'un modèle du kit, transformés (pour les mesures et les tests).
+static func triangles_modele(chemin: String, t: Transform3D) -> PackedVector3Array:
+	var sortie := PackedVector3Array()
+	for m: Assembleur.Morceau in Assembleur.morceaux(chemin):
+		var arrays := m.maillage.surface_get_arrays(m.surface)
+		var sommets: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices = arrays[Mesh.ARRAY_INDEX]
+		var tm := t * m.transformation
+		if indices == null or indices.is_empty():
+			for v in sommets:
+				sortie.append(tm * v)
+		else:
+			for i in indices:
+				sortie.append(tm * sommets[i])
+	return sortie
+
+
+## Hauteurs (min, max) où une verticale en (x, z) traverse ces triangles ; Vector2(INF, -INF) si aucune.
+static func traversees_verticale(triangles: PackedVector3Array, x: float, z: float) -> Vector2:
+	var bas := INF
+	var haut := -INF
+	var origine := Vector3(x, -100.0, z)
+	for i in range(0, triangles.size(), 3):
+		var p = Geometry3D.ray_intersects_triangle(origine, Vector3.UP, triangles[i], triangles[i + 1], triangles[i + 2])
+		if p != null:
+			bas = minf(bas, p.y)
+			haut = maxf(haut, p.y)
+	return Vector2(bas, haut)
+
+
+func _ajouter_toit(assembleur: Assembleur) -> void:
+	var modele := modele_toit(toit_modele)
+	var t := transformation_toit(toit_modele)
 	assembleur.ajouter_modele(DOSSIER + modele + ".glb", t)
-	# Cheminée sur l'arrière du toit.
-	_piece(assembleur, "chimney", Vector3(0.75, 1.15, -0.75), 0.0, Vector3(1.3, 1.3, 1.3))
+	# Cheminée sur l'arrière du toit : son pied est caché dans le toit (vérifié par test_maisons).
+	_piece(assembleur, "chimney", PIED_CHEMINEE, 0.0, Vector3.ONE * ECHELLE_CHEMINEE)
 
 
-## Plaque ronde du numéro, au-dessus de la porte.
+## Plaque ronde du numéro, au-dessus de la porte : sous l'avant-toit (le toit posé sur les murs
+## descend à 2,2 m ; la plaque monte à 2,05 m).
+const Y_PLAQUE := 1.74
+
+
 func _ajouter_plaque(assembleur: Assembleur) -> void:
 	var disque := CylinderMesh.new()
-	disque.top_radius = 0.3
-	disque.bottom_radius = 0.3
+	disque.top_radius = 0.27
+	disque.bottom_radius = 0.27
 	disque.height = 0.06
 	disque.radial_segments = 20
 	disque.rings = 1
-	var t := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 1.95, demi_emprise().y + 0.06))
+	var t := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.06))
 	assembleur.ajouter_forme(disque, t, Color(1.0, 0.99, 0.96))
 	var bord := CylinderMesh.new()
-	bord.top_radius = 0.35
-	bord.bottom_radius = 0.35
+	bord.top_radius = 0.31
+	bord.bottom_radius = 0.31
 	bord.height = 0.04
 	bord.radial_segments = 20
 	bord.rings = 1
@@ -302,9 +380,9 @@ func _ajouter_fermeture() -> void:
 func _ajouter_etiquettes() -> void:
 	etiquette_numero = _etiquette(str(numero), 96, false)
 	etiquette_numero.name = "Numero"
-	etiquette_numero.pixel_size = 0.0045
+	etiquette_numero.pixel_size = 0.004
 	etiquette_numero.outline_size = 0
-	etiquette_numero.position = Vector3(0.0, 1.95, demi_emprise().y + 0.1)
+	etiquette_numero.position = Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.1)
 	add_child(etiquette_numero)
 	# Le nom, toujours face à la caméra, devant le haut de la façade.
 	etiquette_nom = _etiquette(nom, TAILLE_NOM, true)

@@ -180,3 +180,52 @@ func _fichiers(dossier: String, extensions: Array) -> PackedStringArray:
 	for d in DirAccess.get_directories_at(dossier):
 		trouves.append_array(_fichiers(dossier.path_join(d), extensions))
 	return trouves
+
+
+## Retour iPad après l'étape 8 (« le premier kling a buggé, saccadé et lent ») : tous les sons
+## sont chargés dès le démarrage et les lecteurs réchauffés sans bruit ; les WAV sont importés
+## sans compression (pas de décodage pendant le mélange).
+func test_sons_precharges_rechauffes_et_non_compresses() -> void:
+	verifier(Sons.precharges, "les sons sont chargés au démarrage")
+	for nom in Sons.tous_les_noms():
+		verifier(Sons._flux.has(nom) and Sons._flux[nom] != null, "%s : déjà chargé" % nom)
+		var import := ConfigFile.new()
+		verifier(import.load(Sons.DOSSIER + nom + ".wav.import") == OK, "%s.wav.import lisible" % nom)
+		verifier(int(import.get_value("params", "compress/mode", -1)) == 0, "%s : importé sans compression (PCM)" % nom)
+	# Le réchauffage passe par les lecteurs, à -80 dB, sans compter de son.
+	var avant := Sons.joues.duplicate()
+	Sons._rechauffer()
+	var lecteurs := Sons.find_children("Lecteur*", "AudioStreamPlayer", false, false)
+	verifier(lecteurs.size() == Sons.LECTEURS, "%d lecteurs" % Sons.LECTEURS)
+	for l: AudioStreamPlayer in lecteurs:
+		verifier(l.stream != null and l.volume_db <= -60.0, "%s réchauffé sans bruit (%.0f dB)" % [l.name, l.volume_db])
+	verifier(Sons.joues == avant, "le réchauffage ne compte aucun son")
+	# Le vrai son suivant reprend le volume normal.
+	verifier(Sons.jouer("carte"), "jouer(« carte ») après le réchauffage")
+	var l0: AudioStreamPlayer = lecteurs[(Sons._suivant - 1 + lecteurs.size()) % lecteurs.size()]
+	verifier_proche(l0.volume_db, Sons._db(Sons.volume()), 0.01, "volume normal pour un vrai son")
+	Sons.arreter()
+
+
+## La voix ne démarre jamais dans la même image qu'un son : juste après le « kling » de la carte,
+## l'énoncé attend Sons.ECART_VOIX ; plus tard, il part tout de suite. Le réchauffage du moteur de
+## la voix ne fait rien avec des voix inventées (tests).
+func test_voix_decalee_apres_un_son() -> void:
+	verifier_proche(Voix.attente_avant_parole(0.0), Sons.ECART_VOIX, 0.0001, "son à l'instant : la voix attend")
+	verifier(Voix.attente_avant_parole(1.0) == 0.0, "son lointain : pas d'attente")
+	verifier(Voix.attente_avant_parole(INF) == 0.0, "aucun son : pas d'attente")
+	Voix.simuler([{"id": "voix.fr.thomas", "name": "Thomas", "language": "fr-FR"}])
+	Sons.jouer("carte")
+	Voix.dire("chat", "fr-FR")
+	verifier(Voix.envoyes.back()["texte"] == "chat" and Voix.derniere_attente > Sons.ECART_VOIX - 0.05,
+			"dit juste après le son : attente de %.2f s" % Voix.derniere_attente)
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(Sons.ECART_VOIX * 1000.0) + 30:
+		await get_tree().process_frame
+	Voix.dire("chien", "fr-FR")
+	verifier(Voix.envoyes.back()["texte"] == "chien" and Voix.derniere_attente == 0.0, "plus tard : la voix part tout de suite")
+	Voix.prechauffer()
+	verifier(not Voix.prechauffee, "voix inventées : pas de réchauffage")
+	Voix.arreter()
+	Voix.simuler([])
+	Sons.arreter()

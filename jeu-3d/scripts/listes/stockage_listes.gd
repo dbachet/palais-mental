@@ -3,7 +3,10 @@ extends RefCounted
 ## Les listes des maisons, saisies à la main dans l'espace parents (comme dans l'app web),
 ## rangées dans `racine` (user://listes/ pour le jeu) ; tout reste après une réinstallation
 ## par-dessus (PLAN §4) :
-##   <n>/liste.json   { nom, type, langue_de, langue_vers, texte, images: { "n": chemin }, date, origine }
+##   <n>/liste.json   { nom, type, langue_de, langue_vers, texte, images: { "n": chemin }, date, origine,
+##                      dire_langue_de }
+##                    dire_langue_de (listes de langue) : la voix dit aussi le mot montré dans sa
+##                    langue (vrai par défaut : une liste écrite avant ce réglage le garde).
 ##   <n>/images/      les images des leçons, réduites (1600 px au plus, JPEG 0,85, comme js/images.js)
 ##   initialise       marque : les listes d'exemple ont été installées une fois (elles ne reviennent
 ##                    pas si les parents les suppriment)
@@ -39,7 +42,8 @@ func lire(n: int) -> Dictionary:
 		images[int(cle)] = str(lu["images"][cle])
 	return {"nom": str(lu.get("nom", "")), "type": str(lu.get("type", "")), "langue_de": str(lu.get("langue_de", "")),
 			"langue_vers": str(lu.get("langue_vers", "")), "texte": str(lu.get("texte", "")), "images": images,
-			"date": str(lu.get("date", "")), "origine": str(lu.get("origine", "parents"))}
+			"date": str(lu.get("date", "")), "origine": str(lu.get("origine", "parents")),
+			"dire_langue_de": lu.get("dire_langue_de", true) != false}
 
 
 ## Enregistre la liste de la maison `n` (après vérification par l'appelant), puis efface les
@@ -51,7 +55,7 @@ func ecrire(n: int, liste: Dictionary) -> bool:
 	var donnees := {"nom": liste["nom"], "type": liste["type"], "langue_de": liste.get("langue_de", ""),
 			"langue_vers": liste.get("langue_vers", ""), "texte": liste["texte"], "images": images,
 			"date": liste.get("date", Time.get_datetime_string_from_system(false, true)),
-			"origine": liste.get("origine", "parents")}
+			"origine": liste.get("origine", "parents"), "dire_langue_de": liste.get("dire_langue_de", true) != false}
 	var ok := ProgressionListes.ecrire_atomique(dossier_maison(n) + "liste.json", JSON.stringify(donnees, "\t").to_utf8_buffer())
 	if ok:
 		nettoyer_images(n, images.values())

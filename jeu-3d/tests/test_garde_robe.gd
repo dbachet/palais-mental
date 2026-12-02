@@ -359,11 +359,10 @@ func test_atelier_fige_le_monde() -> void:
 	verifier(get_viewport().get_camera_3d().name == "CameraAtelier", "caméra de l'atelier")
 	verifier(joueuse.global_position.distance_to(miroir) < 1.2, "la joueuse est devant le miroir")
 	var modele: ModelePersonnage = joueuse.get_node("Modele")
-	verifier(modele.process_mode == Node.PROCESS_MODE_ALWAYS, "elle bouge encore (repos, rotation)")
-	var angle := modele.rotation.y
+	verifier(modele.process_mode == Node.PROCESS_MODE_ALWAYS, "elle bouge encore (animation de repos)")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	verifier(not is_equal_approx(modele.rotation.y, angle), "elle tourne doucement")
+	verifier(modele.rotation.y == 0.0, "elle reste immobile, de face (plus de rotation toute seule)")
 	# Les onglets.
 	for o in Atelier.ONGLETS:
 		atelier.montrer_onglet(o)

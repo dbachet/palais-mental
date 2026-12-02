@@ -389,7 +389,6 @@ func test_atelier_formes_de_tete() -> void:
 		principal.free()
 		_remettre()
 		return
-	atelier.tourner = false
 	verifier((atelier.find_child("Onglet_maquillage", true, false) as Button).text == "Visage", "onglet « Visage »")
 	atelier.montrer_onglet("maquillage")
 	for e: Dictionary in GardeRobe.liste("tete"):

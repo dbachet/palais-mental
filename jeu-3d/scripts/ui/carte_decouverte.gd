@@ -6,7 +6,8 @@ extends CanvasLayer
 ## - mot : la voix lit le mot, puis il s'anime lettre par lettre (AnimationMot), avec « Rejouer » et
 ##   le curseur de vitesse (0,5 à 2 s par lettre, mémorisé dans la Sauvegarde) ;
 ## - langue : le mot montré, dit dans sa langue, puis la traduction animée et dite dans la langue à
-##   écrire (speakCurrent() de js/app.js) ;
+##   écrire (speakCurrent() de js/app.js) ; si la liste ne dit pas sa langue de départ
+##   (FormatLangue.dire_langue_de()), seule la traduction est dite ;
 ## - tableau : l'image d'une leçon en grand (zoomable) avec son titre ;
 ## - fin : « Bravo ! Tu as vu N objets », et les étoiles (finApprendre()).
 ## Chaque carte a « Écouter » (lecture phrase par phrase, comme lire()) et un seul bouton pour finir.
@@ -248,6 +249,20 @@ func _carte_lecon(l: Dictionary, item: Dictionary) -> void:
 	var texte := str(item.get("texte", "")) if item.get("texte") != null else ""
 	if titre != "":
 		_ajouter(StyleJeu.titre(titre, 44))
+	_ajouter_image_lecon(l, item, titre)
+	for paragraphe in texte.split("\n", false):
+		_ajouter(StyleJeu.texte(paragraphe, 32))
+	var a_lire: PackedStringArray = []
+	for morceau in [titre, texte]:
+		if morceau != "":
+			a_lire.append(morceau)
+	bouton_ecouter.visible = not a_lire.is_empty()
+	_lecture = func() -> void: Voix.lire(". ".join(a_lire))
+
+
+## L'image de la leçon `item` (si elle en a une) : un appui l'ouvre en grand (zoomer_image_lecon()).
+## Vrai si une image est montrée. Sert aussi à la carte d'Interrogation (CarteRappel).
+func _ajouter_image_lecon(l: Dictionary, item: Dictionary, titre: String) -> bool:
 	if item.get("image") != null and l.get("images", {}).has(int(item["image"])):
 		var texture := Listes.charger_image(l["images"][int(item["image"])])
 		if texture:
@@ -274,14 +289,8 @@ func _carte_lecon(l: Dictionary, item: Dictionary) -> void:
 			loupe.offset_right = loupe.offset_left + 40
 			loupe.offset_bottom = -8
 			image.add_child(loupe)
-	for paragraphe in texte.split("\n", false):
-		_ajouter(StyleJeu.texte(paragraphe, 32))
-	var a_lire: PackedStringArray = []
-	for morceau in [titre, texte]:
-		if morceau != "":
-			a_lire.append(morceau)
-	bouton_ecouter.visible = not a_lire.is_empty()
-	_lecture = func() -> void: Voix.lire(". ".join(a_lire))
+			return true
+	return false
 
 
 func _carte_mot(mot: String) -> void:
@@ -305,6 +314,8 @@ func _carte_langue(l: Dictionary, item: Dictionary) -> void:
 	en.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ajouter_animation(a_ecrire)
 	var suite := [[montre, de["voix"]], [a_ecrire, vers["voix"]]]
+	if not FormatLangue.dire_langue_de(l):
+		suite = [[a_ecrire, vers["voix"]]]
 	_lecture = func() -> void: Voix.dire_suite(suite)
 	Voix.dire_suite(suite, _lancer_animation)
 

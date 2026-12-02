@@ -8,6 +8,11 @@ extends CarteDecouverte
 ## - leçon : l'indice du niveau (indice() : titre et 5 premiers mots, titre seul, rien en Ninja :
 ##   « Qu'est-ce qui est rangé ici ? »), « Raconte ce que tu sais, à voix haute ou dans ta tête » ;
 ##   « Voir le cours » ; puis « Presque rien » / « Une partie » / « L'essentiel » (0, ½, 1 point) ;
+##   leçon avec une image (retour iPad : « on ne voit pas les images dans les volcans en mode
+##   interro ») : l'image est montrée dès le début, à tous les niveaux (zoomable comme en Apprendre),
+##   sous « Sais-tu expliquer cette image ? » et au-dessus des indices ; après « Voir le cours » :
+##   « Je ne savais pas » / « Un peu » / « Je savais » (mêmes points, sous « Savais-tu
+##   expliquer l'image ? ») ;
 ## - mot (étape 5b, la dictée de l'app web : showInterrogationQuestion(), validateAnswer()) : le mot
 ##   est dit à voix haute (« Réécouter ») ; « Complète le mot », la ligne du niveau (« Niveau 1
 ##   (Facile) · 2 lettres à trouver · 1 étoile par mot ») ; les cases (CasesLettres : lettres
@@ -18,6 +23,9 @@ extends CarteDecouverte
 ## - langue : « Traduis en français : » et le mot montré, dit dans sa langue ; on écrit la traduction.
 ## Et l'écran de fin (resultats() de js/revision.js) : points, étoiles, niveau gagné, meuble offert,
 ## coffre rare, « À retravailler ».
+
+## La consigne d'une leçon avec image, au-dessus de l'image et des indices.
+const QUESTION_IMAGE := "Sais-tu expliquer cette image ?"
 
 ## Elle s'est évaluée (ou la dictée est jugée) : `points` vaut 1, 0,5 ou 0.
 signal verdict_donne(points: float)
@@ -162,12 +170,16 @@ func _avant_question(item: Dictionary) -> void:
 func _avant_lecon(item: Dictionary) -> void:
 	type_carte = "lecon"
 	var aide := ReglesRappel.indice_lecon(item, _niveau)
+	# L'image de la leçon, dès le début (le titre de la visionneuse suit l'indice du niveau).
+	if item.get("image") != null and _liste.get("images", {}).has(int(item["image"])):
+		_ajouter(StyleJeu.titre(QUESTION_IMAGE, 42))
+		_ajouter_image_lecon(_liste, item, aide["titre"])
 	if aide["titre"] != "":
 		_ajouter(StyleJeu.titre(aide["titre"], 48))
 	if aide["debut"] != "":
 		var debut := _ajouter(StyleJeu.texte(aide["debut"], 36, StyleJeu.TEXTE_DOUX))
 		debut.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if aide["titre"] == "" and aide["debut"] == "":
+	if aide["titre"] == "" and aide["debut"] == "" and _image_lecon == null:
 		# Ninja : aucun indice, l'objet qu'elle a choisi suffit.
 		_ajouter(StyleJeu.titre("Qu'est-ce qui est rangé ici ?", 44))
 	_consigne("Raconte ce que tu sais, à voix haute ou dans ta tête.")
@@ -178,7 +190,9 @@ func _avant_lecon(item: Dictionary) -> void:
 # --- La dictée (mots et langue, étape 5b) -------------------------------------------------
 
 ## showInterrogationQuestion() : le titre, la ligne du niveau, les cases, le clavier ; la voix dit
-## le mot (ou, pour une langue, le mot de départ dans sa langue : speakQuestion()).
+## le mot (ou, pour une langue, le mot de départ dans sa langue : speakQuestion() ; rien n'est dit
+## si la liste ne dit pas sa langue de départ, FormatLangue.dire_langue_de(), et « Réécouter » est
+## caché jusqu'à la validation).
 func _dictee(l: Dictionary, item: Dictionary) -> void:
 	var langue := str(l.get("type", "")) == "langue"
 	type_carte = "langue" if langue else "mot"
@@ -229,6 +243,9 @@ func _dictee(l: Dictionary, item: Dictionary) -> void:
 	var rangees := clavier.get_node("Rangees").get_child_count()
 	_marges.add_theme_constant_override("margin_bottom", 10 + rangees * ClavierDictee.HAUTEUR + (rangees - 1) * ClavierDictee.ECART + 14)
 	bouton_ecouter.text = "Réécouter"
+	if langue and not FormatLangue.dire_langue_de(l):
+		bouton_ecouter.visible = false
+		return
 	_lecture = func() -> void: Voix.dire(question, voix_question)
 	Voix.dire(question, voix_question)
 
@@ -296,6 +313,8 @@ func valider() -> void:
 		_lecture = func() -> void: Voix.dire(mot, voix)
 		Voix.dire_suite([[mot, voix]], _lancer_animation)
 	textes.append(cases.texte())
+	# Le mot juste (dans la langue apprise) peut toujours être réécouté.
+	bouton_ecouter.visible = true
 	bouton_continuer.visible = true
 
 
@@ -341,7 +360,12 @@ func reveler() -> void:
 				lecon = true
 			else:
 				_carte_question(item)
-	if lecon:
+	if lecon and _image_lecon != null:
+		_consigne("Savais-tu expliquer l'image ?")
+		_bouton_verdict("Je ne savais pas", 0.0, Color(1.0, 0.9, 0.82), Color(0.95, 0.6, 0.35))
+		_bouton_verdict("Un peu", 0.5, Color(1.0, 0.96, 0.84), Color(0.92, 0.76, 0.35))
+		_bouton_verdict("Je savais", 1.0, Color(0.88, 0.97, 0.88), Color(0.4, 0.72, 0.45))
+	elif lecon:
 		_consigne("Qu'est-ce que tu savais ?")
 		_bouton_verdict("Presque rien", 0.0, Color(1.0, 0.9, 0.82), Color(0.95, 0.6, 0.35))
 		_bouton_verdict("Une partie", 0.5, Color(1.0, 0.96, 0.84), Color(0.92, 0.76, 0.35))

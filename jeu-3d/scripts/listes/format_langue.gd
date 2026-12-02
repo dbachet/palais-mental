@@ -88,6 +88,14 @@ static func meme_cle(a: Dictionary, b: Dictionary) -> bool:
 	return a.has("vers") and b.has("vers") and a["vers"] == b["vers"]
 
 
+## Retour iPad (« couper le français quand on fait français > anglais ») : vrai si la voix dit
+## aussi le mot montré dans sa langue de départ (langue_de). Réglage de chaque liste de langue
+## (case de l'éditeur de liste), vrai par défaut et pour une liste enregistrée avant le réglage.
+## Le texte reste toujours affiché ; seule la voix dans la langue de départ se tait.
+static func dire_langue_de(liste: Dictionary) -> bool:
+	return liste.get("dire_langue_de", true) != false
+
+
 ## Seconde clé (comme memeSecondeCle() des questions) : le même mot montré.
 static func meme_seconde_cle(a: Dictionary, b: Dictionary) -> bool:
 	return a.has("de") and b.has("de") and a["de"] == b["de"]

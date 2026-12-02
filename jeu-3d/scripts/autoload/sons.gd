@@ -11,6 +11,16 @@ extends Node
 ##   pas sont activés dans l'espace parents (désactivés par défaut).
 ## Réglages, dans la Sauvegarde (clé « reglages ») : « volume_sons » (0 à 1) et « bruits_pas ».
 ## Les sons tournent même quand le monde est figé (PROCESS_MODE_ALWAYS).
+##
+## Retour iPad après l'étape 8 (« le premier son de l'interrogation, un kling, a buggé, saccadé
+## et lent ») : à la première carte, le « kling » de la carte et la première phrase de la voix
+## (AVSpeechSynthesizer, qui démarre son moteur et active la session audio partagée) partaient
+## dans la même image, avec le son chargé à ce moment-là et la carte construite. D'où :
+## - tous les sons sont chargés au démarrage et « réchauffés » sans bruit (chaque lecteur joue une
+##   fois un son à -80 dB) : aucun chargement ni première lecture au milieu du jeu ;
+## - les WAV sont importés sans compression (PCM 16 bits, pas de décodage QOA pendant le mélange) ;
+## - la voix attend ECART_VOIX après le départ d'un son (Voix) et son moteur est réchauffé au
+##   démarrage (Voix.prechauffer()).
 
 signal reglages_changes
 
@@ -22,6 +32,10 @@ const SURFACES: PackedStringArray = ["herbe", "bois"]
 ## Variantes de chaque bruit de pas (pas_herbe_1.wav à pas_herbe_4.wav).
 const VARIANTES_PAS := 4
 const LECTEURS := 4
+## La voix ne démarre pas moins de ECART_VOIX s après le départ d'un son (Voix.attente_avant_parole()).
+const ECART_VOIX := 0.18
+## Volume du réchauffage (inaudible).
+const DB_SILENCE := -80.0
 
 ## Nombre de fois que chaque son a vraiment été lancé (tests) : nom -> nombre.
 var joues := {}
@@ -35,6 +49,10 @@ var _suivant := 0
 var _image_dernier_son := -1
 var _bouton_en_attente := false
 var _hasard := RandomNumberGenerator.new()
+## Instant (ms, Time.get_ticks_msec()) du dernier son lancé, ou -1.
+var _ms_dernier_son := -1
+## Vrai quand tous les sons sont chargés (au démarrage).
+var precharges := false
 
 
 func _ready() -> void:
@@ -49,6 +67,32 @@ func _ready() -> void:
 	_lecteur_pas.name = "Pas"
 	_lecteur_pas.max_polyphony = 2
 	add_child(_lecteur_pas)
+	precharger()
+	_rechauffer.call_deferred()
+
+
+## Charge tous les sons (sons et pas) : plus aucun chargement à la demande pendant le jeu.
+func precharger() -> void:
+	for nom in tous_les_noms():
+		flux(nom)
+	precharges = true
+
+
+## Chaque lecteur joue une fois un son très court, inaudible : le mélangeur et ses lecteurs sont
+## prêts avant le premier vrai son (rien n'est compté dans `joues`).
+func _rechauffer() -> void:
+	var son := flux("bouton")
+	if son == null:
+		return
+	for l in _lecteurs + [_lecteur_pas]:
+		l.stream = son
+		l.volume_db = DB_SILENCE
+		l.play()
+
+
+## Secondes écoulées depuis le départ du dernier son (INF si aucun).
+func depuis_dernier_son() -> float:
+	return INF if _ms_dernier_son < 0 else (Time.get_ticks_msec() - _ms_dernier_son) / 1000.0
 
 
 ## Le fichier d'un son (chargé une fois), ou null s'il n'existe pas.
@@ -75,6 +119,7 @@ func jouer(nom: String) -> bool:
 		push_warning("Sons : son inconnu « %s »" % nom)
 		return false
 	_image_dernier_son = Engine.get_process_frames()
+	_ms_dernier_son = Time.get_ticks_msec()
 	var l := _lecteurs[_suivant]
 	_suivant = (_suivant + 1) % _lecteurs.size()
 	l.stream = son

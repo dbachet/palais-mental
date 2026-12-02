@@ -299,6 +299,13 @@ Il ne s'arrête que pour une action manuelle de Damien.
 
 ---
 
+## 8 ter. Retours de Damien sur l'iPad (version ios-etape4, 2 déc. 2026)
+
+- Découvrir : certains objets sont difficiles à toucher, cachés par une table ou par le personnage, ou en hauteur. Correction confiée à l'étape 5 : sélection au toucher en espace écran, bouton à 2 m en distance horizontale, et repère visible à travers les meubles.
+- Image agrandie : on veut pouvoir s'y déplacer. Correction confiée à l'étape 5 : glisser, pincer de ×1 à ×4, double toucher.
+- Zoom de la caméra en pinçant sur la moitié droite de l'écran, borné et mémorisé. Ajouté à l'étape 5.
+- Pas d'autre remarque : il n'a rien signalé sur le sélecteur de photos ni sur les voix.
+
 ## 8 bis. Idées de Damien pour plus tard
 
 - **2 déc. 2026, les images en tableaux** : les images des leçons deviennent des tableaux accrochés aux murs des maisons. On les consulte en allant se placer devant (le monde se fige et l'image s'affiche en grand, zoomable). C'est prévu à l'**étape 4** (Découvrir) : un tableau par image, rangé sur un mur de la pièce dans l'ordre du texte, à côté de la cachette de sa leçon.

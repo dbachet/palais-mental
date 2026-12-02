@@ -42,6 +42,14 @@ extends SceneTree
 ##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
 ##   valider=1                           dictée : valide la saisie (juste ou faux)
+##   cadeaux=1                           étape 7 : donne tous les meubles gagnables et 10 gourmandises
+##   meublee=14                          entre dans « Ma maison » et y pose 14 objets (cases réparties)
+##   decorer=1                           ouvre « Décorer » (vue de haut, grille, vignettes)
+##   choisir=offert:tableCoffee          …et choisit cette vignette
+##   glisser=1                           …et montre un objet posé en train d'être glissé (doigt pas levé)
+##   temps=30                            temps de jeu restant aujourd'hui, en secondes (0 : fini)
+##   maison6=1                           entre dans « Ma maison » (avec le temps, le message de fin si 0)
+##   porte6=1                            demande à entrer dans « Ma maison » (le panneau si le temps est fini)
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
@@ -52,7 +60,9 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
 		"resultats": "0", "coffre": "", "jeu": "", "coups": "0",
 		"niveau": "", "saisie": "", "valider": "0",
-		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0"}
+		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0",
+		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
+		"porte6": "0"}
 
 
 func _initialize() -> void:
@@ -95,6 +105,7 @@ func _capturer() -> void:
 		if _options["accessoires"] != "":
 			t["accessoires"] = Array(str(_options["accessoires"]).split(","))
 		sauvegarde.garder_tenue(t)
+	await _jeu_libre(principal, sauvegarde)
 	if _options["atelier"] != "":
 		await _atelier(principal)
 	if _options["rappel"] != "":
@@ -175,6 +186,55 @@ func _capturer() -> void:
 	var erreur := image.save_png(chemin)
 	print("Capture : %s (%s)" % [chemin, error_string(erreur)])
 	quit(0 if erreur == OK else 1)
+
+
+## Le jeu libre (étape 7) : inventaire, Ma maison meublée, décoration, temps de jeu.
+func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
+	var temps_jeu = root.get_node("TempsJeu")
+	if _options["cadeaux"] == "1":
+		for id: String in Recompenses.MEUBLES:
+			sauvegarde.donnees["meubles"][id] = 1
+		for id in ["cupcake", "cake-birthday", "watermelon", "donut-sprinkles", "sundae", "apple", "pineapple",
+				"ice-cream", "strawberry", "pumpkin"]:
+			sauvegarde.donnees["sac"][id] = 1
+		sauvegarde.enregistrer()
+	if _options["temps"] != "":
+		var restant := float(_options["temps"])
+		sauvegarde.garder_temps_jeu({"date": temps_jeu.aujourdhui(),
+				"utilise": Reglages.TEMPS_JEU_OFFERT_MINUTES * 60.0 - restant, "achete": 0})
+	if _options["porte6"] == "1":
+		principal.demander_entree(6)
+		return
+	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1":
+		return
+	await principal.entrer(6)
+	var m = principal.ma_maison
+	if _options["meublee"] != "":
+		var cases: Array = m.cases_utilisables()
+		var inventaire: Array = m.inventaire()
+		var n := mini(int(_options["meublee"]), inventaire.size())
+		for i in n:
+			# Des cases réparties dans la pièce, pas toutes collées.
+			var k := int(float(i) * cases.size() / n + 0.5 * (i % 2)) % cases.size()
+			while not m.case_libre(cases[k]):
+				k = (k + 1) % cases.size()
+			m.poser(inventaire[i]["cle"], cases[k], i % 4)
+	if _options["decorer"] == "1":
+		principal.ouvrir_decoration()
+		var d = principal.meubler
+		if _options["choisir"] != "":
+			d.choisir(_options["choisir"])
+		if _options["glisser"] == "1" and not m.objets.is_empty():
+			var depart: Vector2i = m.objets[0]["case"]
+			var arrivee := depart
+			for c in m.cases_utilisables():
+				if m.case_libre(c) and c.distance_to(depart) > 2.0:
+					arrivee = c
+					break
+			await process_frame
+			d.appui(d.ecran_de_case(depart))
+			d.glisser(d.ecran_de_case(arrivee))
+	await process_frame
 
 
 ## L'atelier : entre dans « Ma maison », s'approche du miroir et l'ouvre sur l'onglet demandé.

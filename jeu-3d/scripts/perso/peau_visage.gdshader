@@ -9,6 +9,10 @@ uniform sampler2D texture_peau : source_color, filter_linear_mipmap, repeat_enab
 uniform vec4 teinte_peau : source_color = vec4(1.0, 0.87, 0.78, 1.0);
 // Peau unie (sans les yeux, lèvres et sourcils peints du pack) dans l'ellipse du visage.
 uniform vec4 peau_unie : source_color = vec4(0.975, 0.95, 0.93, 1.0);
+// Hors du visage aussi, la peau tend vers la peau unie (correctif du retour iPad) : les ombres
+// peintes du visage d'origine (mâchoire, pommettes) ne tombent plus sur la tête kawaii et, vues
+// de profil, dessinaient une arête de la mâchoire jusque sous l'oreille.
+uniform float peau_unie_hors_visage : hint_range(0.0, 1.0) = 0.8;
 uniform sampler2D visage_couleur : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D visage_masques : filter_linear_mipmap, repeat_disable;
 uniform sampler2D visage_sourcils : filter_linear_mipmap, repeat_disable;
@@ -27,7 +31,7 @@ void fragment() {
 	vec3 peau = texture(texture_peau, UV).rgb;
 	vec2 e = (f - vec2(0.5, 0.5)) / vec2(0.36, 0.44);
 	float zone = dedans * (1.0 - smoothstep(0.8, 1.0, length(e)));
-	peau = mix(peau, peau_unie.rgb, zone);
+	peau = mix(peau, peau_unie.rgb, max(zone, peau_unie_hors_visage));
 	vec3 c = peau * teinte_peau.rgb;
 	float rugosite = 0.78;
 	vec3 lueur = vec3(0.0);

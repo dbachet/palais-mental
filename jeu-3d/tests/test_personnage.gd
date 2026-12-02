@@ -71,6 +71,14 @@ func test_ressources_preparees_a_jour() -> void:
 	var tete_calculee := PersonnageQuaternius.calculer_tete()
 	verifier(MasqueCorps.nombre_triangles(tete_enregistree) == MasqueCorps.nombre_triangles(tete_calculee),
 			"tete.res est à jour")
+	# Le nombre de triangles ne suffit pas : un changement du lissage du visage le garde.
+	var somme := func(m: Mesh) -> Vector3:
+		var total := Vector3.ZERO
+		for p in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+			total += p
+		return total
+	verifier(somme.call(tete_enregistree).is_equal_approx(somme.call(tete_calculee)),
+			"tete.res est à jour (positions des sommets)")
 	for source: String in PersonnageQuaternius.SOURCES:
 		for emplacement in ["haut", "bras", "bas", "chaussures"]:
 			var chemin := PersonnageQuaternius.chemin_piece(emplacement, source)

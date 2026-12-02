@@ -112,3 +112,20 @@ const MAISON_MAX := 5
 ## Cachettes par pièce (PLAN §3) ; au-delà de 2 pièces, les éléments partagent une cachette.
 const CACHETTES_PAR_PIECE := 12
 const PIECES_MAX := 2
+
+# --- TEMPS_JEU (data/lieux.js ; TempsJeu de js/recompenses.js) -------------------
+## Le temps de jeu libre du jour (étape 7). Jouer dans Ma maison (se promener, décorer) le consomme ;
+## apprendre, se rappeler, le coffre et l'atelier jamais.
+
+## TEMPS_JEU.offertMinutes : minutes offertes chaque jour.
+const TEMPS_JEU_OFFERT_MINUTES := 5
+## TEMPS_JEU.achatMinutes : minutes ajoutées par achat.
+const TEMPS_JEU_ACHAT_MINUTES := 5
+## TEMPS_JEU.achatPrix : étoiles par achat.
+const TEMPS_JEU_ACHAT_PRIX := 5
+## TEMPS_JEU.maxMinutesParJour : offertes + achetées, au plus.
+const TEMPS_JEU_MAX_MINUTES := 20
+## TEMPS_JEU.pauseApresSecondes : sans toucher l'écran, le temps ne compte plus.
+const TEMPS_JEU_PAUSE_APRES_SECONDES := 60
+## TempsJeu.tic() : le temps joué est écrit toutes les 5 secondes (enAttente >= 5).
+const TEMPS_JEU_ECRITURE_SECONDES := 5

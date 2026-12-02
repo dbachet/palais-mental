@@ -197,6 +197,47 @@ func test_visage_kawaii() -> void:
 	verifier(float(peau.get_shader_parameter("force_blush")) > 0.0, "joues roses par défaut")
 
 
+## Retour iPad : « le visage reste visible quand on tourne la caméra ». Le lissage du visage
+## ramenait aussi l'arrière du crâne et les côtés de la tête sur le dôme de devant. La tête
+## préparée doit garder son arrière (comme le corps d'origine) et aucun sommet tourné vers
+## l'arrière ne doit porter le visage (UV2 dans [0, 1]).
+func test_tete_pleine_de_dos() -> void:
+	var tete := load(PersonnageQuaternius.TETE_RES) as Mesh
+	var a := tete.surface_get_arrays(0)
+	var sommets: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var normales: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var uv2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var visage_derriere := 0
+	for v in sommets.size():
+		var dedans := uv2[v].x >= 0.0 and uv2[v].x <= 1.0 and uv2[v].y >= 0.0 and uv2[v].y <= 1.0
+		# Tourné vers l'arrière, ou derrière les oreilles (les tempes, vers z = -0,04, en sont).
+		if dedans and (normales[v].z < 0.0 or sommets[v].z < -0.06):
+			visage_derriere += 1
+	verifier(visage_derriere == 0, "aucun sommet de l'arrière de la tête ne porte le visage (%d)" % visage_derriere)
+	# La même tête découpée dans le corps d'origine, sans visage kawaii.
+	var instance := (load(PersonnageQuaternius.CORPS) as PackedScene).instantiate()
+	var corps := instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D
+	var origine := MasqueCorps.garder_os(corps.mesh, corps.skin).surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	instance.free()
+	# Dans la zone du visage (en x et y), la tête va toujours aussi loin vers l'arrière, et y a
+	# autant de sommets (rien n'a été tiré vers l'avant).
+	var zone := func(p: Vector3) -> bool: return absf(p.x) < 0.05 and p.y > 1.56 and p.y < 1.68
+	var etendue := func(liste: PackedVector3Array) -> Vector2:
+		var z_min := INF
+		var derriere := 0
+		for p in liste:
+			if zone.call(p):
+				z_min = minf(z_min, p.z)
+				if p.z < -0.03:
+					derriere += 1
+		return Vector2(z_min, derriere)
+	var avant: Vector2 = etendue.call(origine)
+	var apres: Vector2 = etendue.call(sommets)
+	verifier(avant.x < -0.08, "repère : l'arrière du crâne d'origine est derrière z = -0,08 (%.3f)" % avant.x)
+	verifier_proche(apres.x, avant.x, 0.005, "l'arrière du crâne reste à sa place")
+	verifier(apres.y >= avant.y * 0.95, "l'arrière du crâne garde ses sommets (%d sur %d)" % [apres.y, avant.y])
+
+
 # ---------------------------------------------------------------------------------------
 # Achats, tenue gardée, migration
 # ---------------------------------------------------------------------------------------
@@ -274,15 +315,15 @@ func test_migration_schema_2_vers_3() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 3, "schéma actuel : 3")
-	verifier(s.schema_lu == 2 and s.donnees["schema"] == 3, "schéma 2 lu, migré en 3")
+	verifier(SauvegardeScript.SCHEMA >= 3, "schéma actuel : 3 ou plus (4 depuis l'étape 7)")
+	verifier(s.schema_lu == 2 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 2 lu, migré au schéma actuel")
 	verifier(s.etoiles() == 17 and s.quantite("cupcake") == 1 and s.nombre_meubles("lamp") == 1, "le reste est gardé")
 	verifier(s.donnees["garde_robe"] == {"achats": [], "tenue": {}}, "garde-robe vide ajoutée")
 	verifier(GardeRobe.tenue_propre(s.tenue()) == GardeRobe.tenue_defaut(), "tenue de départ")
 	verifier(s.acheter(["accessoire:sac"], 12) and s.etoiles() == 5, "achat possible après migration")
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 3 and lu["garde_robe"]["achats"] == ["accessoire:sac"], "écrite en schéma 3")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["garde_robe"]["achats"] == ["accessoire:sac"], "écrite au schéma actuel")
 
 
 # ---------------------------------------------------------------------------------------

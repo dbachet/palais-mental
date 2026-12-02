@@ -27,6 +27,8 @@ Listes="*res://scripts/autoload/listes.gd"
 Voix="*res://scripts/autoload/voix.gd"
 ; Les petits sons doux (assets/sons/, synthétisés par outils/sons.py) et leurs réglages.
 Sons="*res://scripts/autoload/sons.gd"
+; Étape 7 : le temps de jeu libre du jour (5 min offertes, +5 min pour 5 étoiles, 20 min au plus).
+TempsJeu="*res://scripts/autoload/temps_jeu.gd"
 
 [audio]
 

@@ -29,6 +29,18 @@ const FENETRE := {"x0": -0.09, "x1": 0.09, "y_haut": 1.72, "y_bas": 1.54}
 const ELLIPSE := {"cx": 0.0, "cy": 1.612, "rx": 0.066, "ry": 0.080}
 const FONDU_INTERIEUR := 0.9
 const FONDU_EXTERIEUR := 1.25
+## Seul le devant de la tête est lissé (correctif du retour iPad) : l'ellipse ne regarde que x et y,
+## or l'arrière du crâne et les côtés sous les oreilles ont les mêmes x et y que le visage. Sans
+## cette borne, ils étaient tous ramenés sur le dôme, à l'avant : la tête n'avait plus d'arrière
+## et, de dos, on voyait le visage par le creux. On garde donc le poids plein jusqu'à « plein » m
+## derrière le dôme (creux de la bouche, des narines, des paupières), nul au-delà de « nul » m,
+## et seulement devant le plan z = « z_nul » (fondu jusqu'à « z_plein ») pour épargner les côtés.
+## Sur les côtés du visage (|x| de « cote_debut » à « cote_fin »), ces deux profondeurs se
+## réduisent à « plein_cote » et « nul_cote » : le flanc de la joue n'a pas de creux, et ses
+## sommets de derrière, tirés vers l'avant pendant que ceux de devant reculaient sur le dôme,
+## croisaient ces derniers et pliaient la joue en arête sous l'oreille (vue de profil).
+const PROFONDEUR := {"plein": 0.045, "nul": 0.07, "z_nul": -0.05, "z_plein": -0.015,
+		"cote_debut": 0.045, "cote_fin": 0.065, "plein_cote": 0.0, "nul_cote": 0.025}
 ## Arrondi du bas du visage (arrondir()) : le menton remonte de « remontee » m entre « haut » et
 ## « bas » (y), les joues s'élargissent de « joues » (part de x).
 const MENTON := {"haut": 1.615, "bas": 1.50, "remontee": 0.024, "joues": 0.1}
@@ -76,6 +88,18 @@ static func _ellipse(p: Vector3) -> float:
 ## Poids du lissage : 1 dans l'ellipse, 0 au-delà du fondu.
 static func poids(p: Vector3) -> float:
 	return 1.0 - smoothstep(FONDU_INTERIEUR, FONDU_EXTERIEUR, _ellipse(p))
+
+
+## Poids du lissage d'un sommet de la tête : poids() borné au devant du visage (voir PROFONDEUR).
+static func poids_devant(coef: PackedFloat64Array, p: Vector3) -> float:
+	var w := poids(p)
+	if w <= 0.0:
+		return 0.0
+	var cote := smoothstep(PROFONDEUR["cote_debut"], PROFONDEUR["cote_fin"], absf(p.x))
+	var derriere := hauteur_dome(coef, p.x, p.y) - p.z
+	w *= 1.0 - smoothstep(lerpf(PROFONDEUR["plein"], PROFONDEUR["plein_cote"], cote),
+			lerpf(PROFONDEUR["nul"], PROFONDEUR["nul_cote"], cote), derriere)
+	return w * smoothstep(PROFONDEUR["z_nul"], PROFONDEUR["z_plein"], p.z)
 
 
 static func _termes(x: float, y: float) -> PackedFloat64Array:
@@ -188,7 +212,7 @@ static func preparer(tete: ArrayMesh, yeux: ArrayMesh) -> ArrayMesh:
 	for v in sommets.size():
 		var p := sommets[v]
 		var oeil := v >= nb_tete
-		var w := 1.0 if oeil else poids(p)
+		var w := 1.0 if oeil else poids_devant(coef, p)
 		if w > 0.0:
 			var z := hauteur_dome(coef, p.x, p.y)
 			if oeil:

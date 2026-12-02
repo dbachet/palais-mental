@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 3 :
+## Schéma 4 :
 ##   {
-##     "schema": 3,
+##     "schema": 4,
 ##     "etoiles": 0,                                  étoiles gagnées (dépensées à l'atelier, étape 6)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
 ##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
@@ -31,7 +31,14 @@ extends Node
 ##         "elements": [{ "id", "cachette", "boite", "cle" }] } },
 ##     "garde_robe": {                                atelier (étape 6, schéma 3, GardeRobe)
 ##         "achats": ["accessoire:lunettes", …],      éléments achetés (« catégorie:id »)
-##         "tenue": { "haut": "tunique", … } }        tenue gardée, portée partout ({} : celle de départ)
+##         "tenue": { "haut": "tunique", … } },       tenue gardée, portée partout ({} : celle de départ)
+##     "maison": {                                    Ma maison meublée (étape 7, schéma 4, MaMaison)
+##         "objets": [{ "cle": "meuble:radio",        ce qui est posé : « meuble:id », « offert:id »
+##                      "case": [3, 2],               ou « objet:id » (Food Kit), sa case (colonne,
+##                      "angle": 1 }] },              rangée) et son quart de tour (0 à 3)
+##     "temps_jeu": { "date": "2026-12-02",           temps de jeu libre du jour (TempsJeu) : jour,
+##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes achetées
+##                    "achete": 5 }                   (economy.tempsJeu de l'app web)
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -42,6 +49,8 @@ extends Node
 ## (Listes.demarrer()), puis l'ancien fichier est renommé en .migre (gardé par sécurité).
 ## Migration du schéma 2 (étape 6) : « garde_robe » est ajoutée, sans achat, avec la tenue de
 ## départ (le kit gratuit) ; rien d'autre ne change.
+## Migration du schéma 3 (étape 7) : « maison » (rien de posé) et « temps_jeu » (un jour neuf) sont
+## ajoutées ; rien d'autre ne change.
 ## Pourquoi un seul fichier : une session « Se rappeler » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -51,7 +60,7 @@ signal rechargee
 ## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
 signal tenue_changee
 
-const SCHEMA := 3
+const SCHEMA := 4
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -85,7 +94,8 @@ static func vide() -> Dictionary:
 	return {"schema": SCHEMA, "etoiles": 0, "sac": {}, "meubles": {}, "vus": {}, "objets": {}, "decouvertes": {},
 			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT,
 			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT}, "listes": {},
-			"garde_robe": {"achats": [], "tenue": {}}}
+			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
+			"temps_jeu": {"date": "", "utilise": 0.0, "achete": 0}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -174,6 +184,11 @@ func _adopter(lu: Dictionary) -> void:
 		if not donnees["garde_robe"]["achats"].has(str(achat)):
 			donnees["garde_robe"]["achats"].append(str(achat))
 	donnees["garde_robe"]["tenue"] = _dico(garde_robe.get("tenue")).duplicate(true)
+	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour.
+	donnees["maison"]["objets"] = placements_propres(_dico(lu.get("maison")).get("objets", []))
+	var temps := _dico(lu.get("temps_jeu"))
+	donnees["temps_jeu"] = {"date": str(temps.get("date", "")), "utilise": maxf(0.0, float(temps.get("utilise", 0.0))),
+			"achete": maxi(0, int(temps.get("achete", 0)))}
 	donnees["schema"] = SCHEMA
 
 
@@ -196,6 +211,20 @@ static func listes_propres(brutes: Dictionary) -> Dictionary:
 				elements.append(propre)
 		propres[cle] = {"type": str(m.get("type", "")), "prochain_id": int(m.get("prochain_id", 1)),
 				"niveau": maxi(0, int(m.get("niveau", 0))), "ninja": bool(m.get("ninja", false)), "elements": elements}
+	return propres
+
+
+## Les objets posés dans Ma maison, relus proprement : { cle: String, case: Vector2i, angle: 0..3 }
+## (en JSON, la case est un tableau [colonne, rangée]). Les entrées mal formées sont oubliées.
+static func placements_propres(bruts: Variant) -> Array:
+	var propres: Array = []
+	if not bruts is Array:
+		return propres
+	for o in bruts:
+		if not o is Dictionary or not o.has("cle") or not o.get("case") is Array or (o["case"] as Array).size() != 2:
+			continue
+		propres.append({"cle": str(o["cle"]), "case": [int(o["case"][0]), int(o["case"][1])],
+				"angle": posmod(int(o.get("angle", 0)), 4)})
 	return propres
 
 
@@ -235,6 +264,40 @@ func ajouter_etoiles(n: int) -> void:
 	donnees["etoiles"] = etoiles() + n
 	enregistrer()
 	etoiles_changees.emit(etoiles())
+
+
+## Dépense `n` étoiles (temps de jeu acheté). Faux, sans rien changer, s'il n'y en a pas assez.
+func depenser_etoiles(n: int) -> bool:
+	if n < 0 or etoiles() < n:
+		return false
+	donnees["etoiles"] = etoiles() - n
+	enregistrer()
+	etoiles_changees.emit(etoiles())
+	return true
+
+
+# --- Ma maison et temps de jeu (étape 7) --------------------------------------------------
+
+## Les objets posés dans Ma maison (copie) : [{ cle, case: [colonne, rangée], angle }].
+func placements() -> Array:
+	return donnees["maison"]["objets"].duplicate(true)
+
+
+## Garde les objets posés (écrit tout de suite).
+func garder_placements(objets: Array) -> void:
+	donnees["maison"]["objets"] = placements_propres(objets)
+	enregistrer()
+
+
+## Le temps de jeu enregistré tel quel (TempsJeu en tire celui du jour) : { date, utilise, achete }.
+func temps_jeu() -> Dictionary:
+	return donnees["temps_jeu"].duplicate()
+
+
+func garder_temps_jeu(t: Dictionary) -> void:
+	donnees["temps_jeu"] = {"date": str(t.get("date", "")), "utilise": maxf(0.0, float(t.get("utilise", 0.0))),
+			"achete": maxi(0, int(t.get("achete", 0)))}
+	enregistrer()
 
 
 # --- Sac et meubles ---------------------------------------------------------------------

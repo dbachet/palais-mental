@@ -29,6 +29,13 @@ extends Node3D
 ##
 ## Étape 6 : l'atelier (Atelier), dans « Ma maison » : toucher le miroir, ou « Atelier » à 2 m ou
 ## moins. Le monde est figé, la joueuse est posée devant le miroir et l'atelier prend la caméra.
+##
+## Étape 7 : le jeu libre dans « Ma maison ». MaMaison pose ses meubles et ses objets sur une
+## grille ; « Décorer » (en haut à droite) ouvre Meubler (vue de haut, monde figé). Le temps de
+## jeu du jour (autoload TempsJeu) ne tourne que dans Ma maison, monde libre ou en décorant
+## (_jeu_libre()) ; le temps restant est discret, en haut à gauche. Quand il est fini, un message
+## doux (PanneauTemps) ramène sur la place ; devant Ma maison, sans temps, le même panneau propose
+## d'ajouter 5 minutes pour 5 étoiles ou d'aller seulement à l'atelier.
 
 signal lieu_change(numero: int)
 
@@ -45,6 +52,8 @@ const CAMERA_DEDANS := {"distance": 3.4, "masque": 0, "min": 2.0, "max": 4.5, "r
 const RAYON_TOUCHER := 90.0
 ## Distance (m) au miroir en dessous de laquelle « Atelier » apparaît (étape 6).
 const DISTANCE_MIROIR := 2.0
+## « Ma maison » : la maison du jeu libre (étape 7).
+const MAISON_LIBRE := 6
 
 @onready var joueuse: Joueuse = $Joueuse
 @onready var camera: CameraSuivi = $CameraSuivi
@@ -76,6 +85,15 @@ var coffre: Coffre
 var jeu_coffre: JeuCoffre
 ## Étape 6 : l'atelier (devant le miroir de « Ma maison »).
 var atelier: Atelier
+## Étape 7 : Ma maison meublée (dans la maison 6, sinon null), la décoration, le temps de jeu.
+var ma_maison: MaMaison
+var meubler: Meubler
+var panneau_temps: PanneauTemps
+var bouton_decorer: Button
+var bouton_temps: Button
+## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
+## fermant l'atelier, on ressort.
+var _atelier_seul := false
 ## Le mode de la visite : "", « decouvrir », « rappel », « coffre ».
 var mode_maison := ""
 ## L'élément de la carte de rappel ouverte (indice dans la liste), ou -1.
@@ -110,6 +128,15 @@ func _ready() -> void:
 	sons_pas.name = "SonsPas"
 	joueuse.add_child(sons_pas)
 	_creer_interface()
+	TempsJeu.condition = _jeu_libre
+	TempsJeu.temps_fini.connect(_fin_du_temps)
+	TempsJeu.temps_change.connect(func(_r: float) -> void: _afficher_temps())
+
+
+func _exit_tree() -> void:
+	if TempsJeu.condition == Callable(self, "_jeu_libre"):
+		TempsJeu.sauver()
+		TempsJeu.condition = Callable()
 
 
 func _notification(quoi: int) -> void:
@@ -126,6 +153,10 @@ func demander_entree(numero: int) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
 	var l = Listes.liste_de_maison(numero) if numero >= Reglages.MAISON_MIN and numero <= Reglages.MAISON_MAX else null
+	if numero == MAISON_LIBRE and not TempsJeu.peut_jouer():
+		figer(true)
+		panneau_temps.ouvrir("ferme")
+		return
 	if l == null:
 		entrer(numero)
 		return
@@ -145,6 +176,7 @@ func _choix_fait(mode: String) -> void:
 ## Entre dans la maison `numero` (avec un fondu). Sans effet pendant une transition.
 ## `mode` : "" (une simple visite), « decouvrir » (les objets à trouver de la liste), « rappel »
 ## (se rappeler ; `ids` : seulement ces éléments) ou « coffre » (le coffre et ses jeux).
+## Ma maison : « atelier » ouvre tout de suite l'atelier (temps de jeu fini), et on ressort en le fermant.
 func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
@@ -173,6 +205,10 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		var place := interieur.place_coffre()
 		coffre = Coffre.creer(Transform3D(Basis(Vector3.UP, place["angle"]), place["position"]))
 		interieur.add_child(coffre)
+	if numero == MAISON_LIBRE:
+		ma_maison = MaMaison.creer(interieur)
+		interieur.add_child(ma_maison)
+	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
 	sons_pas.surface = "bois"
@@ -180,13 +216,18 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	lieu_change.emit(numero)
 	await _fondre(0.0)
 	en_transition = false
+	if _atelier_seul:
+		ouvrir_atelier()
 
 
-## Ressort de la maison : retour devant sa porte, caméra derrière la joueuse.
-func sortir() -> void:
+## Ressort de la maison : retour devant sa porte, caméra derrière la joueuse ; `vers_place` : sur
+## la place du village (fin du temps de jeu).
+func sortir(vers_place := false) -> void:
 	if en_transition or maison_actuelle == 0:
 		return
 	en_transition = true
+	if meubler.est_ouvert():
+		meubler.fermer()
 	Sons.jouer("sortir")
 	await _fondre(1.0)
 	var numero := maison_actuelle
@@ -196,6 +237,8 @@ func sortir() -> void:
 	decouvrir = null
 	rappel = null
 	coffre = null
+	ma_maison = null
+	_atelier_seul = false
 	mode_maison = ""
 	compteur_vus.visible = false
 	add_child(village)
@@ -205,6 +248,8 @@ func sortir() -> void:
 	if maison:
 		var dehors := maison.direction_facade()
 		_placer(maison.point_devant() + Vector3(0, 0.05, 0), atan2(dehors.x, dehors.z))
+	if vers_place:
+		_placer(village.depart, deg_to_rad(village.regard_depart))
 	_regler_camera(CAMERA_DEHORS)
 	sons_pas.surface = "herbe"
 	_mettre_a_jour_boutons(true)
@@ -320,6 +365,9 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
+	bouton_decorer.visible = ma_maison != null and not get_tree().paused
+	bouton_temps.visible = ma_maison != null and not get_tree().paused
+	_afficher_temps()
 
 
 func _action() -> void:
@@ -349,6 +397,8 @@ func figer(oui: bool) -> void:
 		bouton_action.visible = false
 		bouton_sortir.visible = false
 		bouton_tableau.visible = false
+		bouton_decorer.visible = false
+		bouton_temps.visible = false
 	else:
 		_mettre_a_jour_boutons(true)
 
@@ -464,6 +514,71 @@ func ouvrir_atelier() -> void:
 	_placer(point, atan2(devant.x, devant.z))
 	figer(true)
 	atelier.ouvrir(joueuse.get_node("Modele") as ModelePersonnage, self)
+
+
+func _atelier_ferme() -> void:
+	figer(false)
+	if _atelier_seul:
+		_atelier_seul = false
+		sortir()
+
+
+# --- Jeu libre : Ma maison meublée, temps de jeu du jour (étape 7) ---------------------------
+
+## Vrai quand le temps de jeu doit tourner : dans Ma maison, monde libre ou en train de décorer.
+## Jamais pendant une transition, l'atelier, le panneau du temps ou l'espace parents (ni dans
+## une maison de révision : Découvrir, Se rappeler, le coffre).
+func _jeu_libre() -> bool:
+	if ma_maison == null or maison_actuelle != MAISON_LIBRE or en_transition:
+		return false
+	if atelier.est_ouvert() or panneau_temps.visible or espace_parents.est_ouvert():
+		return false
+	return meubler.est_ouvert() or not get_tree().paused
+
+
+## « Décorer » : la pièce vue de haut, avec sa grille ; le monde est figé.
+func ouvrir_decoration() -> void:
+	if ma_maison == null or meubler.est_ouvert() or en_transition or get_tree().paused:
+		return
+	figer(true)
+	meubler.ouvrir(ma_maison, self, joueuse)
+
+
+func _afficher_temps() -> void:
+	if bouton_temps:
+		bouton_temps.text = TempsJeu.texte()
+
+
+## Le temps du jour vient de finir : la décoration se ferme, le monde se fige, un message doux.
+func _fin_du_temps() -> void:
+	if ma_maison == null:
+		return
+	if meubler.est_ouvert():
+		meubler.fermer()
+	figer(true)
+	panneau_temps.ouvrir("fin")
+
+
+func _choix_temps(action: String) -> void:
+	var mode := panneau_temps.mode
+	figer(false)
+	match action:
+		"acheter":
+			TempsJeu.acheter()
+			if mode == "ferme":
+				entrer(MAISON_LIBRE)
+		"place":
+			retour_place()
+		"atelier":
+			entrer(MAISON_LIBRE, "atelier")
+
+
+## Retour doux sur la place du village (fin du temps de jeu).
+func retour_place() -> void:
+	if maison_actuelle != 0:
+		await sortir(true)
+	else:
+		_placer(village.depart, deg_to_rad(village.regard_depart))
 
 
 func _unhandled_input(evenement: InputEvent) -> void:
@@ -662,7 +777,46 @@ func _creer_interface() -> void:
 	atelier = Atelier.new()
 	atelier.name = "Atelier"
 	add_child(atelier)
-	atelier.ferme.connect(func() -> void: figer(false))
+	atelier.ferme.connect(_atelier_ferme)
+	meubler = Meubler.new()
+	meubler.name = "Meubler"
+	add_child(meubler)
+	meubler.ferme.connect(func() -> void: figer(false))
+	panneau_temps = PanneauTemps.new()
+	panneau_temps.name = "PanneauTemps"
+	add_child(panneau_temps)
+	panneau_temps.choisi.connect(_choix_temps)
+	bouton_decorer = _gros_bouton("Décorer", 34)
+	bouton_decorer.name = "BoutonDecorer"
+	bouton_decorer.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	bouton_decorer.offset_left = -220
+	bouton_decorer.offset_right = -24
+	bouton_decorer.offset_top = 24 + 90 + 16
+	bouton_decorer.offset_bottom = 24 + 90 + 16 + 90
+	bouton_decorer.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bouton_decorer.pressed.connect(ouvrir_decoration)
+	bouton_decorer.visible = false
+	interface.add_child(bouton_decorer)
+	# Le temps de jeu restant, discret, en haut à gauche (le toucher : ajouter du temps).
+	bouton_temps = _gros_bouton("", 26)
+	bouton_temps.name = "BoutonTemps"
+	bouton_temps.position = Vector2(24, 24)
+	bouton_temps.custom_minimum_size = Vector2(0, 72)
+	for etat in ["normal", "hover", "focus"]:
+		var discret := (bouton_temps.get_theme_stylebox(etat) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		discret.bg_color = Color(1.0, 0.98, 0.95, 0.8)
+		discret.set_border_width_all(3)
+		discret.shadow_size = 0
+		discret.set_content_margin_all(12)
+		discret.content_margin_left = 24
+		discret.content_margin_right = 24
+		bouton_temps.add_theme_stylebox_override(etat, discret)
+	bouton_temps.pressed.connect(func() -> void:
+		if not get_tree().paused:
+			figer(true)
+			panneau_temps.ouvrir("info"))
+	bouton_temps.visible = false
+	interface.add_child(bouton_temps)
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)

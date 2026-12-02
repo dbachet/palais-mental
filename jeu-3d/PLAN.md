@@ -328,6 +328,23 @@ Il ne s'arrête que pour une action manuelle de Damien.
 
 - **2 déc. 2026, une autre pièce dans Ma maison** (demande de l'enfant, choisie par Damien) : **fait**, voir le Journal, « Deuxième pièce de Ma maison » (la chambre, à côté de la grande pièce, par un passage sans porte).
 
+## 8 quater. Feuille de route 2 (proposée le 2 déc. 2026, à valider par Damien)
+
+Un lot à la fois (un agent), nouvelle version iPad à la fin de chaque lot. Taille : P petit, M moyen, G gros (≈ une session).
+
+1. **Corrections (P)** : s'asseoir sur les bancs et les fauteuils sans que les jambes traversent (pose assise accordée au siège, comme la pose allongée) ; la télé peut se poser sur une table.
+2. **Personnage chibi (G)** : intégrer le prototype validé (`prototypes/chibi/`, tête remontée) : grosse tête ronde avec menton, corps d'environ 2,7 têtes, couettes ; refaire les formes de tête, replacer accessoires, manger, s'asseoir, s'allonger, caméra, vitesse des jambes, collisions, tests.
+3. **Nouveaux vêtements (M)** : après le chibi (le corps change). Robes, jupes, salopette, pyjama… faits par code ou tirés du pack Quaternius déjà téléchargé sur le Mac, plus de motifs et de couleurs.
+4. **Compagnons (M)** : les 3 modèles de l'aperçu et des variantes de couleur, débloqués avec les étoiles, jusqu'à 3 qui la suivent, onglet à l'atelier.
+5. **Nager dans la mare (M)**.
+6. **Animaux (M)** : pack CC0 à télécharger sur le Mac (chats, chiens, lapins, canards…) qui se promènent dans le village.
+7. **La nuit avec des monstres mignons (G)** : cycle jour et nuit doux, lampadaires, petits monstres gentils (pas de peur).
+8. **Magasins (M)** : un magasin d'objets et un d'habits où l'on choisit gratuitement (puisque tout est gratuit).
+9. **Enfants avec qui jouer (G)** : aire de jeux avec balançoire et toboggan, quelques enfants qui jouent.
+10. **Piscine municipale (G)** : nouveau lieu, enfants qui jouent au ballon et plongent.
+11. **Promenade en montagne avec feu de camp (G)** : nouveau lieu, dormir près du feu.
+12. **École avec une prof et une enquête (G)** : à préciser avec Damien (quelle enquête ? liée aux listes de révision ?).
+
 ## 9. Reprendre le travail
 
 ```bash

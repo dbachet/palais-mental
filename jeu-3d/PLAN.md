@@ -337,8 +337,8 @@ Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / 
   - la fille Quaternius chibi animée : repos, marche, course ;
   - 19 tests verts et le projet Xcode exporté.
   - Coût du personnage : 16 appels de dessin et environ 27 000 primitives.
-- **Testé sur l'iPad le 2 déc.** : la fille marche et court. Images/s pas encore relevées. Pièges de la première installation : sur un iPad sous contrôle parental, le mode développeur peut s'activer, mais « Installation d'apps » doit être autorisée pendant l'installation ; l'erreur « No profiles for 'fr.palaismental.jeu3d' » est corrigée en choisissant la Personal Team (onglet All) avec l'iPad comme destination.
-- **Reste** : relever les images/s (à refaire à l'étape 2). Le projet Xcode a été copié sur son Mac dans `~/Projects/palais-mental/jeu-3d/_telechargements/ios-etape1/ios/PalaisMental.xcodeproj` ; la première installation se fait dans Xcode (Personal Team, puis ⌘R).
+- **Testé sur l'iPad le 2 déc.** : la fille marche et court. 60 images/s stables en marchant et en courant (relevé de Damien). Pièges de la première installation : sur un iPad sous contrôle parental, le mode développeur peut s'activer, mais « Installation d'apps » doit être autorisée pendant l'installation ; l'erreur « No profiles for 'fr.palaismental.jeu3d' » est corrigée en choisissant la Personal Team (onglet All) avec l'iPad comme destination.
+- **Reste** : rien. Le projet Xcode a été copié sur son Mac dans `~/Projects/palais-mental/jeu-3d/_telechargements/ios-etape1/ios/PalaisMental.xcodeproj` ; la première installation se fait dans Xcode (Personal Team, puis ⌘R).
 - **Transfert vers le Mac** : `device_commit_files` refuse plus de 25 Mo par fichier. Le zip est donc coupé en morceaux de 20 Mo (`split -b 20m`), recollés et décompressés sur le Mac avec `device_bash`.
 - **Assets dans le cloud** : les zips sont dans les fichiers du projet, `/mnt/project-files/jeu-3d/sources/` (assets-utiles.zip, images-ui.zip, INVENTAIRE.md), à décompresser dans `/home/user/sources-assets/`.
 - **Écarts** : voir l'État ci-dessus.

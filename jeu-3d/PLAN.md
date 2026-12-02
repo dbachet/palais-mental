@@ -310,6 +310,8 @@ Il ne s'arrête que pour une action manuelle de Damien.
 
 - **2 déc. 2026, les images en tableaux** : les images des leçons deviennent des tableaux accrochés aux murs des maisons. On les consulte en allant se placer devant (le monde se fige et l'image s'affiche en grand, zoomable). C'est prévu à l'**étape 4** (Découvrir) : un tableau par image, rangé sur un mur de la pièce dans l'ordre du texte, à côté de la cachette de sa leçon.
 
+- **2 déc. 2026, sauter** : pouvoir sauter (bouton à droite, animations Jump_Start, Jump_Loop et Jump_Land de la bibliothèque Quaternius). À faire **après l'étape 8**.
+
 ## 9. Reprendre le travail
 
 ```bash

@@ -1,0 +1,324 @@
+# Palais mental 3D : plan du jeu iPad
+
+Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffit de dire « continue » : le coordinateur relit ce fichier, regarde la section **État**, puis reprend à la première étape qui n'est pas faite.
+
+- Branche : `claude/project-thread-qmwrfc`, partie de `main`. Rien n'est fusionné : c'est Damien qui décide de fusionner.
+- Tout le jeu vit dans `jeu-3d/`. Aucun fichier du jeu web (racine, `js/`, `css/`, `data/`…) n'est modifié.
+- Moteur : **Godot 4.7.2 stable**, la dernière stable au 2 décembre 2026 (la 4.8 n'est qu'en rc1, sortie le 27 novembre). Pas de changement de version en cours de route.
+
+---
+
+## État
+
+| Étape | Contenu | État |
+|---|---|---|
+| 0 | Plan validé par Damien | ⏳ en attente |
+| 1 | Personnage qui marche dans un village vide, sur l'iPad | à faire |
+| 2 | Le village : 6 maisons, nature, entrer et sortir | à faire |
+| 3 | Les listes : lecture du format, téléchargement, cache | à faire |
+| 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |
+| 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | à faire |
+| 6 | Atelier : habiller, accessoires, maquillage, étoiles | à faire |
+| 7 | Jeu libre : meubler sa maison, temps de jeu du jour | à faire |
+| 8 | Finitions, performances mesurées, réinstallation hebdomadaire | à faire |
+
+Écarts au plan : aucun pour l'instant (chaque étape note ici ses écarts).
+
+---
+
+## 1. Réponses de Damien (2 décembre 2026)
+
+1. **Adresse des listes** : Damien ne savait pas quoi faire, donc c'est moi qui décide (voir §5) : un dépôt GitHub public dédié, avec des étapes pas à pas pour lui.
+2. **Types de listes** : les trois, c'est-à-dire révision, mots à réécrire et mots de langue.
+3. **Écriture** : aucune saisie au clavier. Elle s'auto-évalue partout (« Je savais / À revoir »), et choisir une réponse en la touchant reste permis (QCM, paires).
+4. **Images des leçons** : oui, en fichiers posés à côté de la liste.
+5. **Personnage** : une fille chibi.
+6. **Temps de jeu** : même règle que l'app web (5 min offertes par jour, jusqu'à 20 min). La révision ne consomme jamais ce temps.
+7. **Matériel** : iPad avec puce A16 (iPad 11e génération, 2025), version « 27.0.1 » (iPadOS 27.0.1). La version de macOS et celle de Xcode seront vérifiées à l'étape 1.
+8. **Réseau** : un environnement cloud « palais-mental », qui autorise kenney.nl, quaternius.com et Google Drive, a été créé le 2 décembre. La session actuelle ne peut pas basculer dessus, donc les packs sont téléchargés sur le Mac de Damien (voir §6).
+
+Autre décision : la progression du jeu 3D est **séparée** de celle de l'app web. Il n'y a pas de synchronisation, mais une sauvegarde locale qui survit aux réinstallations.
+
+---
+
+## 2. Les exercices de référence (branche `monde-virtuel`)
+
+Le jeu 3D reprend la **logique pédagogique** de ces exercices, pas leur interface.
+
+| Exercice | Ce qu'il fait réviser | Où il est implémenté (branche `monde-virtuel`) | Dans le jeu 3D |
+|---|---|---|---|
+| **Format « révision »** | Des blocs séparés par une ligne vide. `# Titre` donne une leçon. Un bloc dont toutes les lignes ont `=` ou `\|` donne une question par ligne. Tout autre bloc est une leçon sans titre. `[📷 n]` place l'image n. | `js/revision.js` : `blocs()`, `parse()`, `memeCle()`, `memeSecondeCle()` | Porté **à l'identique** en GDScript (`scripts/listes/format_revision.gd`), avec les mêmes messages d'erreur, et vérifié par des tests sur les mêmes textes. |
+| **Révision : Apprendre** | Voir la question et sa réponse, ou la leçon entière, autant de fois qu'elle veut. Rangement sur les objets dans l'ordre du texte. | `js/revision.js` : `demarrer()`, `piece()`, `choisir()`, `htmlApprendre()`, `lire()` | **Découvrir** (étape 4) : trouver l'objet dans la maison, le toucher ; le monde se fige et la carte s'affiche, avec la voix. |
+| **Révision : Se rappeler** | Une question, puis « Voir la réponse », puis « Je savais » ou « À revoir ». Une leçon : un indice selon le niveau (titre et 5 mots, puis titre seul, puis rien), puis « Voir le cours », puis 0, ½ ou 1 point. 80 % des points font monter d'un niveau, sans jamais redescendre. Niveaux 1, 2 puis Ninja. Boîtes 0 à 3. | `js/revision.js` : `htmlRappel()`, `indice()`, `verdict()`, `finRappel()` ; réglages `REVISION`, `CARTES`, `ECONOMIE.seuilPassageNiveau` dans `data/lieux.js` | **Se rappeler** (étape 5), avec les mêmes règles et les mêmes nombres. |
+| **Mots à réécrire : Apprendre** | Le mot est lu à voix haute, puis s'anime lettre par lettre (agrandissement, rose vif), avec un curseur de vitesse et « Rejouer ». | `js/app.js` : `startApprentissage()`, `prepareWordAnimation()`, `startWordAnimation()` (l. 880-1254) | Découvrir (étape 4) : même animation en 3D sur la carte, même voix, même curseur de vitesse. |
+| **Mots à réécrire : S'entraîner** | Dictée en cases de lettres, avec plus de lettres à trouver à chaque niveau, puis Ninja (mot entier et cases pièges). Chronomètre. Interrogation complète. 80 % pour monter. | `js/app.js` : `startInterrogationBase()`, `showInterrogationQuestion()`, `validateAnswer()`, `finishInterrogationLevel()` (l. 1295-2070) ; `TEMPS` dans `data/lieux.js` | **Sans clavier**, comme l'a demandé Damien. Le mot est dit à voix haute, elle l'épelle dans sa tête ou sur papier, touche « Voir le mot », qui s'anime lettre par lettre, puis répond « Je savais / À revoir ». Le niveau règle l'indice : au niveau 1, des lettres déjà montrées (cases visibles, comme l'app web) ; au niveau 2, seulement le nombre de lettres ; en Ninja, rien. **Pas de chronomètre** (trouble de la double tâche). |
+| **Mots de langue** | `mot = traduction` ; la langue montrée et la langue à écrire ; voix dans chaque langue. | `js/app.js` : `addLangList()`, `translationsOf()`, `speakCurrent()` (l. 343-364, 840-860, 1563-1580) ; `LANGUES` dans `data/lieux.js` | Même déroulé que les mots, avec le mot de départ dit dans sa langue et la traduction révélée puis dite dans la sienne. |
+| **QCM** | La question et 4 réponses, les mauvaises tirées des autres questions. Le QCM ne monte pas une carte au-delà de « ça vient ». | `js/jeux-cartes.js` (`showQcm()`, `playable()`) ; `CARTES` dans `data/lieux.js` | Mini-jeu au **coffre** de chaque maison (étape 5) : 4 grosses bulles à toucher. |
+| **Paires** | Relier chaque question à sa réponse, en manches de 5, sans changer de boîte. | `js/jeux-cartes.js` | Mini-jeu au coffre (étape 5) : toucher une question puis sa réponse. |
+| **Écrire la réponse** | Saisie au clavier. | `js/jeux-cartes.js` | **Écarté** : pas de saisie (réponse 3 de Damien). |
+| **Mots à travailler** | Les éléments ratés, qu'on peut retravailler seuls. | `js/app.js` : `startInterrogationOnWords()` (l. 4062) ; `Revision.demarrer(…, ids)` | Les objets « à revoir » brillent en orange dans la maison ; « Me rappeler ceux-là » ne lance que ceux-là. |
+| **Mélanger plusieurs listes** | Mots de plusieurs listes tirés ensemble. | `js/app.js` : `startMix()` (l. 2396-2469) | **Écarté** : une maison égale une liste, c'est le principe des lieux. |
+
+Les réglages chiffrés (80 %, boîtes, 5 mots d'indice, 4 réponses minimum pour un QCM…) sont recopiés dans `jeu-3d/donnees/reglages.gd` avec leur source en commentaire.
+
+---
+
+## 3. Le jeu
+
+**Le village.** Un petit village low-poly kawaii, environ 60 m × 60 m, avec une place centrale, des chemins, des arbres et des fleurs. Il y a **6 maisons** :
+
+- les **maisons 1 à 5** reçoivent chacune une liste ;
+- la **maison 6** est la sienne : on y joue librement, on la meuble et on y trouve l'atelier pour s'habiller.
+
+Une maison sans liste a ses volets fermés et un petit panneau « bientôt ».
+
+**Se déplacer.** Vue à la 3e personne. Le joystick virtuel est sous le pouce gauche ; on fait tourner la caméra en glissant à droite, et elle se replace d'elle-même derrière le personnage. Pas de saut, pas de chute, pas de danger.
+
+**Interagir.** On touche directement l'objet (rayon depuis la caméra), ou on appuie sur le gros bouton contextuel qui apparaît près d'un objet (« 🔍 Regarder », « 🚪 Entrer »).
+
+**Dans une maison (liste).** Les maisons ont 1 ou 2 pièces, avec **12 cachettes par pièce** (sur un meuble, dans une étagère, sous un coussin…). Chaque élément de la liste (mot, question ou leçon) est rangé dans une cachette, dans l'ordre du texte, et **n'en change plus** : c'est la méthode des lieux.
+
+- Jusqu'à 12 éléments : une pièce.
+- Jusqu'à 24 : un étage s'ouvre.
+- Au-delà de 24 : plusieurs éléments partagent une cachette, comme dans l'app web.
+
+La progression d'un élément suit **sa clé**, comme dans `memeCle()` : corriger le texte ne fait rien perdre.
+
+**Les trois façons de jouer dans une maison**, choisies devant la porte :
+
+1. **Découvrir** : les objets cachés scintillent. Elle les trouve et les touche. Le monde se fige (pause complète, joystick masqué) et la carte s'ouvre en plein écran : texte gros, voix, image. Elle la ferme, puis le monde repart. La première fois, chaque objet trouvé lui est **donné** : elle pourra s'en servir en jeu libre.
+2. **Se rappeler** : les mêmes cachettes, sans les objets. Elle va à une cachette et la touche ; le monde se fige, l'indice s'affiche, elle répond pour elle-même, puis révèle la réponse et s'auto-évalue. Une session dure **une pièce**, soit 12 éléments au plus : c'est court, pour le TDAH.
+3. **Le coffre** : QCM ou paires, quand la liste s'y prête (mêmes conditions que `playable()`).
+
+**Jamais de réponse en se déplaçant.** Toute question met l'arbre de scène en pause (`get_tree().paused = true`) ; seule l'interface tourne. Il n'y a pas de chronomètre, une seule consigne à la fois, et un bouton 🔊 sur chaque texte.
+
+**Récompenses.**
+
+- **Étoiles** : 5 par session « Se rappeler » terminée et 3 par « Découvrir » terminée, comme l'app web. Au QCM et aux paires, 1 par bonne réponse du premier coup.
+- **Objets trouvés** : ils vont dans le sac et servent à meubler sa maison.
+- **Niveau gagné** : un meuble offert.
+- **Liste Ninja** : la maison devient dorée, avec des étincelles.
+- Les étoiles s'échangent à l'atelier contre des vêtements, des accessoires et du maquillage, et contre du temps de jeu (5 min pour 5 ⭐, jusqu'à 20 min par jour).
+
+**Jeu libre** (maison 6 et promenade dans le village) : elle place des meubles sur une grille (taper pour poser, glisser pour déplacer, appui long pour ranger) et choisit sa tenue. Ce mode consomme le temps de jeu du jour ; quand il est fini, un message doux la ramène sur la place, et la révision reste toujours ouverte.
+
+**Personnage.** Une fille chibi. Le corps de base et les vêtements viennent des packs modulaires Quaternius ; l'effet chibi vient d'une tête agrandie (os de la tête × 1,35) et de jambes raccourcies, réglés par code sur le `Skeleton3D`. On peut changer :
+
+- les **vêtements** : haut, bas, chaussures, robes ;
+- les **accessoires** : chapeaux, lunettes, nœuds, sacs ;
+- les **cheveux** : coupes du pack et couleur ;
+- le **maquillage** : yeux, joues, lèvres, paillettes. Ce sont des textures de visage PNG en couches, générées par script, appliquées sur un `Decal` devant le visage pour ne pas dépendre des UV du modèle ;
+- les **couleurs** : chaque pièce a une couleur choisie dans une palette pastel.
+
+Les accessoires absents des packs (lunettes rondes, nœud, couronne) sont des maillages simples construits par code (`SurfaceTool`) et enregistrés en `.tres` texte.
+
+---
+
+## 4. Architecture
+
+```
+jeu-3d/
+├── PLAN.md                  ce fichier
+├── README.md                installer, jouer, ajouter une liste
+├── ASSETS.md                chaque pack : nom exact, version, adresse, licence CC0, fichiers gardés
+├── project.godot            texte, rendu Mobile, orientation paysage
+├── export_presets.cfg       préréglage iOS (texte, sans secret)
+├── outils/
+│   ├── godot.sh             télécharge Godot 4.7.2 Linux et le modèle d'export iOS dans .outils/ (ignoré par git)
+│   ├── tests.sh             import, puis tests, puis essai de lancement sans écran
+│   ├── capture.sh           capture d'écran sous xvfb (rendu Compatibility), pour relire visuellement
+│   ├── exporter_ios.sh      projet Xcode dans build/ios/ (ignoré par git)
+│   ├── installer_ipad.sh    sur le Mac : compiler, signer, installer sur l'iPad (xcodebuild + devicectl)
+│   ├── assets.sh            sur le Mac : télécharger les packs, ne garder que les fichiers listés dans ASSETS.md
+│   └── visages.py           génère les textures de maquillage (Pillow)
+├── assets/                  GLB et PNG retenus, rangés par pack (fichiers versionnés)
+├── donnees/
+│   ├── reglages.gd          les nombres de l'app web, avec leur source
+│   ├── village.cfg          place des maisons, chemins, décor (texte)
+│   ├── maisons/*.cfg        pièces, meubles et 12 cachettes par pièce (texte)
+│   ├── garde_robe.cfg       pièces de tenue, prix, couleurs
+│   └── listes_exemple/      3 listes intégrées, utilisées sans réseau ni cache
+├── scenes/                  peu de .tscn, écrits à la main ; tout le reste est assemblé par code
+│   ├── principal.tscn
+│   ├── village.tscn
+│   ├── interieur.tscn
+│   └── ui/*.tscn
+├── scripts/
+│   ├── autoload/            Sauvegarde, Listes, Progression, Voix, TempsJeu, Evenements
+│   ├── monde/               joueuse, caméra, joystick, village, intérieur, cachettes, porte
+│   ├── listes/              format_revision.gd, format_mots.gd, format_langue.gd, telechargement.gd, cache.gd
+│   ├── jeu/                 decouvrir.gd, rappel.gd, qcm.gd, paires.gd, niveaux.gd
+│   ├── perso/               assemblage du personnage, chibi, maquillage, garde-robe
+│   └── ui/                  cartes, animation des lettres, atelier, sac, réglages parents
+└── tests/
+    ├── lancer_tests.gd      lanceur maison (extends SceneTree), code de sortie ≠ 0 en cas d'échec
+    └── test_*.gd            un fichier par sujet
+```
+
+**Choix techniques, et pourquoi :**
+
+- **Rendu « Mobile » (Metal sur iOS)** plutôt que Compatibility : de meilleures ombres et une meilleure lumière pour le même coût sur A16, et c'est le moteur prévu pour iOS dans Godot 4.7. Les captures du cloud passent par Compatibility, parce qu'il n'y a pas de GPU dans le conteneur ; seul l'iPad fait foi pour le rendu final.
+- **Scènes assemblées par code depuis des fichiers `.cfg` texte** : la consigne exclut toute manipulation dans l'éditeur, et un `.tscn` écrit à la main avec beaucoup de nœuds est fragile. Les `.tscn` restent petits (une racine et des scripts). Les GLB sont importés en ligne de commande (`godot --headless --import`).
+- **Pas d'extension tierce** (ni GUT, ni joystick du commerce) : un petit lanceur de tests et un joystick écrits ici. Moins de dépendances à télécharger, et rien qui casse avec la version du moteur.
+- **Voix** : `DisplayServer.tts_speak()`, la synthèse vocale d'iOS, avec une voix française, ou anglaise, espagnole ou allemande pour les langues. Aucun fichier son de voix.
+- **Police** : celle intégrée à Godot (aucun fichier en plus), en 30 px au minimum, interligne 1,4, texte foncé sur fond crème, jamais en italique ni en majuscules.
+- **Pause** : `get_tree().paused`. Les nœuds d'interface ont `process_mode = ALWAYS` et le monde `PAUSABLE`.
+- **Sauvegarde** : `user://sauvegarde.json`, écrite de façon atomique (fichier temporaire puis renommage), avec 3 copies tournantes (`.1`, `.2`, `.3`), un numéro de schéma et des migrations.
+- **Réinstallation hebdomadaire** : sur iOS, `user://` est dans le conteneur de l'app. Réinstaller **par-dessus** (même identifiant de bundle, même équipe) garde ce conteneur ; seul « Supprimer l'app » l'efface. L'identifiant **`fr.palaismental.jeu3d`** est figé pour toujours. On active aussi « accessible depuis l'app Fichiers » dans l'export iOS : Damien peut ainsi copier la sauvegarde à la main, par sécurité.
+- **Tests en ligne de commande** :
+  - `outils/tests.sh` télécharge Godot si besoin, importe, lance `tests/lancer_tests.gd`, puis démarre la scène principale sans écran pendant 600 images. L'étape échoue si le journal contient `ERROR` ou `SCRIPT ERROR`.
+  - Le parseur révision est testé sur les exemples de `js/revision.js` et sur des cas d'erreur.
+  - Une partie automatique (`tests/test_partie.gd`) joue une session entière par code (trouver, révéler, noter) et vérifie les niveaux et la sauvegarde.
+
+---
+
+## 5. Les listes : depuis une adresse, avec cache
+
+**Où.** Un dépôt GitHub **public** séparé : `dbachet/palais-mental-listes`. Pourquoi :
+
+- le dépôt du jeu est privé, et un dépôt privé exigerait de cacher une clé dans l'app ;
+- sur le site GitHub, on peut créer et modifier un fichier texte, et y déposer des images, depuis un navigateur ou un téléphone ;
+- les fichiers bruts se lisent sans compte.
+
+Attention : comme le dépôt est public, les leçons y sont visibles par tous. Il ne faut donc rien y mettre de personnel.
+
+**Contenu.**
+
+```
+1-Les volcans.revision.txt          maison 1, syntaxe révision telle quelle
+1-Les volcans/3.jpg                 image [📷 3] de cette liste
+2-Mots invariables.mots.txt         maison 2, un mot par ligne (ou séparés par des virgules)
+3-Anglais animaux.langue-en-fr.txt  maison 3, « mot = traduction », de l'anglais vers le français
+```
+
+- Le **chiffre au début** du nom donne la maison (1 à 5).
+- Le texte entre le tiret et le point donne le nom affiché sur la maison.
+- Le **suffixe** donne le type de liste.
+- Le contenu garde exactement la syntaxe de l'app web : on peut le copier-coller depuis l'app, ou utiliser la consigne pour IA de `Revision.copierConsigne()`.
+
+**Au lancement.**
+
+1. Une seule requête à l'API GitHub (`/git/trees/main?recursive=1`) donne tous les fichiers et leur empreinte (sha).
+2. Seuls les fichiers dont l'empreinte a changé sont téléchargés, par `raw.githubusercontent.com`.
+3. Tout est rangé dans `user://cache/` avec les empreintes.
+
+Il y a 5 s au plus d'attente. Sans réseau, le jeu utilise le cache, et s'il est vide, les listes d'exemple intégrées. Une liste en erreur garde sa dernière bonne version, et l'erreur s'affiche dans l'espace parents. L'adresse du dépôt est réglable dans cet espace, qui est protégé par un calcul comme dans l'app web.
+
+**Damien crée le dépôt lui-même**, avec un pas-à-pas donné à l'étape 3 : c'est une action publique sur son compte.
+
+---
+
+## 6. Assets : packs CC0 uniquement
+
+Le conteneur cloud n'atteint ni kenney.nl, ni quaternius.com, ni itch.io. Les packs sont donc téléchargés **sur le Mac de Damien**, par une session Claude lancée sur son Mac (Remote Control) avec `outils/assets.sh`, dans `~/Projects/palais-mental/jeu-3d/assets/`. Ils sont ensuite recopiés dans le cloud. Seuls les fichiers retenus sont versionnés ; les zips d'origine ne le sont pas.
+
+| Pack | Auteur | Sert à |
+|---|---|---|
+| **Universal Base Characters** | Quaternius | corps de la fille (rig humanoïde standard), cheveux |
+| **Modular Character Outfits – Fantasy** | Quaternius | vêtements et chapeaux, compatibles avec le rig ci-dessus |
+| **Universal Animation Library** | Quaternius | repos, marche, course, coucou, joie, s'asseoir, ramasser |
+| **Fantasy Town Kit** | Kenney | maisons, murs, toits, portes, fenêtres, chemins, clôtures, lanternes |
+| **Nature Kit** | Kenney | arbres, buissons, fleurs, rochers, herbe |
+| **Furniture Kit** | Kenney | meubles intérieurs, qui portent aussi les cachettes |
+| **Food Kit** | Kenney | objets à trouver (gâteaux, fruits, tasses…) |
+| **Mobile Controls** | Kenney | dessins du joystick et des boutons |
+| **UI Pack** | Kenney | panneaux, boutons, cases |
+| **Particle Pack** | Kenney | étincelles des objets à trouver et de la maison Ninja |
+| **Interface Sounds** | Kenney | sons de boutons, d'ouverture et de réussite |
+| **Impact Sounds** | Kenney | bruits de pas |
+| **Music Jingles** | Kenney | petites musiques de récompense (pas de musique de fond, pour rester calme) |
+
+**Pas de KayKit**, bien que le pack soit CC0 : il n'est distribué que par itch.io, dont le téléchargement passe par une page de paiement « 0 € » qu'on ne peut pas automatiser proprement. Kenney couvre les mêmes besoins.
+
+**Règle de repli unique** : si un pack Quaternius ci-dessus a disparu ou n'a pas le rig annoncé, on prend **Ultimate Modular Women** (Quaternius, CC0) pour le corps et les tenues. L'écart est noté ici.
+
+`ASSETS.md` donne pour chaque pack la version téléchargée, la date, la licence et la liste des fichiers gardés.
+
+---
+
+## 7. Budget de performances (iPad A16)
+
+L'écran fait 2360 × 1640, et la cible est **60 images/s stables**, sans chauffe sur une séance de 30 min.
+
+| Poste | Budget |
+|---|---|
+| Résolution 3D | échelle 0,8 (environ 1890 × 1310), interface en pleine résolution |
+| Anticrénelage | FXAA, MSAA désactivé |
+| Appels de dessin | 250 au plus dehors, 150 au plus dans une maison |
+| Triangles visibles | 300 000 au plus |
+| Lumière | 1 soleil, ombres sur 1 cascade en 2048 px jusqu'à 30 m ; ciel procédural et lumière ambiante. Pas de SSAO, SSR, SSIL, SDFGI, VoxelGI, brouillard volumétrique ni éclairage précalculé. |
+| Lumières ponctuelles | 4 au plus à l'intérieur, sans ombres |
+| Végétation | herbe et fleurs en `MultiMesh` ; arbres avec plages de visibilité (disparition au-delà de 45 m) |
+| Textures | 1024 px au plus, compression ASTC (`import_etc2_astc`) |
+| Intérieurs | une scène chargée à part (le village est mis de côté), entrée en moins de 1,5 s |
+| Mémoire | moins de 1,2 Go |
+| Taille de l'app | moins de 300 Mo |
+| Démarrage | moins de 6 s jusqu'au village |
+| Économie | 30 images/s quand le monde est en pause et quand un menu est ouvert |
+
+**Mesure.**
+
+- Un toucher à 3 doigts affiche un compteur : images par seconde, appels de dessin, triangles, mémoire. Damien relève les valeurs sur l'iPad aux étapes 1, 2 et 8.
+- Dans le cloud, `tests.sh` vérifie les appels de dessin et les triangles du village grâce aux moniteurs `Performance`. Ces chiffres ne dépendent pas du GPU.
+
+---
+
+## 8. Étapes
+
+Chaque étape est livrée et testable seule, sur une branche à jour et commitée. Pour chaque étape, le coordinateur :
+
+1. lance un sous-agent Opus avec une consigne autonome (fichiers, comportement attendu, critères) ;
+2. relit le code ;
+3. lance `jeu-3d/outils/tests.sh` ;
+4. fait corriger si besoin, puis commite ;
+5. met à jour **État**, « Fait / Reste / Écarts » et passe à la suite.
+
+Il ne s'arrête que pour une action manuelle de Damien.
+
+### Étape 1 : un personnage qui marche dans un village vide, sur l'iPad
+- **Livrable** : projet Godot 4.7.2 ; scripts `outils/` (godot, tests, capture, export iOS, installation, assets) ; joueuse Quaternius animée (repos, marche, course) avec la tête chibi ; joystick virtuel ; caméra 3e personne ; un sol herbeux de 60 × 60 m avec des bords doux (pas de chute) ; un compteur de performances.
+- **Tests (cloud)** : import sans erreur ; lancement sans écran pendant 600 images ; test du joystick (une entrée simulée fait avancer le personnage dans la bonne direction relative à la caméra) ; capture d'écran relue ; export du projet Xcode réussi.
+- **Actions de Damien** : approuver la session sur son Mac (téléchargement des packs et installation), installer ou mettre à jour Xcode, ajouter son identifiant Apple dans Xcode, activer le mode développeur sur l'iPad, lancer l'installation, puis faire confiance au développeur sur l'iPad. Le pas-à-pas exact sera donné à ce moment-là.
+- **Critère de fin** : elle se promène sur l'iPad à 60 images/s.
+
+### Étape 2 : le village
+- **Livrable** : `village.cfg` et l'assemblage par code ; 6 maisons Fantasy Town (couleurs pastel différentes, porte, nom et numéro) ; chemins, place, arbres, fleurs, lanternes ; collisions simples (boîtes) ; entrée et sortie d'une maison avec un fondu ; intérieurs vides avec meubles, 12 cachettes par pièce, dans `maisons/*.cfg`.
+- **Tests** : chaque maison est atteignable à pied depuis la place (test de navigation sur une grille) ; budget d'appels de dessin et de triangles respecté ; aller-retour dans les 6 maisons sans erreur ; captures.
+- **Action de Damien** : réinstaller et relever les images/s sur la place et dans une maison.
+
+### Étape 3 : les listes
+- **Livrable** : port exact de `parse()`, `memeCle()` et `memeSecondeCle()` de `js/revision.js`, du découpage des mots de `js/app.js` (`split(/[\n,]+/)` et apostrophes normalisées) et de `parseCards()` pour les langues ; téléchargement depuis le dépôt de listes et cache ; listes d'exemple ; panneau de la maison avec le nom de la liste ; espace parents (adresse, erreurs de listes, « Recharger »).
+- **Tests** : au moins 30 cas de parseur, dont tous les messages d'erreur ; cache hors ligne simulé ; empreinte inchangée donc pas de téléchargement ; liste corrigée qui garde la progression de ses éléments.
+- **Action de Damien** : créer `palais-mental-listes` en suivant le pas-à-pas, y déposer une vraie liste et vérifier qu'elle apparaît sur l'iPad.
+
+### Étape 4 : Découvrir
+- **Livrable** : objets à trouver (Food Kit et Furniture, scintillants) rangés dans les cachettes selon l'ordre du texte ; pause du monde ; cartes en plein écran (question et réponse ; leçon avec image zoomable ; mot avec animation des lettres et curseur de vitesse ; langue avec deux voix) ; voix ; objets donnés au sac ; fin de « Découvrir » avec les étoiles.
+- **Tests** : la partie automatique trouve les 12 objets ; le monde est bien figé pendant chaque carte (la position de la joueuse ne change pas malgré l'entrée simulée du joystick) ; rangement stable à l'édition de la liste.
+
+### Étape 5 : Se rappeler, coffre, niveaux, sauvegarde
+- **Livrable** : Se rappeler (indices selon le niveau, révéler, auto-évaluation 2 ou 3 boutons) ; boîtes, 80 %, Ninja ; maison dorée ; « Me rappeler ceux-là » ; coffre avec QCM et paires ; sauvegarde atomique, copies tournantes, migrations.
+- **Tests** : mêmes résultats que l'app web sur des scénarios écrits à la main (points, niveau, boîtes) ; sauvegarde coupée en pleine écriture, puis relue sans perte ; montée de version de schéma.
+
+### Étape 6 : l'atelier du personnage
+- **Livrable** : atelier dans la maison 6 (miroir) ; vêtements, chapeaux, cheveux, couleurs, accessoires construits par code ; maquillage par textures de visage (`outils/visages.py`) ; achats avec les étoiles ; tenue visible partout.
+- **Tests** : chaque combinaison de pièces s'assemble sans erreur sur le squelette ; achat, puis tenue gardée après relance ; captures de 6 tenues.
+
+### Étape 7 : jeu libre
+- **Livrable** : meubler la maison 6 sur une grille (poser, glisser, appui long pour ranger) avec les objets gagnés et les meubles offerts ; temps de jeu du jour (5 min offertes, +5 min pour 5 ⭐, 20 min au plus, décompte seulement quand l'app est à l'écran et qu'on la touche) ; retour doux sur la place.
+- **Tests** : placement sauvegardé et relu ; le temps ne baisse pas pendant la révision ni en pause ; plafond respecté.
+
+### Étape 8 : finitions
+- **Livrable** : sons ; réglages parents (voix, vitesse, volume) ; `README.md` du jeu ; `installer_ipad.sh` prêt pour la réinstallation de chaque semaine (une commande) ; corrections de performances d'après les relevés de Damien.
+- **Action de Damien** : séance de test complète avec sa fille, relevés de performances, puis réinstallation par-dessus pour vérifier que la sauvegarde est conservée.
+
+---
+
+## 9. Reprendre le travail
+
+```bash
+cd jeu-3d
+./outils/godot.sh     # télécharge Godot 4.7.2 et le modèle iOS dans .outils/ (une seule fois)
+./outils/tests.sh     # import, tests, puis lancement sans écran ; doit finir sur « TOUT EST VERT »
+```
+
+Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / Écarts), puis reprendre. Les faits durables sur le projet sont aussi dans la mémoire du projet (`jeu-3d`).

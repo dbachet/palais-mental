@@ -17,6 +17,11 @@ config/icon="res://assets/icone/icone.png"
 boot_splash/bg_color=Color(0.98, 0.95, 0.9, 1)
 boot_splash/show_image=false
 
+[autoload]
+
+; Les listes des maisons : cache, téléchargement depuis GitHub, listes d'exemple (PLAN §5).
+Listes="*res://scripts/autoload/listes.gd"
+
 [display]
 
 ; Taille de base de l'interface : l'iPad 11 pouces (2360 x 1640) divisé par 2.

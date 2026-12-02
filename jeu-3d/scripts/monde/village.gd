@@ -90,6 +90,21 @@ func _ready() -> void:
 	_construire_objets_de_ville()
 	_construire_murs_invisibles()
 	_finir()
+	# Les listes des maisons 1 à 5 (autoload Listes) : tout de suite, puis à chaque mise à jour.
+	appliquer_listes()
+	Listes.listes_pretes.connect(appliquer_listes)
+
+
+## Chaque maison qui a une liste affiche son nom et son type ; les autres sont « bientôt ».
+func appliquer_listes() -> void:
+	for m in maisons:
+		if m.perso:
+			continue
+		var liste = Listes.liste_de_maison(m.numero)
+		if liste == null:
+			m.afficher_liste("", "")
+		else:
+			m.afficher_liste(liste["nom"], liste["type"])
 
 
 ## La maison numéro `numero` (null si absente).

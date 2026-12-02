@@ -1,0 +1,10 @@
+cat = le chat
+dog = le chien
+horse = le cheval
+cow = la vache
+rabbit = le lapin
+mouse = la souris
+bird = l'oiseau
+fish = le poisson
+sheep = le mouton
+pig = le cochon

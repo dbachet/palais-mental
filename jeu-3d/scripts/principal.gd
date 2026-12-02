@@ -39,6 +39,8 @@ var duree_fondu := DUREE_FONDU
 var sons_pas: SonsPas
 var bouton_action: Button
 var bouton_sortir: Button
+## Espace parents (bouton discret en bas à droite, appui long 2 s).
+var espace_parents: EspaceParents
 
 ## Porte proche : numéro de maison dehors, -1 pour la porte de sortie, 0 si aucune.
 var _porte_proche := 0
@@ -251,6 +253,9 @@ func _creer_interface() -> void:
 	bouton_sortir.pressed.connect(sortir)
 	bouton_sortir.visible = false
 	interface.add_child(bouton_sortir)
+	espace_parents = EspaceParents.new()
+	espace_parents.name = "EspaceParents"
+	add_child(espace_parents)
 	# Le fondu, au-dessus de tout.
 	var couche := CanvasLayer.new()
 	couche.name = "Fondu"

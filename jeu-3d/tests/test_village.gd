@@ -24,7 +24,7 @@ func test_village_charge_depuis_le_fichier() -> void:
 		verifier(m.numero == i + 1, "maisons numérotées de 1 à 6 (%d)" % m.numero)
 		verifier(m.nom != "" and not noms.has(m.nom), "nom unique pour la maison %d" % m.numero)
 		noms[m.nom] = true
-		verifier(m.etiquette_nom.text == m.nom, "maison %d : son nom est affiché" % m.numero)
+		verifier(m.etiquette_nom.text == m.texte_affiche(), "maison %d : son nom (ou celui de sa liste) est affiché" % m.numero)
 		verifier(m.etiquette_numero.text == str(m.numero), "maison %d : son numéro est affiché" % m.numero)
 		verifier(m.position.length() < 25.0, "maison %d dans le village" % m.numero)
 		# La porte regarde la place.
@@ -34,10 +34,15 @@ func test_village_charge_depuis_le_fichier() -> void:
 	verifier(ma_maison.nom == "Ma maison" and ma_maison.perso, "la maison 6 est « Ma maison »")
 	verifier(not ma_maison.est_bientot(), "Ma maison n'est jamais « bientôt »")
 	for n in range(1, 6):
-		verifier(_village.maison(n).est_bientot(), "maison %d : « bientôt » tant qu'elle n'a pas de liste" % n)
+		var liste = Listes.liste_de_maison(n)
+		verifier(_village.maison(n).est_bientot() == (liste == null),
+				"maison %d : « bientôt » si et seulement si elle n'a pas de liste" % n)
+		if liste != null:
+			verifier(_village.maison(n).etiquette_nom.text == liste["nom"], "maison %d : le nom de sa liste est affiché" % n)
 	# L'état visuel suit le booléen.
 	var m1 := _village.maison(1)
 	var fermeture := m1.get_node("Fermeture") as Node3D
+	m1.definir_liste(false)
 	verifier(fermeture.visible, "volets fermés et panneau visibles sans liste")
 	m1.definir_liste(true)
 	verifier(not fermeture.visible, "volets ouverts quand une liste arrive")

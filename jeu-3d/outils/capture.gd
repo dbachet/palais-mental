@@ -14,11 +14,12 @@ extends SceneTree
 ##   rot=45                              rotation de la joueuse en degrés (0 : elle regarde vers +z)
 ##   entrer=3                            entre dans la maison 3 (sans fondu) avant la capture
 ##   cachettes=1                         montre les repères des cachettes (mode debug)
+##   parents=calcul|panneau|editeur      ouvre l'espace parents (calcul, panneau, ou éditeur de la liste de la maison 1)
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
 var _options := {"sortie": "build/captures/village.png", "images": "90", "marche": "0", "lacet": "", "perfs": "0",
 		"distance": "", "tangage": "", "hauteur": "", "coiffure": "", "interface": "1", "joueuse": "1",
-		"pos": "", "rot": "", "entrer": "", "cachettes": "0"}
+		"pos": "", "rot": "", "entrer": "", "cachettes": "0", "parents": ""}
 
 
 func _initialize() -> void:
@@ -72,6 +73,19 @@ func _capturer() -> void:
 		var centre := Vector2(200, root.get_visible_rect().size.y - 200)
 		joystick.toucher_debut(0, centre)
 		joystick.toucher_deplace(0, centre + Vector2(45, -70))
+	if _options["parents"] != "":
+		# Sans type : ce script est compilé avant que l'autoload « Listes » (utilisé par l'espace) existe.
+		var espace = principal.get_node("EspaceParents")
+		espace.ouvrir()
+		if _options["parents"] == "panneau":
+			espace.afficher_panneau()
+		elif _options["parents"] == "editeur":
+			espace.afficher_panneau()
+			espace.modifier_maison(1)
+		else:
+			espace.question = Vector2i(7, 8)
+			espace.taper("5")
+			espace.get_node("Calcul").get_child(0).get_child(1).text = "Combien font 7 × 8 ?"
 	for i in int(_options["images"]):
 		await process_frame
 	await RenderingServer.frame_post_draw

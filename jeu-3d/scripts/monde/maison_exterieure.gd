@@ -21,6 +21,12 @@ const COUCHE_INTERACTIFS := 8
 ## Hauteur du centre des fenêtres et taille de leur ouverture (mesurées sur wall-window-shutters).
 const FENETRE_Y := 0.56
 const FENETRE_TAILLE := Vector2(0.32, 0.42)
+## Pictogramme du type de liste, comme dans « Mes listes » de l'app web (📖 au lieu de 🃏).
+const PICTOGRAMMES := {"revision": "📖", "mots": "✏️", "langue": "🌍"}
+## Nom au-dessus de la maison : taille de police, et largeur maximale (pixels de l'étiquette).
+const TAILLE_NOM := 80
+const TAILLE_NOM_MIN := 44
+const LARGEUR_NOM_MAX := 860.0
 
 var numero := 0
 var nom := ""
@@ -34,7 +40,15 @@ var a_une_liste := false
 ## Vrai pour « Ma maison » : jamais « bientôt ».
 var perso := false
 
+## Nom de la liste rangée dans la maison (étape 3) et son type ("revision", "mots", "langue").
+## Vide : la maison affiche son propre nom.
+var nom_liste := ""
+var type_liste := ""
+
 var etiquette_nom: Label3D
+## Petit pictogramme du type de liste (📖, ✏️, 🌍), à gauche du nom. Un Label3D à part :
+## la couleur du nom (modulate) teinterait l'emoji.
+var etiquette_picto: Label3D
 var etiquette_numero: Label3D
 var porte: Area3D
 var _fermeture: Node3D
@@ -100,6 +114,21 @@ func definir_liste(valeur: bool) -> void:
 	a_une_liste = valeur
 	if _fermeture:
 		_fermeture.visible = est_bientot()
+
+
+## Affiche la liste rangée dans la maison : son nom en grand, avec le pictogramme de son type.
+## Un nom vide remet le nom de la maison, avec les volets fermés et « Bientôt ».
+func afficher_liste(nom_affiche: String, type: String) -> void:
+	nom_liste = nom_affiche
+	type_liste = type if nom_affiche != "" else ""
+	definir_liste(nom_affiche != "")
+	if etiquette_nom:
+		_mettre_a_jour_nom()
+
+
+## Texte affiché au-dessus de la maison.
+func texte_affiche() -> String:
+	return nom_liste if nom_liste != "" else nom
 
 
 func construire() -> void:
@@ -261,10 +290,42 @@ func _ajouter_etiquettes() -> void:
 	etiquette_numero.position = Vector3(0.0, 1.95, demi_emprise().y + 0.1)
 	add_child(etiquette_numero)
 	# Le nom, toujours face à la caméra, devant le haut de la façade.
-	etiquette_nom = _etiquette(nom, 80, true)
+	etiquette_nom = _etiquette(nom, TAILLE_NOM, true)
 	etiquette_nom.name = "Nom"
 	etiquette_nom.position = Vector3(0.0, 3.0, demi_emprise().y + 1.5)
 	add_child(etiquette_nom)
+	etiquette_picto = _etiquette("", TAILLE_NOM, true)
+	etiquette_picto.name = "Pictogramme"
+	etiquette_picto.modulate = Color.WHITE
+	etiquette_picto.outline_size = 0
+	etiquette_picto.position = etiquette_nom.position
+	add_child(etiquette_picto)
+	_mettre_a_jour_nom()
+
+
+## Nom (de la liste ou de la maison) et pictogramme, centrés ensemble ; un nom long rapetisse
+## pour tenir sur la largeur de la maison.
+func _mettre_a_jour_nom() -> void:
+	var police := ThemeDB.fallback_font
+	var picto: String = PICTOGRAMMES.get(type_liste, "")
+	var texte := texte_affiche()
+	var taille := TAILLE_NOM
+	var largeur_picto := 0.0
+	if picto != "":
+		largeur_picto = police.get_string_size(picto, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x + 18.0
+	var largeur := police.get_string_size(texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x
+	if largeur + largeur_picto > LARGEUR_NOM_MAX:
+		var facteur := LARGEUR_NOM_MAX / (largeur + largeur_picto)
+		taille = maxi(TAILLE_NOM_MIN, int(taille * facteur))
+		largeur *= float(taille) / TAILLE_NOM
+		largeur_picto *= float(taille) / TAILLE_NOM
+	etiquette_nom.text = texte
+	etiquette_nom.font_size = taille
+	etiquette_nom.offset = Vector2(largeur_picto * 0.5, 0.0)
+	etiquette_picto.text = picto
+	etiquette_picto.font_size = taille
+	etiquette_picto.visible = picto != ""
+	etiquette_picto.offset = Vector2(-largeur * 0.5 - 9.0, 0.0)
 
 
 func _etiquette(texte: String, taille: int, face_camera: bool) -> Label3D:

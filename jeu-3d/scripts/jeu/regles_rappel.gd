@@ -1,6 +1,6 @@
 class_name ReglesRappel
 extends RefCounted
-## Les règles de « Se rappeler », portées de l'app web (branche `monde-virtuel`), sans interface :
+## Les règles de « Interrogation », portées de l'app web (branche `monde-virtuel`), sans interface :
 ## tout ce qui décide des points, des boîtes, des niveaux et de Ninja est ici, et testé sur des
 ## scénarios écrits à la main (tests/test_regles.gd).
 ##
@@ -26,7 +26,7 @@ extends RefCounted
 ##   finishInterrogationLevel() : un paquet sans faute (5 mots au moins) donne bonusSansFaute + niveau
 ##   étoiles et un coffre rare ;
 ## - showResultsScreen() : 80 % de réussite sur la session font monter d'un niveau (directement
-##   Ninja en interrogation complète), jamais descendre ; aussi pour « Me rappeler ceux-là »
+##   Ninja en interrogation complète), jamais descendre ; aussi pour « M'interroger sur ceux-là »
 ##   (startInterrogationOnWords() est une interrogation normale sur les mots difficiles) ;
 ## - un mot est « à revoir » (« mots à travailler ») s'il a déjà été demandé et que sa réussite
 ##   (lastScore = réussites / essais) est sous 0,8.
@@ -93,7 +93,7 @@ static func tous_maitrises(boites: Array) -> bool:
 # --- Fin d'une session de révision ----------------------------------------------------
 
 ## finRappel() : `avant` est le niveau au départ (0, 1, 2), `points` et `total` ceux de la session,
-## `partiel` vrai pour « Me rappeler ceux-là », `devenu_ninja` vrai si la liste est devenue Ninja
+## `partiel` vrai pour « M'interroger sur ceux-là », `devenu_ninja` vrai si la liste est devenue Ninja
 ## pendant la session (tout maîtrisé). Renvoie :
 ## { apres (0, 1, 2), monte, niveau_a_enregistrer (-1 : rien), ninja (la liste est Ninja après),
 ##   etoiles (CARTES.etoilesSession), coffre_rare (la liste vient de devenir Ninja) }.
@@ -250,7 +250,7 @@ static func mot_a_revoir(essais: int, reussites: int) -> bool:
 
 ## La fin d'une session de mots (showResultsScreen()) : { apres, monte, ninja, devenu_ninja }.
 ## 80 % de mots justes sur la session : un niveau de plus (Ninja d'un coup en interrogation
-## complète), jamais de descente. Une session « Me rappeler ceux-là » compte aussi, comme dans
+## complète), jamais de descente. Une session « M'interroger sur ceux-là » compte aussi, comme dans
 ## l'app web. Le bonus sans faute est donné par paquet (bonus_sans_faute()).
 static func fin_mots(niveau: int, niveau_max: int, justes: int, total: int, complet := false) -> Dictionary:
 	var precision := float(justes) / total if total > 0 else 0.0

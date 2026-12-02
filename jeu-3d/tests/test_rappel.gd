@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## « Se rappeler », « Me rappeler ceux-là », le coffre, la maison dorée (étape 5), et les retours
+## « Interrogation » (d'abord « Se rappeler »), « M'interroger sur ceux-là », le coffre, la maison dorée (étape 5), et les retours
 ## de Damien sur l'iPad : toucher en espace écran (cible cachée par un meuble, en hauteur, deux
 ## cibles proches), visionneuse d'image au doigt, zoom de la caméra en pinçant.
 ## Parties automatiques dans la maison 1 (Les volcans) : les boîtes, le niveau, les étoiles, le
@@ -91,7 +91,7 @@ func _jouer_session(principal: Node, verdict: Callable, verifier_pause := false)
 		garde += 1
 		var k := -1
 		for j in r.cachettes.size():
-			if r.etat_cachette(j) != "fait":
+			if not r.est_faite(j):
 				k = j
 				break
 		if k < 0:
@@ -115,13 +115,14 @@ func test_partie_se_rappeler_maison_1() -> void:
 	var principal: Node = await _principal()
 	await _entrer_par_la_porte(principal, 1, "bouton_rappel")
 	var r: SeRappeler = principal.rappel
-	if not verifier(r != null and principal.decouvrir == null and principal.maison_actuelle == 1, "mode Se rappeler dans la maison 1"):
+	if not verifier(r != null and principal.decouvrir == null and principal.maison_actuelle == 1, "mode Interrogation dans la maison 1"):
 		_remettre()
 		return
 	verifier(not get_tree().paused, "le monde tourne")
 	verifier(r.cachettes.size() == 12 and r.total_paquet() == 12, "12 repères")
 	verifier(principal.compteur_vus.visible and principal.compteur_vus.text == "Fait 0/12", "compteur « Fait 0/12 » (%s)" % principal.compteur_vus.text)
-	verifier(principal.interieur.find_child("Objets", true, false) == null, "les objets ne sont plus là")
+	verifier(r.maillage_objets() != null and r.maillage_objets().is_visible_in_tree(), "les objets sont là (comme en Apprendre)")
+	verifier(principal.consigne.visible and principal.consigne.text == "Choisis un objet : te souviens-tu de ce qui y est rangé ?", "consigne de l'interrogation")
 	for k in 12:
 		verifier(r.couleur_repere(k).is_equal_approx(SeRappeler.COULEUR_A_FAIRE), "repère %d : doux (à faire)" % k)
 	verifier(r.niveau_depart == 0, "niveau 1 (0) au départ")
@@ -197,11 +198,11 @@ func test_partie_se_rappeler_maison_1() -> void:
 	carte.bouton_fermer.pressed.emit()
 	verifier(not get_tree().paused, "« Continuer » : le monde repart")
 	verifier(int(Sauvegarde.donnees["rappels"]["1"]) == 1, "session comptée")
-	# 5. Sortir : devant la porte, « Me rappeler ceux-là » et les repères orange.
+	# 5. Sortir : devant la porte, « M'interroger sur ceux-là » et les repères orange.
 	await principal.sortir()
 	await _entrer_par_la_porte(principal, 1, "bouton_revoir")
 	r = principal.rappel
-	verifier(r != null and r.partiel and r.total_paquet() == 2, "Me rappeler ceux-là : 2 éléments seulement")
+	verifier(r != null and r.partiel and r.total_paquet() == 2, "M'interroger sur ceux-là : 2 éléments seulement")
 	for k in r.cachettes.size():
 		verifier(r.couleur_repere(k).is_equal_approx(SeRappeler.COULEUR_A_REVOIR), "repère orange (à revoir)")
 	await _jouer_session(principal, func(_i: int, _it: Dictionary) -> float: return 1.0)
@@ -268,7 +269,7 @@ func _dicter_session(principal: Node, juste: Callable) -> void:
 		garde += 1
 		var k := -1
 		for j in r.cachettes.size():
-			if r.etat_cachette(j) != "fait":
+			if not r.est_faite(j):
 				k = j
 				break
 		if k < 0:
@@ -348,7 +349,9 @@ func test_dictee_des_mots_maison_2() -> void:
 	etoiles = Sauvegarde.etoiles()
 	carte.bouton_continuer.pressed.emit()
 	verifier(Sauvegarde.etoiles() == etoiles and Listes.a_revoir(2) == [id1], "faux : pas d'étoile, à revoir (lastScore 0)")
-	verifier(r.couleur_repere(1).a == 0.0, "repère fait")
+	verifier(r.etat_cachette(1) == "rate" and r.couleur_repere(1).is_equal_approx(SeRappeler.COULEUR_RATE)
+			and not (r.cachettes[1]["coche"] as Sprite3D).visible and r.cibles().all(func(c: Dictionary) -> bool: return c["indice"] != 1),
+			"raté : repère orange, pas de coche, ne se touche plus")
 	# 5. Le reste juste : 11 / 12 = 92 % : niveau 2 ; pas de sans-faute.
 	etoiles = Sauvegarde.etoiles()
 	await _dicter_session(principal, func(_i: int) -> bool: return true)
@@ -359,10 +362,10 @@ func test_dictee_des_mots_maison_2() -> void:
 	verifier(int(Sauvegarde.donnees["coffres_rares"]) == 0, "une faute : pas de coffre rare")
 	carte.bouton_fermer.pressed.emit()
 	await principal.sortir()
-	# 6. « Me rappeler ceux-là » : le mot raté ; réussi à 100 % : le niveau monte (comme l'app web).
+	# 6. « M'interroger sur ceux-là » : le mot raté ; réussi à 100 % : le niveau monte (comme l'app web).
 	await _entrer_par_la_porte(principal, 2, "bouton_revoir")
 	r = principal.rappel
-	verifier(r.partiel and r.total_paquet() == 1, "Me rappeler ceux-là : 1 mot")
+	verifier(r.partiel and r.total_paquet() == 1, "M'interroger sur ceux-là : 1 mot")
 	verifier(r.couleur_repere(0).is_equal_approx(SeRappeler.COULEUR_A_REVOIR), "repère orange")
 	principal.regarder_cachette(0)
 	verifier(carte.cases.nombre_cases_vides() == mini(3, r.mot_a_ecrire(principal._element_rappel).length()), "niveau 2 : 3 lettres à trouver")

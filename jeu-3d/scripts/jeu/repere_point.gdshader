@@ -16,6 +16,11 @@ varying float souffle;
 
 void vertex() {
 	couleur = COLOR;
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+	// Rendu Mobile (iPad) : la couleur de l'instance est donnée en sRVB ; sans cette conversion,
+	// l'orange « à revoir » y paraît pêche pâle (il reste vif en Compatibility, rendu des captures).
+	couleur.rgb = mix(pow((couleur.rgb + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), couleur.rgb * (1.0 / 12.92), lessThan(couleur.rgb, vec3(0.04045)));
+#endif
 	float phase = float(INSTANCE_ID) * 1.7;
 	souffle = 0.5 + 0.5 * sin(TIME * 1.6 + phase);
 	vec3 centre = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;

@@ -94,6 +94,28 @@ static func formes(categorie: String, id: String, c: Color, c2: Color, c3: Color
 					f.append(["poly", c, [Vector2(0.86, 0.62), Vector2(0.78, 0.18), Vector2(0.56, 0.48)]])
 					f.append(["poly", Accessoires.ROSE_VIF, [Vector2(0.21, 0.5), Vector2(0.24, 0.3), Vector2(0.36, 0.48)]])
 					f.append(["poly", Accessoires.ROSE_VIF, [Vector2(0.79, 0.5), Vector2(0.76, 0.3), Vector2(0.64, 0.48)]])
+		"tete":
+			# Forme de la tête (couleur de peau) : ronde, ovale, en cœur (menton fin), petite.
+			var yeux := 0.55
+			match id:
+				"ovale":
+					f.append(["ellipse", c, Vector2(0.5, 0.5), Vector2(0.27, 0.4)])
+					yeux = 0.52
+				"coeur":
+					var pts: Array = []
+					for i in 13:
+						var a := PI * i / 12.0
+						pts.append(Vector2(0.5 - 0.35 * cos(a), 0.47 - 0.33 * sin(a)))
+					pts.append_array([Vector2(0.8, 0.64), Vector2(0.5, 0.92), Vector2(0.2, 0.64)])
+					f.append(["poly", c, pts])
+					yeux = 0.52
+				"petite":
+					f.append(["cercle", c, Vector2(0.5, 0.58), 0.25])
+					yeux = 0.6
+				_:
+					f.append(["cercle", c, Vector2(0.5, 0.52), 0.36])
+			f.append(["cercle", TRAIT, Vector2(0.4, yeux), 0.035])
+			f.append(["cercle", TRAIT, Vector2(0.6, yeux), 0.035])
 		"fard":
 			f.append(["ellipse", c, Vector2(0.5, 0.42), Vector2(0.36, 0.2)])
 			f.append(["ellipse", Color.WHITE, Vector2(0.5, 0.6), Vector2(0.26, 0.18)])

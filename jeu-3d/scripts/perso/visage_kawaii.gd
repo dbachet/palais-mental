@@ -44,6 +44,11 @@ const PROFONDEUR := {"plein": 0.045, "nul": 0.07, "z_nul": -0.05, "z_plein": -0.
 ## Arrondi du bas du visage (arrondir()) : le menton remonte de « remontee » m entre « haut » et
 ## « bas » (y), les joues s'élargissent de « joues » (part de x).
 const MENTON := {"haut": 1.615, "bas": 1.50, "remontee": 0.024, "joues": 0.1}
+## Forme de tête « cœur » (atelier) : sous les pommettes, le bas du visage se resserre vers le menton
+## (« resserre » : part de x retirée au menton, entre « haut » et « bas » en y) et les pommettes
+## s'élargissent un peu (« pommettes », vers y = « y_pommettes »). Seul le devant bouge (fondu de
+## z = « z_nul » à « z_plein »), au-dessus du cou (comme arrondir()) : l'arrière du crâne reste plein.
+const COEUR := {"haut": 1.592, "bas": 1.515, "resserre": 0.36, "pommettes": 0.05, "y_pommettes": 1.615, "z_nul": -0.085, "z_plein": -0.015}
 ## Les yeux dessinés (pixels de la texture 512, comme YEUX de outils/visages.py).
 const YEUX_TEXTURE := {"dx": 84, "y": 218, "rx": 46, "ry": 54}
 const COTE_TEXTURE := 512.0
@@ -177,9 +182,30 @@ static func arrondir(p: Vector3) -> Vector3:
 	return q
 
 
+## Facteur de largeur (x) de la forme « cœur » au point `p` (1 : rien ne bouge).
+static func largeur_coeur(p: Vector3) -> float:
+	var devant := smoothstep(COEUR["z_nul"], COEUR["z_plein"], p.z)
+	var menton := smoothstep(COEUR["haut"], COEUR["bas"], p.y) * smoothstep(1.47, 1.505, p.y)
+	var pommettes := 1.0 - smoothstep(0.0, 0.035, absf(p.y - COEUR["y_pommettes"]))
+	return 1.0 + (COEUR["pommettes"] * pommettes - COEUR["resserre"] * menton) * devant
+
+
+## Forme « cœur » appliquée au sommet `p` de normale `n` : [position, normale]. La normale suit
+## la déformation (transposée inverse de sa jacobienne, x' = x × largeur_coeur(y)).
+static func en_coeur(p: Vector3, n: Vector3) -> Array:
+	var l := largeur_coeur(p)
+	var h := 0.001
+	var dl_dy := (largeur_coeur(p + Vector3(0, h, 0)) - largeur_coeur(p - Vector3(0, h, 0))) / (2.0 * h)
+	var q := Vector3(p.x * l, p.y, p.z)
+	var m := Vector3(n.x / l, n.y - p.x * dl_dy * n.x / l, n.z).normalized()
+	return [q, m]
+
+
 ## La tête kawaii : `tete` (la tête et le cou découpés, une surface) et `yeux` (le maillage des
 ## globes, une surface, même Skin) -> une seule surface lissée, avec UV2 (voir en tête du fichier).
-static func preparer(tete: ArrayMesh, yeux: ArrayMesh) -> ArrayMesh:
+## `coeur` : forme de tête « cœur » (menton fin, en_coeur()), appliquée après les UV2 : le visage
+## dessiné suit la peau.
+static func preparer(tete: ArrayMesh, yeux: ArrayMesh, coeur := false) -> ArrayMesh:
 	var a := tete.surface_get_arrays(0)
 	var b := yeux.surface_get_arrays(0)
 	var coef := ajuster_dome(a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_NORMAL])
@@ -230,6 +256,10 @@ static func preparer(tete: ArrayMesh, yeux: ArrayMesh) -> ArrayMesh:
 			var d := uv - Vector2(0.5, 0.5)
 			uv = Vector2(0.5, 0.5) + d.normalized() * (d.length() + 4.0) if d.length() > 0.001 else Vector2(-4.0, -4.0)
 		uv2[v] = uv
+		if coeur:
+			var pn := en_coeur(sommets[v], normales[v])
+			sommets[v] = pn[0]
+			normales[v] = pn[1]
 	tableaux[Mesh.ARRAY_VERTEX] = sommets
 	tableaux[Mesh.ARRAY_NORMAL] = normales
 	tableaux[Mesh.ARRAY_TEX_UV2] = uv2

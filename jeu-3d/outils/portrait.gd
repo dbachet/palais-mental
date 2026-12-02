@@ -9,13 +9,14 @@ extends SceneTree
 ##   angle=0                          rotation de la fille en degrés (0 : de face)
 ##   tenue=<id>                       une tenue complète de la garde-robe (donnees/garde_robe.cfg)
 ##   coiffure=… haut=… bas=… chaussures=… peau=… cheveux=…   pièces et couleurs de la garde-robe
+##   tete=ronde|ovale|coeur|petite    forme de la tête
 ##   accessoires=noeud,lunettes       accessoires portés (identifiants)
 ##   fard=… levres=… blush=… paillettes=1   maquillage (identifiants de la garde-robe)
 ##   origine=1                        le visage d'origine du pack (sans le visage kawaii), pour comparer
 ##   animation=Idle  temps=0.5        pose : animation et instant
 
 var _options := {"sortie": "build/captures/portrait.png", "cadrage": "visage", "angle": "0", "tenue": "",
-		"coiffure": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
+		"coiffure": "", "tete": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
 		"fard": "", "levres": "", "blush": "", "paillettes": "", "origine": "0", "animation": "Idle", "temps": "0.6",
 		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": ""}
 
@@ -61,7 +62,7 @@ func _portrait() -> void:
 	var tenue := GardeRobe.tenue_defaut()
 	if _options["tenue"] != "":
 		tenue = GardeRobe.avec_tenue_complete(tenue, _options["tenue"])
-	for cle in ["coiffure", "haut", "bas", "chaussures", "peau"]:
+	for cle in ["coiffure", "haut", "bas", "chaussures", "peau", "tete"]:
 		if _options[cle] != "":
 			tenue[cle] = _options[cle]
 	if _options["cheveux"] != "":

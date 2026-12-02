@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## Les règles de « Se rappeler » et du coffre (étape 5), sur des scénarios écrits à la main d'après
+## Les règles de « Interrogation » et du coffre (étape 5), sur des scénarios écrits à la main d'après
 ## le code de l'app web (branche `monde-virtuel`) : js/revision.js (niveau(), indice(), verdict(),
 ## finRappel()), js/app.js (createWordPattern(), getListMaxLevel(), starsPerWord(),
 ## showResultsScreen()), js/jeux-cartes.js (playable(), settle(), splitRounds(), finish()) et
@@ -140,7 +140,7 @@ func test_scenario_ninja_par_tout_maitrise_et_partiel() -> void:
 	var f := ReglesRappel.fin_rappel(0, 4.0, 4, false, devenue)
 	verifier(f["apres"] == 2 and f["ninja"] and f["monte"] and f["coffre_rare"] and f["niveau_a_enregistrer"] == 1,
 			"Ninja par tout maîtrisé : le niveau 1 est enregistré, la liste est Ninja (%s)" % [f])
-	# Session partielle (« Me rappeler ceux-là ») : 100 % mais pas de niveau ; les étoiles, oui.
+	# Session partielle (« M'interroger sur ceux-là ») : 100 % mais pas de niveau ; les étoiles, oui.
 	var p := ReglesRappel.fin_rappel(0, 3.0, 3, true, false)
 	verifier(p["apres"] == 0 and not p["monte"] and p["niveau_a_enregistrer"] == -1 and p["etoiles"] == 5, "partiel : pas de niveau (%s)" % [p])
 	verifier(ReglesRappel.texte_niveau_revision(p, 0, true) == "", "partiel : pas de ligne de niveau")

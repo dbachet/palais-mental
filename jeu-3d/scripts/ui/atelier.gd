@@ -5,7 +5,7 @@ extends CanvasLayer
 ## Ouvert par la scène principale (toucher le miroir, ou « Atelier » à 2 m ou moins) : le monde
 ## est figé (get_tree().paused), une caméra dédiée la montre de face, avec une lumière douce, et
 ## elle tourne doucement sur elle-même (seul son modèle tourne, avec l'animation de repos).
-## À droite : 5 onglets à gros boutons (Vêtements, Coiffure, Accessoires, Maquillage, Couleurs),
+## À droite : 5 onglets à gros boutons (Vêtements, Coiffure, Accessoires, Visage (forme de la tête et maquillage), Couleurs),
 ## des vignettes dessinées par code (Vignettes), l'essai immédiat de chaque pièce, le prix et les
 ## étoiles disponibles, « Acheter » (avec une confirmation simple) et « Garder cette tenue ».
 ## Rien ne s'achète sans étoiles ; seul le kit gratuit de départ (prix 0) est à elle d'emblée.
@@ -15,7 +15,7 @@ signal ferme
 
 const ONGLETS: PackedStringArray = ["vetements", "coiffure", "accessoires", "maquillage", "couleurs"]
 const NOMS_ONGLETS := {"vetements": "Vêtements", "coiffure": "Coiffure", "accessoires": "Accessoires",
-		"maquillage": "Maquillage", "couleurs": "Couleurs"}
+		"maquillage": "Visage", "couleurs": "Couleurs"}
 ## Vitesse de rotation du personnage (radians par seconde) : un tour en 24 s.
 const ROTATION := TAU / 24.0
 ## Largeur du panneau de droite (unités d'interface, base 1180 × 820).
@@ -208,6 +208,8 @@ func _construire() -> void:
 	_defilement.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_defilement.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	colonne.add_child(_defilement)
+	# Glisser n'importe où sur la liste la fait défiler (pas pendant la confirmation d'achat).
+	DefilementTactile.installer(_defilement, func() -> bool: return not _confirmation.visible)
 	_contenu = VBoxContainer.new()
 	_contenu.name = "Contenu"
 	_contenu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -293,6 +295,8 @@ func _remplir() -> void:
 		"accessoires":
 			_section("Accessoires (%d au plus)" % Accessoires.MAXIMUM, "accessoire")
 		"maquillage":
+			# Onglet « Visage » : la forme de la tête (retour iPad), puis le maquillage.
+			_section("Forme de la tête", "tete")
 			_section("Fard à paupières", "fard", true)
 			_section("Joues", "blush")
 			_section("Rouge à lèvres", "levres", true)
@@ -313,7 +317,7 @@ func _section(titre: String, categorie: String, avec_sans := false) -> void:
 	_contenu.add_child(StyleJeu.texte(titre, 26, StyleJeu.TEXTE_DOUX))
 	var grille := GridContainer.new()
 	grille.columns = 4
-	grille.add_theme_constant_override("h_separation", 8)
+	grille.add_theme_constant_override("h_separation", 5)
 	grille.add_theme_constant_override("v_separation", 8)
 	_contenu.add_child(grille)
 	if avec_sans:
@@ -328,7 +332,7 @@ func _carte(categorie: String, id: String, nom: String, prix: int, possede: bool
 	var b := Button.new()
 	b.name = "Carte_%s_%s" % [categorie, id if id != "" else "sans"]
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(142, 150)
+	b.custom_minimum_size = Vector2(140, 150)
 	b.icon = _vignette(categorie, id)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
@@ -343,6 +347,8 @@ func _carte(categorie: String, id: String, nom: String, prix: int, possede: bool
 		s.set_border_width_all(5 if porte else 2)
 		s.border_color = StyleJeu.ROSE_VIF if porte else Color(StyleJeu.ROSE, 0.7)
 		s.set_content_margin_all(6)
+		s.content_margin_left = 3
+		s.content_margin_right = 3
 		b.add_theme_stylebox_override(etat, s)
 	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(etat, StyleJeu.TEXTE if possede else StyleJeu.TEXTE_DOUX)
@@ -368,6 +374,8 @@ func _vignette(categorie: String, id: String) -> Texture2D:
 		"accessoire":
 			var c := str(tenue["couleurs"].get(id, GardeRobe.element("accessoire", id).get("couleur", "rose")))
 			return Vignettes.texture(categorie, id, GardeRobe.couleur("couleur", c))
+		"tete":
+			return Vignettes.texture("tete", id, GardeRobe.couleur("peau", tenue["peau"]))
 		"blush":
 			var force := float(GardeRobe.element("blush", id).get("force", 0.0))
 			return Vignettes.texture("blush", id, Color(1, 1, 1, clampf(force * 1.2, 0.0, 1.0)))
@@ -409,7 +417,7 @@ func _parties_couleur() -> void:
 ## Vrai si l'élément est porté dans la tenue essayée.
 func est_porte(categorie: String, id: String) -> bool:
 	match categorie:
-		"haut", "bas", "chaussures", "coiffure", "peau":
+		"haut", "bas", "chaussures", "coiffure", "peau", "tete":
 			return tenue[categorie] == id
 		"tenue":
 			var e := GardeRobe.element("tenue", id)
@@ -437,7 +445,7 @@ func choisir(categorie: String, id: String) -> void:
 	match categorie:
 		"tenue":
 			tenue = GardeRobe.avec_tenue_complete(tenue, id)
-		"haut", "bas", "chaussures", "coiffure", "peau":
+		"haut", "bas", "chaussures", "coiffure", "peau", "tete":
 			tenue[categorie] = id
 		"accessoire":
 			var liste: Array = tenue["accessoires"]

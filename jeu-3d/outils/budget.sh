@@ -55,12 +55,14 @@ mesurer devant_maison_3 250 300000 pos=0,-11.8 rot=180
 for n in 1 2 3 4 5 6; do
 	mesurer "dedans_maison_$n" 150 300000 entrer=$n
 done
-# Dedans en mode « Découvrir » (étape 4) : 12 objets, le scintillement, 11 coches et 6 tableaux
+# Dedans en mode « Apprendre » (étape 4, d'abord « Découvrir ») : 12 objets, le scintillement, 11 coches et 6 tableaux
 # (toutes les places reçoivent une image), vue d'entrée et vue de haut.
 for n in 1 2 3; do
 	mesurer "decouvrir_maison_$n" 150 300000 decouvrir=$n demo_tableaux=1 vus=11
 done
 mesurer decouvrir_maison_1_de_haut 150 300000 decouvrir=1 demo_tableaux=1 vus=11 distance=4.6 tangage=-32
+# En « Interrogation » : les mêmes 12 objets, leurs repères (points, cercles) et des coches.
+mesurer interrogation_maison_1 150 300000 interrogation=1 repondus=4 a_revoir=1:3
 
 # L'atelier (étape 6) : Ma maison, la caméra de l'atelier.
 mesurer atelier 150 300000 atelier=vetements

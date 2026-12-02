@@ -4,11 +4,13 @@ extends SceneTree
 ##   - tete.res        : la tête kawaii : la tête et le cou du corps de base (le reste du corps
 ##                       est retiré, voir scripts/perso/masque_corps.gd), visage lissé et yeux
 ##                       fusionnés, coordonnées du visage en UV2 (scripts/perso/visage_kawaii.gd) ;
+##   - tete_coeur.res  : la même tête en forme de cœur (menton fin), pour l'atelier ;
 ##   - pieces/<emplacement>_<tenue>.res : les pièces des tenues Peasant (« paysanne ») et Ranger
 ##                       (« exploratrice ») : haut, bras (manches puis mains), bas, chaussures ;
 ##   - pieces/skin.res : le Skin commun (poses de liaison du corps, les mêmes pour les tenues) ;
 ##   - animations.res  : une AnimationLibrary avec les seules animations utilisées, copiées de
-##                       UAL1_Standard.glb (ce GLB de 7 Mo n'est donc pas exporté sur l'iPad) ;
+##                       UAL1_Standard.glb (ce GLB de 7 Mo n'est donc pas exporté sur l'iPad),
+##                       et « Manger », composée à partir de Idle (AnimationManger) ;
 ##   - T_Peasant_BaseColor_Clair.png, T_Ranger_BaseColor_Clair.png, T_Hair_1/2_BaseColor_Clair.png :
 ##                       la couleur des tenues et des cheveux en niveaux de gris clairs, pour que la
 ##                       teinte du matériau donne des couleurs pastel (ou des cheveux blonds) ;
@@ -30,6 +32,7 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PersonnageQuaternius.PIECES))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Accessoires.DOSSIER))
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_tete(), DOSSIER + "tete.res")
+	erreurs += _enregistrer(PersonnageQuaternius.calculer_tete(true), PersonnageQuaternius.TETE_COEUR_RES)
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_skin(), PersonnageQuaternius.SKIN_RES)
 	for source in PersonnageQuaternius.SOURCES:
 		for emplacement in ["haut", "bras", "bas", "chaussures"]:

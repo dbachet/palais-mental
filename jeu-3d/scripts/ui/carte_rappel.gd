@@ -1,7 +1,7 @@
 class_name CarteRappel
 extends CarteDecouverte
-## La carte plein écran de « Se rappeler » (étape 5), ouverte quand le monde est figé. Même allure
-## que la carte de Découvrir (elle en hérite : texte, voix, image, lettres animées, vitesse), avec
+## La carte plein écran de « Interrogation » (étape 5), ouverte quand le monde est figé. Même allure
+## que la carte d'Apprendre (elle en hérite : texte, voix, image, lettres animées, vitesse), avec
 ## les étapes de htmlRappel() de js/revision.js et de l'interrogation des mots de js/app.js, sans
 ## chronomètre (trouble de la double tâche) :
 ## - question : la question et « Écouter » ; « Voir la réponse » ; puis « À revoir » / « Je savais » ;
@@ -119,15 +119,16 @@ func _preparer() -> void:
 # --- Ouvrir un élément ------------------------------------------------------------------
 
 ## La carte de l'élément `i` de la liste `l`. `lieu` : nom de la cachette ; `niveau` : le niveau
-## de jeu de la liste (Listes.niveau()) ; `motif` : l'indice des lettres (SeRappeler.motif()).
-func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}) -> void:
+## de jeu de la liste (Listes.niveau()) ; `motif` : l'indice des lettres (SeRappeler.motif()) ;
+## `objet` : l'objet touché (ObjetsATrouver), nommé avec le lieu.
+func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}, objet := "") -> void:
 	_liste = l
 	_indice = i
-	_nom_lieu = lieu
+	_nom_lieu = ObjetsATrouver.texte_lieu(lieu, objet)
 	_niveau = niveau
 	_motif = motif
 	_preparer()
-	_lieu.text = "Rangé %s" % lieu if lieu != "" else ""
+	_lieu.text = _nom_lieu
 	var item: Dictionary = l["items"][i]
 	match str(l.get("type", "")):
 		"mots", "langue":
@@ -327,7 +328,7 @@ func reveler() -> void:
 	_preparer()
 	revele = true
 	Sons.jouer("reveler")
-	_lieu.text = "Rangé %s" % _nom_lieu if _nom_lieu != "" else ""
+	_lieu.text = _nom_lieu
 	var lecon := false
 	match str(_liste.get("type", "")):
 		"mots":
@@ -453,7 +454,7 @@ func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
 				var detail := StyleJeu.texte(e["detail"], 30, StyleJeu.TEXTE_DOUX)
 				dedans.add_child(detail)
 				textes.append(detail.text)
-		var aide := StyleJeu.texte("Leurs repères sont orange dans la maison.", 30, StyleJeu.TEXTE_DOUX)
+		var aide := StyleJeu.texte("Leurs objets ont un repère orange dans la maison.", 30, StyleJeu.TEXTE_DOUX)
 		dedans.add_child(aide)
 		textes.append(aide.text)
 	else:

@@ -4,13 +4,18 @@ extends Node3D
 ## où elle pose ses meubles et ses objets.
 ## - L'inventaire : les meubles offerts d'emblée (`offerts` de la section [meubler] de
 ##   maison_6.cfg, un de chaque), les meubles gagnés aux niveaux (Sauvegarde.meubles) et les
-##   objets trouvés en Découvrir ou dans un coffre rare (Sauvegarde.sac). On ne pose pas plus
+##   objets vus en Apprendre ou dans un coffre rare (Sauvegarde.sac). On ne pose pas plus
 ##   d'exemplaires qu'on en a.
-## - Une case porte un seul objet. Les cases prises par un meuble fixe, le miroir et la place de
-##   l'atelier devant lui, la porte et l'entrée ne sont jamais proposées.
+## - Une case porte un seul objet au sol. Les cases prises par un meuble fixe, le miroir et la place
+##   de l'atelier devant lui, la porte et l'entrée ne sont jamais proposées au sol.
+## - Objets empilés : un petit objet (gourmandise, livres, petite plante, lampe de table, radio…,
+##   PETITS) peut aussi se poser sur le dessus d'un meuble posé qui en a un (table, étagère…,
+##   SUPPORTS), ou d'un meuble fixe de la pièce (le lit) : une place par case. La hauteur du dessus
+##   est calculée sur le modèle (le triangle le plus haut à la verticale du centre de la case).
+##   Déplacer le meuble emporte ce qu'il porte ; le ranger remet aussi dans la réserve ce qu'il porte.
 ## - Chaque objet est réduit pour tenir dans sa case (les grands meubles deviennent des modèles
 ##   réduits) ; un quart de tour à la fois. Pas de collision : elle ne peut jamais se coincer.
-## - Tout ce qui est posé est écrit tout de suite dans la Sauvegarde (« maison », schéma 4) et
+## - Tout ce qui est posé est écrit tout de suite dans la Sauvegarde (« maison », schéma 5) et
 ##   relu à chaque entrée ; une entrée devenue impossible (case prise, objet qu'elle n'a plus) est
 ##   oubliée.
 ## Rendu : tous les objets posés sont fusionnés en un seul maillage (2 appels de dessin : meubles
@@ -28,6 +33,28 @@ const TAILLE_OBJET := 0.42
 const ECHELLE_MAX := 2.4
 ## Les objets posés flottent de quelques millimètres (pas de scintillement sur le tapis fixe).
 const DECOLLEMENT := 0.006
+
+## Où l'on pose : au sol, sur le dessus d'un meuble, ou nulle part.
+const IMPOSSIBLE := -1
+const SOL := 0
+const DESSUS := 1
+## Les meubles (modèles du Furniture Kit) dont le dessus porte un petit objet, posés ou fixes.
+const SUPPORTS: PackedStringArray = ["tableCoffee", "sideTable", "bookcaseOpenLow", "loungeSofaOttoman",
+		"bedSingle", "bedDouble", "desk", "table", "tableRound", "cabinetBed", "cabinetBedDrawer"]
+## Les petits meubles qui se posent sur un meuble (les gourmandises aussi, toutes).
+const PETITS: PackedStringArray = ["books", "plantSmall1", "plantSmall2", "plantSmall3", "lampRoundTable",
+		"lampSquareTable", "radio", "pillow", "speakerSmall"]
+## Taille d'une gourmandise sur un meuble (m), et part de la case prise par un petit meuble posé
+## dessus (vu de haut), agrandi au plus de ECHELLE_DESSUS_MAX (comme les meubles des maisons).
+const TAILLE_OBJET_DESSUS := 0.3
+const EMPRISE_DESSUS := 0.58
+const ECHELLE_DESSUS_MAX := 1.7
+## Dessus d'un meuble fixe : assez plat (composante verticale de la normale) et pas trop haut (m).
+const PLAT := 0.8
+const HAUTEUR_MAX_DESSUS := 1.2
+
+## Triangles des modèles (repère du modèle), pour calculer leur dessus : chemin -> PackedVector3Array.
+static var _triangles := {}
 
 ## Les meubles offerts : identifiant (modèle du Furniture Kit) -> nom lu.
 const NOMS_OFFERTS := {
@@ -49,8 +76,11 @@ var origine := Vector2.ZERO
 var offerts: PackedStringArray = []
 ## Les cases qu'on ne propose jamais : Vector2i -> true.
 var cases_prises := {}
-## Ce qui est posé : [{ cle: String, case: Vector2i, angle: int (quarts de tour) }].
+## Ce qui est posé : [{ cle: String, case: Vector2i, angle: int (quarts de tour), dessus: bool }]
+## (dessus : sur le meuble de la case, posé ou fixe, et non au sol).
 var objets: Array[Dictionary] = []
+## Les cases d'un meuble fixe dont le dessus porte un petit objet : Vector2i -> hauteur (m).
+var dessus_fixes := {}
 
 var _maillage: MeshInstance3D
 var _grille: MeshInstance3D
@@ -58,6 +88,11 @@ var _surlignage: MeshInstance3D
 var _palette := {}
 ## Pendant un glissé : l'objet glissé est montré sur la case visée ({ indice, case }), sans rien écrire.
 var _apercu := {}
+## Hauteur du dessus de chaque meuble posé (m au-dessus du sol) : cle -> hauteur.
+var _hauteurs := {}
+## Les objets posés cachés un instant, sans rien écrire (une gourmandise qu'elle mange,
+## ActionsMaison) : cle_cache() -> vrai.
+var caches := {}
 
 
 ## Ma maison meublée, dans l'intérieur `i` (la maison 6). Lit la grille et ce qui est posé.
@@ -67,6 +102,7 @@ static func creer(i: Interieur) -> MaMaison:
 	m.interieur = i
 	m._lire_config()
 	m._calculer_cases_prises()
+	m._calculer_dessus_fixes()
 	m._relire()
 	m._reconstruire()
 	return m
@@ -150,6 +186,74 @@ func cases_utilisables() -> Array[Vector2i]:
 			if not cases_prises.has(Vector2i(x, z)):
 				liste.append(Vector2i(x, z))
 	return liste
+
+
+## Les cases prises par un meuble fixe qui a un dessus plat (le lit) : on peut y poser un petit objet.
+func _calculer_dessus_fixes() -> void:
+	dessus_fixes.clear()
+	var cfg := ConfigFile.new()
+	cfg.load(Interieur.chemin_config(interieur.numero))
+	var section := interieur.pieces[0] if not interieur.pieces.is_empty() else "rez"
+	var echelle_generale: float = cfg.get_value(section, "echelle_meubles", 1.7)
+	for m: Dictionary in cfg.get_value(section, "meubles", []):
+		if not SUPPORTS.has(str(m["modele"])):
+			continue
+		var chemin := Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
+		var t := interieur.transformation_meuble(m, Assembleur.boite_modele(chemin), echelle_generale * float(m.get("echelle", 1.0)))
+		var inverse := t.affine_inverse()
+		for c: Vector2i in cases_prises:
+			var local := inverse * centre_case(c)
+			var d := dessus_local(chemin, local.x, local.z)
+			if is_nan(d.x) or d.y < PLAT:
+				continue
+			var h := (t * Vector3(local.x, d.x, local.z)).y
+			if h > 0.05 and h < HAUTEUR_MAX_DESSUS:
+				dessus_fixes[c] = h
+
+
+## Le dessus d'un modèle à la verticale du point (x, z) de son repère : Vector2(hauteur, composante
+## verticale de la normale) du triangle le plus haut, ou Vector2(NAN, 0) si rien n'est dessous.
+static func dessus_local(chemin: String, x: float, z: float) -> Vector2:
+	var tris := _triangles_modele(chemin)
+	var meilleur := Vector2(NAN, 0.0)
+	var p := Vector2(x, z)
+	for k in range(0, tris.size() - 2, 3):
+		var a := tris[k]
+		var b := tris[k + 1]
+		var c := tris[k + 2]
+		var a2 := Vector2(a.x, a.z)
+		var v0 := Vector2(b.x, b.z) - a2
+		var v1 := Vector2(c.x, c.z) - a2
+		var v2 := p - a2
+		var den := v0.x * v1.y - v1.x * v0.y
+		if absf(den) < 1e-9:
+			continue
+		var u := (v2.x * v1.y - v1.x * v2.y) / den
+		var v := (v0.x * v2.y - v2.x * v0.y) / den
+		if u < -1e-5 or v < -1e-5 or u + v > 1.0 + 1e-5:
+			continue
+		var y := a.y + u * (b.y - a.y) + v * (c.y - a.y)
+		if is_nan(meilleur.x) or y > meilleur.x:
+			meilleur = Vector2(y, absf((b - a).cross(c - a).normalized().y))
+	return meilleur
+
+
+static func _triangles_modele(chemin: String) -> PackedVector3Array:
+	if _triangles.has(chemin):
+		return _triangles[chemin]
+	var tris := PackedVector3Array()
+	for m: Assembleur.Morceau in Assembleur.morceaux(chemin):
+		var tableaux := m.maillage.surface_get_arrays(m.surface)
+		var sommets: PackedVector3Array = tableaux[Mesh.ARRAY_VERTEX]
+		var indices: Variant = tableaux[Mesh.ARRAY_INDEX]
+		if indices == null or (indices as PackedInt32Array).is_empty():
+			for s in sommets:
+				tris.append(m.transformation * s)
+		else:
+			for i: int in indices:
+				tris.append(m.transformation * sommets[i])
+	_triangles[chemin] = tris
+	return tris
 
 
 # ---------------------------------------------------------------------------------------
@@ -237,36 +341,123 @@ static func vignette(cle: String) -> Texture2D:
 # Poser, déplacer, tourner, ranger
 # ---------------------------------------------------------------------------------------
 
-## L'indice de l'objet posé sur la case `c`, ou -1.
+## Vrai si `cle` est un petit objet, qui peut se poser sur un meuble.
+static func est_petit(cle: String) -> bool:
+	var gi := decouper(cle)
+	return gi[0] == "objet" or ((gi[0] == "offert" or gi[0] == "meuble") and PETITS.has(gi[1]))
+
+
+## Vrai si `cle` est un meuble dont le dessus porte un petit objet.
+static func est_support(cle: String) -> bool:
+	var gi := decouper(cle)
+	return (gi[0] == "offert" or gi[0] == "meuble") and SUPPORTS.has(gi[1])
+
+
+## L'indice de l'objet posé au sol sur la case `c`, ou -1.
 func objet_en(c: Vector2i) -> int:
 	for i in objets.size():
-		if objets[i]["case"] == c:
+		if objets[i]["case"] == c and not objets[i]["dessus"]:
 			return i
 	return -1
+
+
+## L'indice de l'objet posé sur le meuble de la case `c` (posé ou fixe), ou -1.
+func objet_dessus(c: Vector2i) -> int:
+	for i in objets.size():
+		if objets[i]["case"] == c and objets[i]["dessus"]:
+			return i
+	return -1
+
+
+## L'objet que le doigt prend sur la case `c` : celui du dessus s'il y en a un, sinon celui du sol.
+func objet_touche(c: Vector2i) -> int:
+	var i := objet_dessus(c)
+	return i if i >= 0 else objet_en(c)
 
 
 func case_libre(c: Vector2i) -> bool:
 	return case_utilisable(c) and objet_en(c) < 0
 
 
-## Pose un exemplaire de `cle` sur la case `c` (« taper pour poser »). Vrai si c'est fait.
+## Les cases dont le meuble (posé ou fixe) a un dessus.
+func cases_avec_dessus() -> Array[Vector2i]:
+	var liste: Array[Vector2i] = []
+	for c: Vector2i in dessus_fixes:
+		liste.append(c)
+	for o in objets:
+		if not o["dessus"] and est_support(o["cle"]):
+			liste.append(o["case"])
+	return liste
+
+
+## La hauteur (m au-dessus du sol) du dessus sur la case `c` : celui du meuble posé au sol s'il porte
+## (`sans` : un objet à ne pas compter, celui qu'on déplace), sinon celui d'un meuble fixe ; NAN si
+## rien sur cette case ne peut porter un objet.
+func hauteur_dessus(c: Vector2i, sans := -1) -> float:
+	var i := objet_en(c)
+	if i >= 0 and i != sans:
+		return hauteur_dessus_meuble(objets[i]["cle"]) if est_support(objets[i]["cle"]) else NAN
+	return float(dessus_fixes.get(c, NAN))
+
+
+## La hauteur du dessus du meuble `cle` posé dans une case (m au-dessus du sol), calculée sur son
+## modèle au centre de la case (repli : le haut de sa boîte).
+func hauteur_dessus_meuble(cle: String) -> float:
+	if _hauteurs.has(cle):
+		return _hauteurs[cle]
+	var chemin := chemin_modele(cle)
+	var boite := Assembleur.boite_modele(chemin)
+	var t := transformation(cle, Vector2i.ZERO, 0)
+	var centre := boite.get_center()
+	var d := dessus_local(chemin, centre.x, centre.z)
+	var y := boite.end.y if is_nan(d.x) else d.x
+	var h := (t * Vector3(centre.x, y, centre.z)).y - centre_case(Vector2i.ZERO).y
+	_hauteurs[cle] = h
+	return h
+
+
+## Où `cle` peut aller sur la case `c` (`sans` : l'objet qu'on déplace, ignoré) : SOL, DESSUS (un
+## petit objet sur un meuble qui a une place libre) ou IMPOSSIBLE.
+func place_libre(cle: String, c: Vector2i, sans := -1) -> int:
+	if not dans_la_grille(c):
+		return IMPOSSIBLE
+	var sol := objet_en(c)
+	if case_utilisable(c) and (sol < 0 or sol == sans):
+		return SOL
+	if est_petit(cle) and not is_nan(hauteur_dessus(c, sans)):
+		var d := objet_dessus(c)
+		if d < 0 or d == sans:
+			return DESSUS
+	return IMPOSSIBLE
+
+
+## Pose un exemplaire de `cle` sur la case `c` (« taper pour poser ») : au sol si la case est libre,
+## sinon sur le meuble de la case si c'est un petit objet et qu'il y a une place. Vrai si c'est fait.
 func poser(cle: String, c: Vector2i, angle := 0) -> bool:
-	if not case_libre(c) or disponibles(cle) <= 0:
+	var place := place_libre(cle, c)
+	if place == IMPOSSIBLE or disponibles(cle) <= 0:
 		return false
-	objets.append({"cle": cle, "case": c, "angle": posmod(angle, 4)})
+	objets.append({"cle": cle, "case": c, "angle": posmod(angle, 4), "dessus": place == DESSUS})
 	_apres_changement()
 	return true
 
 
-## Déplace l'objet `i` sur la case `c` (« glisser pour déplacer »). Vrai si c'est fait.
+## Déplace l'objet `i` sur la case `c` (« glisser pour déplacer ») : au sol, ou sur un meuble pour
+## un petit objet. Un meuble emporte ce qu'il porte. Vrai si c'est fait.
 func deplacer(i: int, c: Vector2i) -> bool:
 	if i < 0 or i >= objets.size():
 		return false
-	if objets[i]["case"] == c:
-		return true
-	if not case_libre(c):
+	var o := objets[i]
+	var place := place_libre(o["cle"], c, i)
+	if place == IMPOSSIBLE:
 		return false
-	objets[i]["case"] = c
+	if o["case"] == c and (place == DESSUS) == bool(o["dessus"]):
+		return true
+	var porte := -1 if o["dessus"] else objet_dessus(o["case"])
+	o["case"] = c
+	o["dessus"] = place == DESSUS
+	if porte >= 0 and porte != i:
+		objets[porte]["case"] = c
 	_apres_changement()
 	return true
 
@@ -288,12 +479,25 @@ func tourner(i: int) -> void:
 	_apres_changement()
 
 
-## Range l'objet `i` dans l'inventaire (« appui long pour ranger »).
+## L'objet que porte l'objet `i` (posé au sol, sur sa case), ou -1.
+func porte_par(i: int) -> int:
+	if i < 0 or i >= objets.size() or objets[i]["dessus"]:
+		return -1
+	return objet_dessus(objets[i]["case"])
+
+
+## Range l'objet `i` dans l'inventaire (« appui long pour ranger ») ; ce qu'il porte est rangé avec
+## lui (remis dans la réserve). Renvoie la clé de l'objet `i`.
 func ranger(i: int) -> String:
 	if i < 0 or i >= objets.size():
 		return ""
 	var cle: String = objets[i]["cle"]
+	var porte := porte_par(i)
+	if porte > i:
+		objets.remove_at(porte)
 	objets.remove_at(i)
+	if porte >= 0 and porte < i:
+		objets.remove_at(porte)
 	_apres_changement()
 	return cle
 
@@ -307,25 +511,38 @@ func _apres_changement() -> void:
 func _enregistrer() -> void:
 	var bruts: Array = []
 	for o in objets:
-		bruts.append({"cle": o["cle"], "case": [o["case"].x, o["case"].y], "angle": o["angle"]})
+		bruts.append({"cle": o["cle"], "case": [o["case"].x, o["case"].y], "angle": o["angle"], "dessus": o["dessus"]})
 	Sauvegarde.garder_placements(bruts)
 
 
 ## Relit ce qui est posé ; oublie ce qui n'est plus possible (et l'écrit, seulement dans ce cas).
+## D'abord ce qui est au sol, puis ce qui est sur un meuble (il faut le meuble) ; l'ordre est gardé.
 func _relire() -> void:
 	objets.clear()
-	var oublie := false
+	var bruts := Sauvegarde.placements()
+	var gardes := {}
 	var comptes := {}
-	for o: Dictionary in Sauvegarde.placements():
-		var c := Vector2i(int(o["case"][0]), int(o["case"][1]))
-		var cle := str(o["cle"])
-		var n := int(comptes.get(cle, 0))
-		if not case_libre(c) or n >= total(cle):
-			oublie = true
-			continue
-		comptes[cle] = n + 1
-		objets.append({"cle": cle, "case": c, "angle": posmod(int(o["angle"]), 4)})
-	if oublie:
+	for passe in [false, true]:
+		for k in bruts.size():
+			var o: Dictionary = bruts[k]
+			if bool(o.get("dessus", false)) != passe:
+				continue
+			var c := Vector2i(int(o["case"][0]), int(o["case"][1]))
+			var cle := str(o["cle"])
+			var n := int(comptes.get(cle, 0))
+			if n >= total(cle):
+				continue
+			if passe and (not est_petit(cle) or is_nan(hauteur_dessus(c)) or objet_dessus(c) >= 0):
+				continue
+			if not passe and not case_libre(c):
+				continue
+			comptes[cle] = n + 1
+			gardes[k] = true
+			objets.append({"cle": cle, "case": c, "angle": posmod(int(o["angle"]), 4), "dessus": passe, "_rang": k})
+	objets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["_rang"] < b["_rang"])
+	for o in objets:
+		o.erase("_rang")
+	if gardes.size() < bruts.size():
 		_enregistrer()
 
 
@@ -334,27 +551,54 @@ func _relire() -> void:
 # ---------------------------------------------------------------------------------------
 
 ## Transformation d'un objet posé : le centre de sa base au centre de la case, réduit pour tenir
-## dans la case, tourné de `angle` quarts de tour (0 : le devant vers la porte).
-func transformation(cle: String, c: Vector2i, angle: int) -> Transform3D:
+## dans la case, tourné de `angle` quarts de tour (0 : le devant vers la porte). `dessus` : posé à
+## `hauteur` m, sur un meuble (plus petit qu'au sol).
+func transformation(cle: String, c: Vector2i, angle: int, dessus := false, hauteur_base := 0.0) -> Transform3D:
 	var chemin := chemin_modele(cle)
 	var boite := Assembleur.boite_modele(chemin)
 	var echelle: float
 	if decouper(cle)[0] == "objet":
 		var plus_grand := maxf(boite.size.x, maxf(boite.size.y, boite.size.z))
-		echelle = TAILLE_OBJET / maxf(plus_grand, 0.01)
+		echelle = (TAILLE_OBJET_DESSUS if dessus else TAILLE_OBJET) / maxf(plus_grand, 0.01)
 	else:
 		var emprise := maxf(boite.size.x, boite.size.z)
-		echelle = minf(ECHELLE_MAX, cote_case * REMPLISSAGE / maxf(emprise, 0.01))
+		if dessus:
+			echelle = minf(ECHELLE_DESSUS_MAX, cote_case * EMPRISE_DESSUS / maxf(emprise, 0.01))
+		else:
+			echelle = minf(ECHELLE_MAX, cote_case * REMPLISSAGE / maxf(emprise, 0.01))
 	var base := Basis(Vector3.UP, angle * PI * 0.5).scaled(Vector3.ONE * echelle)
 	var centre_bas := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
-	return Transform3D(base, centre_case(c) + Vector3(0, DECOLLEMENT, 0) - base * centre_bas)
+	return Transform3D(base, centre_case(c) + Vector3(0, DECOLLEMENT + hauteur_base, 0) - base * centre_bas)
 
 
-## Hauteur d'un objet posé (m), pour placer le doigt dessus et surligner.
-func hauteur(i: int) -> float:
+## La transformation de l'objet posé `i`, tel qu'il est montré (pendant un glissé, l'objet glissé
+## et ce qu'il porte sont sur la case visée).
+func transformation_de(i: int) -> Transform3D:
 	var o := objets[i]
-	var t := transformation(o["cle"], o["case"], o["angle"])
-	return (t * Assembleur.boite_modele(chemin_modele(o["cle"]))).size.y
+	var c: Vector2i = o["case"]
+	var dessus: bool = o["dessus"]
+	var h := 0.0
+	var k: int = _apercu.get("indice", -1)
+	if k == i:
+		var place := place_libre(o["cle"], _apercu["case"], i)
+		if place != IMPOSSIBLE:
+			c = _apercu["case"]
+			dessus = place == DESSUS
+	elif dessus and k >= 0 and not objets[k]["dessus"] and objets[k]["case"] == c \
+			and place_libre(objets[k]["cle"], _apercu["case"], k) == SOL:
+		# Porté par le meuble qu'on glisse : il le suit.
+		return transformation(o["cle"], _apercu["case"], o["angle"], true, hauteur_dessus_meuble(objets[k]["cle"]))
+	if dessus:
+		h = hauteur_dessus(c, i)
+		if is_nan(h):
+			h = 0.0
+	return transformation(o["cle"], c, o["angle"], dessus, h)
+
+
+## Le haut d'un objet posé (m au-dessus du sol), tel qu'il est montré.
+func hauteur(i: int) -> float:
+	var t := transformation_de(i)
+	return (t * Assembleur.boite_modele(chemin_modele(objets[i]["cle"]))).end.y
 
 
 func _reconstruire() -> void:
@@ -366,16 +610,37 @@ func _reconstruire() -> void:
 		return
 	var a := Assembleur.new()
 	a.couleurs = _palette
-	var matiere := ObjetsATrouver.matiere()
-	if matiere:
-		a.garder_matiere(matiere.resource_name, matiere)
+	# Les gourmandises : couleurs lues dans la colormap du pack et mises dans les sommets, sans
+	# texture (comme les objets des cachettes, ObjetsATrouver.instance()) ; repli sur la texture.
+	var palette := ObjetsATrouver.palette()
+	if palette == null:
+		var matiere := ObjetsATrouver.matiere()
+		if matiere:
+			a.garder_matiere(matiere.resource_name, matiere)
 	for i in objets.size():
-		var o := objets[i]
-		var c: Vector2i = _apercu["case"] if _apercu.get("indice", -1) == i else o["case"]
-		a.ajouter_modele(chemin_modele(o["cle"]), transformation(o["cle"], c, o["angle"]))
+		var cle: String = objets[i]["cle"]
+		if caches.has(cle_cache(objets[i])):
+			continue
+		a.ajouter_modele(chemin_modele(cle), transformation_de(i), Color.WHITE, palette if cle.begins_with("objet:") else null)
 	_maillage = a.instance("ObjetsPoses")
 	if _maillage:
 		add_child(_maillage)
+
+
+## La clé d'un objet posé pour `caches` (et les lampes allumées d'ActionsMaison) : ce qu'il est et sa place.
+static func cle_cache(o: Dictionary) -> String:
+	return "%s@%d,%d,%s" % [o["cle"], o["case"].x, o["case"].y, o["dessus"]]
+
+
+## Cache (ou remontre) un objet posé un instant (rien n'est écrit dans la sauvegarde).
+func cacher(cle: String, oui: bool) -> void:
+	if oui == caches.has(cle):
+		return
+	if oui:
+		caches[cle] = true
+	else:
+		caches.erase(cle)
+	_reconstruire()
 
 
 ## Nombre de surfaces dessinées pour les objets posés (budget).
@@ -398,8 +663,12 @@ func afficher_grille(oui: bool) -> void:
 	var sommets := PackedVector3Array()
 	var couleurs := PackedColorArray()
 	var marge := cote_case * 0.06
-	for c in cases_utilisables():
-		var p := centre_case(c) + Vector3(0, 0.012, 0)
+	# Les cases du sol, puis celles du dessus d'un meuble fixe (le lit), à sa hauteur.
+	var cases := cases_utilisables()
+	for c: Vector2i in dessus_fixes:
+		cases.append(c)
+	for c in cases:
+		var p := centre_case(c) + Vector3(0, 0.012 + float(dessus_fixes.get(c, 0.0)), 0)
 		var d := cote_case * 0.5 - marge
 		var teinte := Color(1, 1, 1, 0.42) if (c.x + c.y) % 2 == 0 else Color(1, 0.93, 0.97, 0.36)
 		for q in [Vector3(-d, 0, -d), Vector3(d, 0, -d), Vector3(d, 0, d), Vector3(-d, 0, -d), Vector3(d, 0, d), Vector3(-d, 0, d)]:
@@ -446,7 +715,7 @@ func surligner(c: Vector2i, possible := true, force := 0.0) -> void:
 	_surlignage.visible = dans_la_grille(c)
 	if not _surlignage.visible:
 		return
-	_surlignage.position = centre_case(c) + Vector3(0, 0.02, 0)
+	_surlignage.position = centre_case(c) + Vector3(0, 0.02 + float(dessus_fixes.get(c, 0.0)), 0)
 	var couleur := Color(0.55, 0.85, 0.6, 0.55) if possible else Color(1.0, 0.55, 0.7, 0.55)
 	if force > 0.0:
 		couleur = couleur.lerp(Color(1.0, 0.62, 0.3, 0.8), clampf(force, 0.0, 1.0))

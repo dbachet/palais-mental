@@ -9,7 +9,7 @@ extends Node
 ##
 ## Ce qui est du jeu libre, c'est la scène principale qui le dit (`condition`, un Callable qui
 ## renvoie vrai quand le temps doit tourner) : dans Ma maison, monde libre ou en train de décorer.
-## Jamais pendant la révision (Découvrir, Se rappeler, le coffre), l'atelier, une pause, l'espace
+## Jamais pendant la révision (Apprendre, Interrogation, le coffre), l'atelier, une pause, l'espace
 ## parents, ni quand l'app est en arrière-plan.
 ## Rangé dans la Sauvegarde (clé « temps_jeu » : { date, utilise (secondes), achete (minutes) }).
 

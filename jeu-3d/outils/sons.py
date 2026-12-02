@@ -269,6 +269,28 @@ def sons():
     p = poser(p, note(SOL4, 0.45, 0.8, MARIMBA), 0.12)
     s["sortir"] = finir(p, -22, 0.7)
 
+    # Saut (retour de l'enfant) : un petit « hop » de marimba, deux notes vives qui montent
+    # (ré 5, sol 5), court et plus bas que les autres : on saute souvent.
+    p = silence(0.4)
+    p = poser(p, note(RE5, 0.25, 0.8, MARIMBA, attaque=0.016, extinction=0.05), 0.0)
+    p = poser(p, note(SOL5, 0.3, 0.7, MARIMBA, attaque=0.016, extinction=0.06), 0.055)
+    s["saut"] = finir(p, -26, 0.4, reverb=0.1)
+
+    # Manger (retour iPad) : un tout petit « croc » feutré, deux souffles graves très courts
+    # (comme une bouchée de biscuit) et un « tok » de marimba doux (sol 4), bas et bref.
+    p = silence(0.32)
+    p = poser(p, bruit_feutre(0.09, 1400, 0.9, graine=31, attaque=0.022, extinction=0.018, grave=0.4, f_grave=220), 0.0)
+    p = poser(p, bruit_feutre(0.09, 1200, 0.7, graine=32, attaque=0.022, extinction=0.016, grave=0.3, f_grave=200), 0.065)
+    p = poser(p, note(SOL4, 0.2, 0.35, MARIMBA, attaque=0.016, extinction=0.04), 0.03)
+    s["croquer"] = finir(p, -27, 0.32, reverb=0.05)
+
+    # Lampe (retour iPad) : un petit clic feutré puis une note de clochette douce qui s'ouvre (do 5, sol 5).
+    p = silence(0.6)
+    p = poser(p, bruit_feutre(0.05, 900, 0.25, graine=41, attaque=0.016, extinction=0.012, grave=0.5, f_grave=330), 0.0)
+    p = poser(p, note(DO5, 0.5, 0.6, DOUX, attaque=0.02, extinction=0.12), 0.04)
+    p = poser(p, note(SOL5, 0.45, 0.45, CLOCHETTE, attaque=0.02), 0.1)
+    s["lampe"] = finir(p, -24, 0.6)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

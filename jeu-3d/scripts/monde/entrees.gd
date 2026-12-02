@@ -10,6 +10,7 @@ const ACTIONS := {
 	"gauche": [KEY_A, KEY_LEFT],
 	"droite": [KEY_D, KEY_RIGHT],
 	"courir": [KEY_SHIFT],
+	"sauter": [KEY_SPACE],
 	"compteur_perfs": [KEY_F3],
 }
 

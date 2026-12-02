@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## Le mode « Découvrir » (étape 4) : une partie automatique dans la maison 1 (Les volcans) trouve
+## Le mode « Apprendre » (étape 4, d'abord « Découvrir ») : une partie automatique dans la maison 1 (Les volcans) trouve
 ## les 12 éléments (rayon, bouton « Regarder » et appel direct), vérifie que le monde est vraiment
 ## figé pendant chaque carte, la reprise, le compteur, les 3 étoiles données une seule fois, le sac,
 ## l'objet stable de chaque élément ; les cartes de chaque type ; les tableaux ; la Sauvegarde.
@@ -102,16 +102,18 @@ func test_partie_decouvrir_maison_1() -> void:
 	verifier(choix.est_ouvert() and get_tree().paused, "le choix s'ouvre, monde figé")
 	verifier(not choix.bouton_decouvrir.disabled and not choix.bouton_rappel.disabled and not choix.bouton_coffre.disabled,
 			"les trois façons de jouer sont ouvertes")
-	verifier(not choix.bouton_revoir.visible, "rien à revoir : pas de « Me rappeler ceux-là »")
+	verifier(not choix.bouton_revoir.visible, "rien à revoir : pas de « M'interroger sur ceux-là »")
 	choix.bouton_decouvrir.pressed.emit()
 	await _attendre(3)
 	verifier(principal.maison_actuelle == 1 and not get_tree().paused, "dans la maison 1, le monde tourne")
 	var d: Decouvrir = principal.decouvrir
-	if not verifier(d != null, "mode Découvrir"):
+	if not verifier(d != null, "mode Apprendre"):
 		_remettre()
 		return
 	verifier(d.total() == 12 and d.cachettes.size() == 12, "12 éléments sur 12 cachettes (%d, %d)" % [d.total(), d.cachettes.size()])
 	verifier(principal.compteur_vus.visible and principal.compteur_vus.text == "Vus 0/12", "compteur « Vus 0/12 » (%s)" % principal.compteur_vus.text)
+	verifier(principal.consigne.visible and principal.consigne.text == "Choisis un objet et tape dessus pour voir ce qui y est rangé.", "consigne d'Apprendre")
+	verifier(choix.bouton_decouvrir.text == "Apprendre" and choix.bouton_rappel.text == "Interrogation", "noms de l'app web : Apprendre, Interrogation")
 	var objets_vus := {}
 	for k in d.cachettes.size():
 		verifier(d.scintille(k), "cachette %d : l'objet scintille" % k)

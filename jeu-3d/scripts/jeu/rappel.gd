@@ -1,37 +1,44 @@
 class_name SeRappeler
 extends Node3D
-## Le mode « Se rappeler » dans une maison (étape 5 ; PLAN §3, « Révision : Se rappeler » de l'app
-## web, js/revision.js, et, depuis l'étape 5b, la dictée des mots de js/app.js, sans chronomètre) :
-## les objets ne sont plus là ; chaque cachette utilisée porte un petit repère doux (un point
-## lumineux et un cercle), orange quand l'élément est « à revoir » (boîte 1). La joueuse va à une
-## cachette et la touche (ou « Me rappeler » à moins de 1,5 m) : la scène principale fige le monde
-## et ouvre la carte de rappel (CarteRappel) ; elle s'auto-évalue, la boîte change tout de suite
-## (verdict()), le repère s'éteint et une coche le remplace.
+## Le mode « Interrogation » dans une maison (étape 5, d'abord appelé « Se rappeler » ; renommé après le retour de
+## Damien sur l'iPad ; PLAN §3, « Révision : Se rappeler » de l'app web, js/revision.js, et, depuis
+## l'étape 5b, la dictée des mots de js/app.js, sans chronomètre). Le nom interne (SeRappeler,
+## rappel.gd, mode « rappel ») reste, pour ne rien casser.
+## Comme dans la pièce de l'app web (renderPieceSession()), les objets sont là : chaque cachette
+## porte le même objet qu'en « Apprendre » (ObjetsATrouver, écrit dans la sauvegarde), point
+## d'appui de la mémoire. Un repère d'état l'accompagne : à faire, un halo doux qui respire (un
+## point au-dessus et un cercle dessous) ; « à revoir » (boîte 1), orange ; réussi, une coche verte ;
+## raté pendant la session, orange (plus à toucher). La joueuse touche l'objet (ou « M'interroger »
+## à 2 m ou moins) : la scène principale fige le monde et ouvre la carte d'interrogation
+## (CarteRappel) ; elle répond, la boîte change tout de suite (verdict()).
 ##
 ## Une session = les éléments d'une pièce (12 au plus) ; une liste de plus de 12 éléments se fait
 ## en deux paquets, comme les étages de l'app web (ouvrirPaquet()) : la 2e pièce n'étant pas encore
 ## construite, le 2e paquet reprend les mêmes cachettes. Quand tout est fait : la fin
 ## (terminer()), avec les points, le niveau, les étoiles, le meuble offert, le coffre rare.
-## « Me rappeler ceux-là » : seulement les éléments à revoir (partiel) ; une révision n'y change pas
+## « M'interroger sur ceux-là » : seulement les éléments à revoir (partiel) ; une révision n'y change pas
 ## de niveau, une liste de mots si (startInterrogationOnWords() de l'app web).
 ## Mots et langue : chaque réponse est notée (essais, réussites : « à revoir » sous 80 %), chaque mot
 ## juste rapporte starsPerWord(), et un paquet sans faute (5 mots au moins) le bonus et un coffre rare.
 ##
-## Budget (PLAN §7) : tous les points en un MultiMesh, tous les cercles en un autre.
+## Budget (PLAN §7) : les objets en un maillage, tous les points en un MultiMesh, tous les cercles
+## en un autre.
 
 signal compteur_change(faits: int, total: int)
 
-## Distance (m, à plat) en dessous de laquelle « Me rappeler » apparaît (comme Decouvrir.PORTEE).
+## Distance (m, à plat) en dessous de laquelle « M'interroger » apparaît (comme Decouvrir.PORTEE).
 const PORTEE := 2.0
 const TEXTURE_COCHE := preload("res://assets/kenney/ui-pack/icon_checkmark.png")
 const SHADER_POINT := preload("res://scripts/jeu/repere_point.gdshader")
 const SHADER_CERCLE := preload("res://scripts/jeu/repere_cercle.gdshader")
-## Couleurs des repères : à faire, à revoir (orange), fait (éteint).
+## Couleurs des repères : à faire, à revoir (orange), réussi (éteint : la coche suffit), raté
+## pendant la session (orange, un peu plus pâle : il est à revoir, mais ne se touche plus).
 const COULEUR_A_FAIRE := Color(1.0, 0.82, 0.92, 0.95)
 const COULEUR_A_REVOIR := Color(1.0, 0.55, 0.12, 1.0)
 const COULEUR_FAIT := Color(1.0, 1.0, 1.0, 0.0)
-## Hauteur du point lumineux au-dessus de la cachette.
-const HAUTEUR_POINT := 0.3
+const COULEUR_RATE := Color(1.0, 0.55, 0.12, 0.6)
+## Hauteur du point lumineux au-dessus du haut de l'objet.
+const HAUTEUR_POINT := 0.16
 
 var numero := 0
 var liste: Dictionary = {}
@@ -39,9 +46,11 @@ var interieur: Interieur
 ## Les paquets (un par pièce) : indices dans liste.items, dans l'ordre du texte.
 var paquets: Array = []
 var paquet := 0
-## Une entrée par cachette du paquet : { cachette, nom, position, centre, elements: [indices],
-## zone: Area3D, coche: Sprite3D }.
+## Une entrée par cachette du paquet : { cachette, nom, position (base de l'objet), centre (de
+## l'objet), hauteur, objet (identifiant Food Kit), elements: [indices], zone: Area3D, coche: Sprite3D }.
 var cachettes: Array[Dictionary] = []
+## Objet de chaque élément (indice dans liste.items -> identifiant Food Kit), comme Decouvrir.objets.
+var objets: Array[String] = []
 ## Éléments faits pendant la session : indice -> points (1, 0,5 ou 0).
 var faits := {}
 ## Session (S de js/revision.js) : points, total, à retravailler (indices), partielle ?
@@ -71,12 +80,14 @@ var coffres: Array = []
 
 var _points: MultiMeshInstance3D
 var _cercles: MultiMeshInstance3D
+## Les objets du paquet (un seul maillage, refait à chaque paquet).
+var _objets: MeshInstance3D
 var _zones: Array[Area3D] = []
 var _coches: Array[Sprite3D] = []
 
 
 ## Prépare la session dans la maison `n` (liste lue par l'autoload Listes) ; `ids` : seulement ces
-## éléments (« Me rappeler ceux-là », session partielle).
+## éléments (« M'interroger sur ceux-là », session partielle).
 static func creer(piece: Interieur, n: int, l: Dictionary, ids: Array = []) -> SeRappeler:
 	var r := SeRappeler.new()
 	r.name = "SeRappeler"
@@ -88,6 +99,7 @@ static func creer(piece: Interieur, n: int, l: Dictionary, ids: Array = []) -> S
 	r.niveau_max = Listes.niveau_max(n)
 	r.alea.randomize()
 	r._preparer_paquets(ids)
+	r._lire_objets()
 	r._construire_reperes()
 	r._ouvrir_paquet(0)
 	return r
@@ -124,6 +136,18 @@ func boite_de(i: int) -> int:
 
 # --- Paquets et repères -------------------------------------------------------------
 
+## L'objet de chaque élément : le même qu'en « Apprendre » (Sauvegarde.objets_de, écrit une fois).
+func _lire_objets() -> void:
+	var elements: Array = liste.get("elements", [])
+	var ids: Array = []
+	for e: Dictionary in elements:
+		ids.append(int(e["id"]))
+	var par_id := Sauvegarde.objets_de(numero, ids, ObjetsATrouver.catalogue())
+	objets.clear()
+	for e: Dictionary in elements:
+		objets.append(par_id[int(e["id"])])
+
+
 ## paquetsDe() : un paquet par pièce (cachettes 0 à 11, puis 12 à 23), dans l'ordre du texte.
 func _preparer_paquets(ids: Array) -> void:
 	var par_piece := {}
@@ -155,7 +179,7 @@ func _construire_reperes() -> void:
 	_points.multimesh = _multimesh(quad)
 	add_child(_points)
 	var disque := QuadMesh.new()
-	disque.size = Vector2(0.46, 0.46)
+	disque.size = Vector2(0.62, 0.62)
 	disque.orientation = PlaneMesh.FACE_Y
 	var matiere_cercle := ShaderMaterial.new()
 	matiere_cercle.shader = SHADER_CERCLE
@@ -200,14 +224,25 @@ func _ouvrir_paquet(p: int) -> void:
 	for c: int in numeros:
 		var info: Dictionary = interieur.cachettes[c]
 		var base: Vector3 = info["position"]
-		cachettes.append({"cachette": c, "nom": info["nom"], "position": base, "centre": base + Vector3(0, 0.12, 0),
-				"elements": par_cachette[c]})
+		# L'objet de la cachette : celui de son premier élément du paquet (pour une liste de 12
+		# éléments au plus, exactement celui d'« Apprendre »).
+		var objet := objets[par_cachette[c][0]]
+		var hauteur := ObjetsATrouver.hauteur(objet)
+		cachettes.append({"cachette": c, "nom": info["nom"], "position": base, "centre": base + Vector3(0, hauteur * 0.5, 0),
+				"hauteur": hauteur, "objet": objet, "elements": par_cachette[c]})
+	if is_instance_valid(_objets):
+		remove_child(_objets)
+		_objets.queue_free()
+	_objets = ObjetsATrouver.instance(cachettes)
+	if _objets:
+		add_child(_objets)
 	_points.multimesh.instance_count = cachettes.size()
 	_cercles.multimesh.instance_count = cachettes.size()
 	for k in cachettes.size():
 		var c := cachettes[k]
 		var base: Vector3 = c["position"]
-		_points.multimesh.set_instance_transform(k, Transform3D(Basis(), base + Vector3(0, HAUTEUR_POINT, 0)))
+		var haut := base + Vector3(0, float(c["hauteur"]), 0)
+		_points.multimesh.set_instance_transform(k, Transform3D(Basis(), haut + Vector3(0, HAUTEUR_POINT, 0)))
 		_cercles.multimesh.set_instance_transform(k, Transform3D(Basis(), base + Vector3(0, 0.015, 0)))
 		var zone := Area3D.new()
 		zone.name = "Repere%d" % k
@@ -218,10 +253,10 @@ func _ouvrir_paquet(p: int) -> void:
 		zone.set_meta("cachette", k)
 		var forme := CollisionShape3D.new()
 		var sphere := SphereShape3D.new()
-		sphere.radius = 0.3
+		sphere.radius = maxf(0.3, float(c["hauteur"]) * 0.75)
 		forme.shape = sphere
 		zone.add_child(forme)
-		zone.position = base + Vector3(0, 0.18, 0)
+		zone.position = c["centre"]
 		add_child(zone)
 		_zones.append(zone)
 		c["zone"] = zone
@@ -233,7 +268,7 @@ func _ouvrir_paquet(p: int) -> void:
 		coche.shaded = false
 		coche.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		coche.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		coche.position = base + Vector3(0, 0.2, 0)
+		coche.position = haut + Vector3(0, 0.14, 0)
 		coche.visible = false
 		add_child(coche)
 		_coches.append(coche)
@@ -242,20 +277,29 @@ func _ouvrir_paquet(p: int) -> void:
 	compteur_change.emit(faits_paquet(), total_paquet())
 
 
-## L'état d'une cachette : "fait" (tous ses éléments faits), "a_revoir" (un élément à faire est
-## en boîte 1), "a_faire".
+## L'état d'une cachette (comme renderPieceSession() en interrogation) : "a_faire", "a_revoir" (un
+## élément à faire est « à revoir »), "reussi" (tous ses éléments faits et sus), "rate" (tous
+## faits, au moins un raté).
 func etat_cachette(k: int) -> String:
 	var a_faire := false
 	var orange := false
+	var tout_su := true
 	for i: int in cachettes[k]["elements"]:
 		if faits.has(i):
+			tout_su = tout_su and float(faits[i]) >= 1.0
 			continue
 		a_faire = true
 		if Listes.est_a_revoir(numero, id_de(i)):
 			orange = true
 	if not a_faire:
-		return "fait"
+		return "reussi" if tout_su else "rate"
 	return "a_revoir" if orange else "a_faire"
+
+
+## Vrai si tous les éléments de la cachette `k` sont faits (réussis ou ratés) : elle ne se touche plus.
+func est_faite(k: int) -> bool:
+	var etat := etat_cachette(k)
+	return etat == "reussi" or etat == "rate"
 
 
 ## La couleur du repère de la cachette `k` (pour les tests et les captures).
@@ -263,18 +307,26 @@ func couleur_repere(k: int) -> Color:
 	return cachettes[k].get("couleur", Color.TRANSPARENT)
 
 
+## Le maillage des objets du paquet (pour les tests), ou null.
+func maillage_objets() -> MeshInstance3D:
+	return _objets if is_instance_valid(_objets) else null
+
+
 func _mettre_a_jour_reperes() -> void:
 	for k in cachettes.size():
 		var etat := etat_cachette(k)
 		var couleur := COULEUR_A_FAIRE
-		if etat == "fait":
-			couleur = COULEUR_FAIT
-		elif etat == "a_revoir":
-			couleur = COULEUR_A_REVOIR
+		match etat:
+			"reussi":
+				couleur = COULEUR_FAIT
+			"rate":
+				couleur = COULEUR_RATE
+			"a_revoir":
+				couleur = COULEUR_A_REVOIR
 		cachettes[k]["couleur"] = couleur
 		_points.multimesh.set_instance_color(k, couleur)
 		_cercles.multimesh.set_instance_color(k, couleur)
-		(cachettes[k]["coche"] as Sprite3D).visible = etat == "fait"
+		(cachettes[k]["coche"] as Sprite3D).visible = etat == "reussi"
 
 
 # --- Ce qui est proche -----------------------------------------------------------------
@@ -285,7 +337,7 @@ func cible_proche(p: Vector3, portee := PORTEE, devant := Vector3.ZERO) -> Dicti
 	var meilleure := {}
 	var meilleur_score := INF
 	for k in cachettes.size():
-		if etat_cachette(k) == "fait":
+		if est_faite(k):
 			continue
 		var cible: Vector3 = cachettes[k]["centre"]
 		var d := Vector2(p.x, p.z).distance_to(Vector2(cible.x, cible.z))
@@ -306,7 +358,7 @@ func cible_proche(p: Vector3, portee := PORTEE, devant := Vector3.ZERO) -> Dicti
 func cibles() -> Array:
 	var resultat: Array = []
 	for k in cachettes.size():
-		if etat_cachette(k) != "fait":
+		if not est_faite(k):
 			resultat.append({"type": "cachette", "indice": k, "position": cachettes[k]["centre"]})
 	return resultat
 

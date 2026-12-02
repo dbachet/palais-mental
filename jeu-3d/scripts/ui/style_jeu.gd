@@ -106,6 +106,28 @@ static func encadre(couleur: Color, bord: Color) -> StyleBoxFlat:
 	return style
 
 
+## Une barre de défilement verticale large (`largeur` unités) et douce, facile à prendre au doigt :
+## piste rose très pâle, poignée rose bordée de blanc (DefilementTactile.installer()).
+static func barre_defilement(barre: ScrollBar, largeur := 28) -> void:
+	barre.custom_minimum_size.x = largeur
+	var piste := StyleBoxFlat.new()
+	piste.bg_color = Color(0.95, 0.89, 0.91)
+	piste.set_corner_radius_all(largeur / 2)
+	piste.content_margin_left = largeur / 2.0
+	piste.content_margin_right = largeur / 2.0
+	barre.add_theme_stylebox_override("scroll", piste)
+	barre.add_theme_stylebox_override("scroll_focus", piste)
+	for etat: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		var poignee := StyleBoxFlat.new()
+		poignee.bg_color = ROSE if etat == "grabber" else ROSE_VIF
+		poignee.set_corner_radius_all(largeur / 2)
+		poignee.set_border_width_all(3)
+		poignee.border_color = Color.WHITE
+		poignee.content_margin_top = 30
+		poignee.content_margin_bottom = 30
+		barre.add_theme_stylebox_override(etat, poignee)
+
+
 ## Une bulle d'étiquette discrète (compteur « Vus 3/12 »).
 static func pastille(contenu: String) -> Label:
 	var etiquette := Label.new()

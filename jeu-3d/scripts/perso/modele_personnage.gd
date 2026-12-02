@@ -105,6 +105,17 @@ func definir_vitesse(vitesse: float) -> void:
 	_etat = etat_voulu
 
 
+## Saut de la joueuse : décollage puis atterrissage (le chibi en formes simples ne change rien).
+func sauter() -> void:
+	if personnage:
+		personnage.sauter()
+
+
+func atterrir(vitesse: float) -> void:
+	if personnage:
+		personnage.atterrir(vitesse)
+
+
 func etat() -> String:
 	return _etat
 

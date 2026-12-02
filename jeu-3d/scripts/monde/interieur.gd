@@ -417,6 +417,20 @@ func _construire_collisions_murs() -> void:
 		noeud.rotation.y = c * PI * 0.5
 		noeud.position = Basis(Vector3.UP, c * PI * 0.5) * Vector3(0, taille.y * 0.5, (z if horizontal else x) + 0.25)
 		_collisions.add_child(noeud)
+	# Saut (retour de l'enfant) : un plafond pour la joueuse seule (couche Joueuse.COUCHE_SAUT ; la
+	# caméra, au-dessus du toit, et les rayons de la décoration l'ignorent). Même debout sur un
+	# meuble, elle ne passe jamais au-dessus des murs : elle se cogne doucement et retombe.
+	var plafond := StaticBody3D.new()
+	plafond.name = "Plafond"
+	plafond.collision_layer = Joueuse.COUCHE_SAUT
+	plafond.collision_mask = 0
+	add_child(plafond)
+	var forme_plafond := BoxShape3D.new()
+	forme_plafond.size = Vector3(taille.x + 1.0, 1.0, taille.z + 1.0)
+	var noeud_plafond := CollisionShape3D.new()
+	noeud_plafond.shape = forme_plafond
+	noeud_plafond.position.y = taille.y + 0.5
+	plafond.add_child(noeud_plafond)
 
 
 # --- Place du coffre (étape 5) ------------------------------------------------------

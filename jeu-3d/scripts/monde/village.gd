@@ -20,6 +20,11 @@ const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
 const TAILLE_TRANCHE := 15.0
 const PORTEE_ARBRES := 45.0
 const PORTEE_HERBE := 30.0
+## Saut (retour de l'enfant) : hauteurs des collisions « pour sauter seulement », sur la couche
+## Joueuse.COUCHE_SAUT, que la caméra et les rayons ignorent. Une clôture et la fontaine restent
+## infranchissables : même debout sur un banc (0,6 m), le saut (0,9 m) n'y arrive pas.
+const HAUTEUR_CLOTURE_SAUT := 2.5
+const HAUTEUR_FONTAINE_SAUT := 1.9
 
 ## Palette pastel du décor : remplace les couleurs des matériaux Kenney (par nom).
 const PALETTE := {
@@ -61,6 +66,8 @@ var _points_fleurs := {}
 var _decor_ville: Assembleur
 var _sol: Assembleur
 var _collisions: StaticBody3D
+## Collisions que seule la joueuse voit (couche Joueuse.COUCHE_SAUT) : clôtures et fontaine rehaussées.
+var _collisions_saut: StaticBody3D
 var _traces: Array = []
 var _largeur_chemin := 2.0
 var _rayon_place := 7.0
@@ -80,6 +87,11 @@ func _ready() -> void:
 	_collisions = StaticBody3D.new()
 	_collisions.name = "Collisions"
 	add_child(_collisions)
+	_collisions_saut = StaticBody3D.new()
+	_collisions_saut.name = "CollisionsSaut"
+	_collisions_saut.collision_layer = Joueuse.COUCHE_SAUT
+	_collisions_saut.collision_mask = 0
+	add_child(_collisions_saut)
 	_decor_ville = Assembleur.new()
 	_sol = Assembleur.new()
 	_construire_ciel_et_soleil()
@@ -217,6 +229,11 @@ func _construire_place_et_chemins() -> void:
 	_decor_ville.ajouter_modele(chemin_fontaine, Transform3D(Basis.from_scale(Vector3.ONE * echelle), Vector3.ZERO))
 	var rayon := 1.0 * echelle
 	_cylindre(Vector2.ZERO, rayon, 1.2)
+	# Saut : plus haute que la vasque pour la joueuse seule (on ne grimpe pas dedans, même depuis un banc).
+	var haute := CylinderShape3D.new()
+	haute.radius = rayon
+	haute.height = HAUTEUR_FONTAINE_SAUT
+	_forme_saut(haute, Vector3(0.0, HAUTEUR_FONTAINE_SAUT * 0.5, 0.0))
 
 
 func _construire_maisons() -> void:
@@ -392,6 +409,10 @@ func _cloture(a: Vector2, b: Vector2, echelle: float, collision: bool) -> void:
 		_decor_ville.ajouter_modele(DOSSIER_VILLE + "fence.glb", t)
 	if collision:
 		_boite((a + b) * 0.5, Vector2(0.15, longueur * 0.5), angle, 1.0)
+		# Saut : une boîte invisible bien plus haute, pour la joueuse seule (on ne saute jamais par-dessus).
+		var haute := BoxShape3D.new()
+		haute.size = Vector3(0.3, HAUTEUR_CLOTURE_SAUT, longueur)
+		_forme_saut(haute, Vector3((a.x + b.x) * 0.5, HAUTEUR_CLOTURE_SAUT * 0.5, (a.y + b.y) * 0.5), angle)
 
 
 func _construire_murs_invisibles() -> void:
@@ -527,6 +548,14 @@ func _forme(forme: Shape3D, position_locale: Vector3, angle := 0.0) -> void:
 	noeud.position = position_locale
 	noeud.rotation.y = angle
 	_collisions.add_child(noeud)
+
+
+func _forme_saut(forme: Shape3D, position_locale: Vector3, angle := 0.0) -> void:
+	var noeud := CollisionShape3D.new()
+	noeud.shape = forme
+	noeud.position = position_locale
+	noeud.rotation.y = angle
+	_collisions_saut.add_child(noeud)
 
 
 func _cylindre(centre: Vector2, rayon: float, hauteur: float) -> void:

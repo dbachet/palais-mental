@@ -1,6 +1,6 @@
 class_name CarteDecouverte
 extends CanvasLayer
-## La carte plein écran du mode « Découvrir » (étape 4), ouverte quand le monde est figé :
+## La carte plein écran du mode « Apprendre » (étape 4), ouverte quand le monde est figé :
 ## - question : la question, puis « Réponse » et la réponse (htmlApprendre() de js/revision.js) ;
 ## - leçon : le titre, l'image (un appui l'ouvre en grand, comme zoom()), les paragraphes (htmlLecon()) ;
 ## - mot : la voix lit le mot, puis il s'anime lettre par lettre (AnimationMot), avec « Rejouer » et
@@ -38,6 +38,7 @@ var textes: PackedStringArray = []
 
 var _racine: Control
 var _defile: ScrollContainer
+var _defile_tactile: DefilementTactile
 var _colonne: VBoxContainer
 var _contenu: VBoxContainer
 var _bas: HBoxContainer
@@ -81,6 +82,8 @@ func _ready() -> void:
 	_defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pile.add_child(_defile)
+	# Pas pendant que l'image de la leçon est en grand (elle a son propre glisser).
+	_defile_tactile = DefilementTactile.installer(_defile, func() -> bool: return not vue_image.visible)
 	_colonne = VBoxContainer.new()
 	_colonne.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colonne.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -122,11 +125,12 @@ func est_ouverte() -> bool:
 # --- Ouvrir une carte --------------------------------------------------------------
 
 ## La carte de l'élément `i` de la liste `l` (Listes.liste_de_maison()). `lieu` : nom de la cachette.
-## `trouve` : l'objet vient d'être trouvé pour la première fois (son « trouvé »).
-func ouvrir_element(l: Dictionary, i: int, lieu := "", trouve := false) -> void:
+## `trouve` : l'objet vient d'être trouvé pour la première fois (son « trouvé ») ; `objet` : son
+## identifiant (ObjetsATrouver), nommé avec le lieu.
+func ouvrir_element(l: Dictionary, i: int, lieu := "", trouve := false, objet := "") -> void:
 	_preparer()
 	var item: Dictionary = l["items"][i]
-	_lieu.text = "Rangé %s" % lieu if lieu != "" else ""
+	_lieu.text = ObjetsATrouver.texte_lieu(lieu, objet)
 	match str(l.get("type", "")):
 		"mots":
 			_carte_mot(str(item.get("mot", "")))
@@ -148,7 +152,7 @@ func ouvrir_tableau(texture: Texture2D, titre: String) -> void:
 	_ouvrir_image(texture, titre, true)
 
 
-## L'écran de fin de « Découvrir » (finApprendre() de js/revision.js).
+## L'écran de fin de « Apprendre » (finApprendre() de js/revision.js).
 func ouvrir_bravo(nombre: int, etoiles: int, total_etoiles: int) -> void:
 	_preparer()
 	type_carte = "bravo"
@@ -258,7 +262,8 @@ func _carte_lecon(l: Dictionary, item: Dictionary) -> void:
 			image.custom_minimum_size = Vector2(LARGEUR_TEXTE, clampf(LARGEUR_TEXTE / rapport, 160.0, 250.0))
 			image.mouse_filter = Control.MOUSE_FILTER_STOP
 			image.gui_input.connect(func(e: InputEvent) -> void:
-				if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
+				if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed \
+						and not _defile_tactile.vient_de_glisser():
 					zoomer_image_lecon())
 			_contenu.add_child(image)
 			# Une petite loupe dans le coin : l'image s'ouvre en grand (pas de consigne écrite en plus).

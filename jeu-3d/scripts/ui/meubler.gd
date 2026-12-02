@@ -3,6 +3,8 @@ extends CanvasLayer
 ## Décorer Ma maison (jeu libre, étape 7 ; PLAN §3) : la pièce vue de haut, sa grille, et à droite
 ## ce qu'elle peut poser (vignettes à gros doigts, sans texte à lire sauf la consigne).
 ## - Choisir une vignette, puis **toucher une case** : l'objet y est posé (« taper pour poser »).
+##   Un petit objet (gourmandise, livres, lampe…) touché sur une table, une étagère ou le lit se pose
+##   sur le dessus (MaMaison.place_libre()).
 ## - **Glisser** un objet posé vers une autre case : il y va (« glisser pour déplacer »).
 ## - **Garder le doigt** sur un objet posé : la case se remplit d'orange, puis il retourne à droite
 ##   (« appui long pour ranger »).
@@ -32,6 +34,8 @@ var _grille_vignettes: GridContainer
 var _consigne: Label
 var _temps: Label
 var bouton_fini: Button
+## Le défilement au doigt des vignettes.
+var defilement_tactile: DefilementTactile
 ## Le doigt posé : { position, case, objet (indice ou -1), duree, glisse }, ou {}.
 var _doigt := {}
 
@@ -100,33 +104,45 @@ func fermer() -> void:
 # Le doigt sur la pièce
 # ---------------------------------------------------------------------------------------
 
-## La case sous le point d'écran `p`, ou Vector2i(-1, -1).
+## La case sous le point d'écran `p`, ou Vector2i(-1, -1). Le dessus d'un meuble (posé, ou le lit)
+## est visé à sa hauteur : le doigt sur le plateau d'une table vise la case de la table.
 func case_a_l_ecran(p: Vector2) -> Vector2i:
 	if not is_instance_valid(camera):
 		return Vector2i(-1, -1)
-	var origine := camera.project_ray_origin(p)
-	var direction := camera.project_ray_normal(p)
+	var origine := maison.interieur.to_local(camera.project_ray_origin(p))
+	var direction := maison.interieur.global_transform.basis.inverse() * camera.project_ray_normal(p)
 	if absf(direction.y) < 0.001:
 		return Vector2i(-1, -1)
-	var sol := maison.interieur.global_position.y
-	var t := (sol - origine.y) / direction.y
+	var t := -origine.y / direction.y
 	if t <= 0.0:
 		return Vector2i(-1, -1)
-	var point := maison.interieur.to_local(origine + direction * t)
-	return maison.case_de(point)
+	var sur_le_sol := maison.case_de(origine + direction * t)
+	# Le plus proche de la caméra des dessus traversés par le rayon.
+	var meilleur := INF
+	var vise := sur_le_sol
+	for c in maison.cases_avec_dessus():
+		var h := maison.hauteur_dessus(c)
+		var th := (h - origine.y) / direction.y
+		if th > 0.0 and th < meilleur and maison.case_de(origine + direction * th) == c:
+			meilleur = th
+			vise = c
+	return vise
 
 
-## Le point d'écran du centre de la case `c` (tests, captures).
+## Le point d'écran du centre de la case `c` (tests, captures), sur le dessus de son meuble s'il en a.
 func ecran_de_case(c: Vector2i) -> Vector2:
-	return camera.unproject_position(maison.interieur.to_global(maison.centre_case(c)))
+	var h := maison.hauteur_dessus(c)
+	var p := maison.centre_case(c) + Vector3(0, 0.0 if is_nan(h) else h, 0)
+	return camera.unproject_position(maison.interieur.to_global(p))
 
 
 func appui(p: Vector2) -> void:
 	if not _ouvert:
 		return
 	var c := case_a_l_ecran(p)
-	_doigt = {"position": p, "case": c, "objet": maison.objet_en(c) if c.x >= 0 else -1, "duree": 0.0, "glisse": false}
-	maison.surligner(c, c.x >= 0 and (maison.case_libre(c) or _doigt["objet"] >= 0))
+	_doigt = {"position": p, "case": c, "objet": maison.objet_touche(c) if c.x >= 0 else -1, "duree": 0.0, "glisse": false}
+	var pour_poser := choix != "" and maison.place_libre(choix, c) != MaMaison.IMPOSSIBLE
+	maison.surligner(c, c.x >= 0 and (pour_poser or _doigt["objet"] >= 0))
 
 
 func glisser(p: Vector2) -> void:
@@ -136,7 +152,8 @@ func glisser(p: Vector2) -> void:
 		_doigt["glisse"] = true
 	if _doigt["glisse"] and _doigt["objet"] >= 0:
 		var c := case_a_l_ecran(p)
-		var possible: bool = c == maison.objets[_doigt["objet"]]["case"] or maison.case_libre(c)
+		var i: int = _doigt["objet"]
+		var possible: bool = c == maison.objets[i]["case"] or maison.place_libre(maison.objets[i]["cle"], c, i) != MaMaison.IMPOSSIBLE
 		maison.surligner(c, possible)
 		# L'objet suit le doigt, de case libre en case libre.
 		if possible:
@@ -151,6 +168,11 @@ func relacher(p: Vector2) -> void:
 	maison.surligner(Vector2i(-1, -1))
 	maison.apercu(-1, Vector2i.ZERO)
 	var c := case_a_l_ecran(p)
+	# Un petit objet choisi, touché sur un meuble qui a une place dessus : il s'y pose.
+	if d["objet"] >= 0 and not d["glisse"] and c == d["case"] and choix != "" \
+			and maison.place_libre(choix, c) == MaMaison.DESSUS:
+		_poser_choix(c)
+		return
 	if d["objet"] >= 0:
 		if d["glisse"]:
 			if c.x >= 0 and maison.deplacer(d["objet"], c):
@@ -164,12 +186,17 @@ func relacher(p: Vector2) -> void:
 		return
 	if d["glisse"] or c.x < 0 or c != d["case"]:
 		return
-	if not maison.case_libre(c):
+	if choix == "":
+		var place := maison.case_libre(c) or not is_nan(maison.hauteur_dessus(c))
+		_dire("Choisis d'abord un objet, à droite." if place else "On ne peut rien poser ici.")
+		return
+	if maison.place_libre(choix, c) == MaMaison.IMPOSSIBLE:
 		_dire("On ne peut rien poser ici.")
 		return
-	if choix == "":
-		_dire("Choisis d'abord un objet, à droite.")
-		return
+	_poser_choix(c)
+
+
+func _poser_choix(c: Vector2i) -> void:
 	if maison.poser(choix, c):
 		Sons.jouer("trouve")
 		if maison.disponibles(choix) <= 0:
@@ -186,12 +213,13 @@ func avancer(delta: float) -> void:
 	var force := float(_doigt["duree"]) / DUREE_RANGER
 	maison.surligner(_doigt["case"], true, force)
 	if force >= 1.0:
+		var avec := maison.porte_par(_doigt["objet"]) >= 0
 		var cle := maison.ranger(_doigt["objet"])
 		_doigt = {}
 		maison.surligner(Vector2i(-1, -1))
 		Sons.jouer("reveler")
 		_remplir()
-		_dire("Rangé à droite : %s." % MaMaison.nom(cle))
+		_dire(("Rangé à droite : %s, avec ce qu'il y avait dessus." if avec else "Rangé à droite : %s.") % MaMaison.nom(cle))
 
 
 func _process(delta: float) -> void:
@@ -266,6 +294,8 @@ func _construire() -> void:
 	defilement.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	defilement.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	colonne.add_child(defilement)
+	# Glisser n'importe où sur les vignettes les fait défiler ; un toucher court choisit.
+	defilement_tactile = DefilementTactile.installer(defilement)
 	_grille_vignettes = GridContainer.new()
 	_grille_vignettes.name = "Vignettes"
 	_grille_vignettes.columns = 2
@@ -300,7 +330,7 @@ func _vignette(e: Dictionary) -> Button:
 	var b := StyleJeu.bouton(str(e["libres"]), 26, cle == choix)
 	b.name = "Vignette_" + cle.replace(":", "_")
 	b.set_meta("cle", cle)
-	b.custom_minimum_size = Vector2(176, 160)
+	b.custom_minimum_size = Vector2(160, 160)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var image := MaMaison.vignette(cle)
 	b.icon = image if image else StyleJeu.icone_png("star")
@@ -326,7 +356,9 @@ func _vignette(e: Dictionary) -> Button:
 
 
 func _mettre_a_jour_consigne() -> void:
-	if choix != "":
+	if choix != "" and MaMaison.est_petit(choix):
+		_consigne.text = "Touche une case ou un meuble pour poser %s." % MaMaison.nom(choix)
+	elif choix != "":
 		_consigne.text = "Touche une case pour poser %s." % MaMaison.nom(choix)
 	elif maison and not maison.objets.is_empty():
 		_consigne.text = "Choisis un objet. Glisse pour déplacer, garde le doigt pour ranger."

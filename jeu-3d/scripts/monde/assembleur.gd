@@ -105,12 +105,16 @@ func garder_matiere(nom: String, matiere: Material) -> void:
 
 
 ## Ajoute un modèle. `teinte` multiplie les couleurs du lot « couleurs ».
-func ajouter_modele(chemin: String, transformation: Transform3D, teinte := Color.WHITE) -> void:
+## `palette` : l'image de la texture du modèle (une « colormap » Kenney, faite de cases de couleur) ;
+## la couleur de chaque sommet y est lue à ses UV et tout va dans le lot « couleurs », sans texture.
+func ajouter_modele(chemin: String, transformation: Transform3D, teinte := Color.WHITE, palette: Image = null) -> void:
 	for m: Morceau in morceaux(chemin):
 		var nom := m.matiere.resource_name if m.matiere else ""
 		var arrays := m.maillage.surface_get_arrays(m.surface)
 		var t := transformation * m.transformation
-		if _matieres.has(nom):
+		if palette:
+			_ajouter(_lot(LOT_COULEURS), arrays, t, _couleur_de(m.matiere, nom) * teinte, false, palette)
+		elif _matieres.has(nom):
 			_ajouter(_lot(nom), arrays, t, Color.WHITE, true)
 		else:
 			_ajouter(_lot(LOT_COULEURS), arrays, t, _couleur_de(m.matiere, nom) * teinte, false)
@@ -205,7 +209,18 @@ func _etendre(p: Vector3) -> void:
 		_aabb = _aabb.expand(p)
 
 
-func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv: bool) -> void:
+## La couleur de `palette` aux coordonnées `uv` (répétées, au plus proche).
+static func _couleur_palette(palette: Image, uv: Vector2) -> Color:
+	var l := palette.get_width()
+	var h := palette.get_height()
+	var x := posmod(int(floor(uv.x * l)), l)
+	var y := posmod(int(floor(uv.y * h)), h)
+	var c := palette.get_pixel(x, y)
+	c.a = 1.0
+	return c
+
+
+func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv: bool, palette: Image = null) -> void:
 	var sommets: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normales: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
@@ -224,7 +239,7 @@ func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv
 		lot.sommets[depart + i] = p
 		lot.normales[depart + i] = (base_normales * normales[i]).normalized() if i < normales.size() else Vector3.UP
 		lot.uv[depart + i] = uv[i] if garder_uv and i < uv.size() else Vector2.ZERO
-		lot.couleurs[depart + i] = couleur
+		lot.couleurs[depart + i] = couleur * _couleur_palette(palette, uv[i]) if palette and i < uv.size() else couleur
 		_etendre(p)
 	if indices.is_empty():
 		indices.resize(n)

@@ -11,16 +11,16 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 4 :
+## Schéma 5 :
 ##   {
-##     "schema": 4,
+##     "schema": 5,
 ##     "etoiles": 0,                                  étoiles gagnées (dépensées à l'atelier, étape 6)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
 ##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
 ##     "vus": { "1": [3, 5, …], … },                  éléments déjà vus une fois, par maison
 ##     "objets": { "1": { "3": "cupcake", … }, … },   l'objet à trouver de chaque élément (stable)
-##     "decouvertes": { "1": 2, … },                  visites « Découvrir » terminées, par maison
-##     "rappels": { "1": 3, … },                      sessions « Se rappeler » terminées, par maison
+##     "decouvertes": { "1": 2, … },                  visites « Apprendre » terminées, par maison
+##     "rappels": { "1": 3, … },                      sessions « Interrogation » terminées, par maison
 ##     "coffres_rares": 0,                            coffres rares ouverts
 ##     "reglages": { "vitesse_lettres": 1.5,          réglages mémorisés (vitesse des lettres,
 ##                   "volume_sons": 0.8,              volume des sons de 0 à 1, bruits de pas :
@@ -35,7 +35,8 @@ extends Node
 ##     "maison": {                                    Ma maison meublée (étape 7, schéma 4, MaMaison)
 ##         "objets": [{ "cle": "meuble:radio",        ce qui est posé : « meuble:id », « offert:id »
 ##                      "case": [3, 2],               ou « objet:id » (Food Kit), sa case (colonne,
-##                      "angle": 1 }] },              rangée) et son quart de tour (0 à 3)
+##                      "angle": 1,                   rangée), son quart de tour (0 à 3) et, depuis
+##                      "dessus": false }] },         le schéma 5, s'il est sur le meuble de sa case
 ##     "temps_jeu": { "date": "2026-12-02",           temps de jeu libre du jour (TempsJeu) : jour,
 ##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes achetées
 ##                    "achete": 5 }                   (economy.tempsJeu de l'app web)
@@ -51,7 +52,9 @@ extends Node
 ## départ (le kit gratuit) ; rien d'autre ne change.
 ## Migration du schéma 3 (étape 7) : « maison » (rien de posé) et « temps_jeu » (un jour neuf) sont
 ## ajoutées ; rien d'autre ne change.
-## Pourquoi un seul fichier : une session « Se rappeler » change à la fois les boîtes, le niveau,
+## Migration du schéma 4 (objets empilés, retour iPad) : chaque objet posé reçoit « dessus »: false
+## (tout était au sol) ; rien d'autre ne change.
+## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
 signal etoiles_changees(total: int)
@@ -60,7 +63,7 @@ signal rechargee
 ## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
 signal tenue_changee
 
-const SCHEMA := 4
+const SCHEMA := 5
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -184,7 +187,7 @@ func _adopter(lu: Dictionary) -> void:
 		if not donnees["garde_robe"]["achats"].has(str(achat)):
 			donnees["garde_robe"]["achats"].append(str(achat))
 	donnees["garde_robe"]["tenue"] = _dico(garde_robe.get("tenue")).duplicate(true)
-	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour.
+	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour ; schéma 5 : « dessus ».
 	donnees["maison"]["objets"] = placements_propres(_dico(lu.get("maison")).get("objets", []))
 	var temps := _dico(lu.get("temps_jeu"))
 	donnees["temps_jeu"] = {"date": str(temps.get("date", "")), "utilise": maxf(0.0, float(temps.get("utilise", 0.0))),
@@ -214,8 +217,9 @@ static func listes_propres(brutes: Dictionary) -> Dictionary:
 	return propres
 
 
-## Les objets posés dans Ma maison, relus proprement : { cle: String, case: Vector2i, angle: 0..3 }
-## (en JSON, la case est un tableau [colonne, rangée]). Les entrées mal formées sont oubliées.
+## Les objets posés dans Ma maison, relus proprement : { cle: String, case: [colonne, rangée],
+## angle: 0..3, dessus: bool } (absent avant le schéma 5 : au sol). Les entrées mal formées sont
+## oubliées.
 static func placements_propres(bruts: Variant) -> Array:
 	var propres: Array = []
 	if not bruts is Array:
@@ -224,7 +228,7 @@ static func placements_propres(bruts: Variant) -> Array:
 		if not o is Dictionary or not o.has("cle") or not o.get("case") is Array or (o["case"] as Array).size() != 2:
 			continue
 		propres.append({"cle": str(o["cle"]), "case": [int(o["case"][0]), int(o["case"][1])],
-				"angle": posmod(int(o.get("angle", 0)), 4)})
+				"angle": posmod(int(o.get("angle", 0)), 4), "dessus": bool(o.get("dessus", false))})
 	return propres
 
 

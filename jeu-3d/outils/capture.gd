@@ -15,7 +15,7 @@ extends SceneTree
 ##   entrer=3                            entre dans la maison 3 (sans fondu) avant la capture
 ##   cachettes=1                         montre les repères des cachettes (mode debug)
 ##   parents=calcul|panneau|editeur      ouvre l'espace parents (calcul, panneau, ou éditeur de la liste de la maison 1)
-##   decouvrir=1                         entre dans la maison 1 en mode « Découvrir » (objets à trouver)
+##   decouvrir=1 (ou apprendre=1)        entre dans la maison 1 en mode « Apprendre » (objets à voir)
 ##   demo_tableaux=1                     toutes les places de tableaux reçoivent une image (budget)
 ##   vus=3                               regarde (puis ferme) les cartes des 3 premières cachettes
 ##   regarder=0                          ouvre la carte de la cachette 0 (après « vus »)
@@ -26,7 +26,8 @@ extends SceneTree
 ##   choix=2                             ouvre le choix devant la porte de la maison 2
 ##   a_revoir=1:3                        met les 3 premiers éléments de la maison 1 en boîte 1 (« à revoir »)
 ##   ninja=1                             la liste de la maison 1 devient Ninja (maison dorée)
-##   rappel=1                            entre dans la maison 1 en mode « Se rappeler »
+##   rappel=1 (ou interrogation=1)       entre dans la maison 1 en mode « Interrogation » (mêmes objets)
+##   repondus=4                          Interrogation : répond aux 4 premiers objets (le 2e « À revoir », les autres « Je savais »)
 ##   carte=question|lecon|<k>            ouvre la carte de rappel (première question, leçon, ou cachette k)
 ##   revele=1                            révèle la carte de rappel ouverte
 ##   resultats=1                         répond à toutes les cartes (« Je savais », une « À revoir ») : écran de fin
@@ -47,9 +48,18 @@ extends SceneTree
 ##   decorer=1                           ouvre « Décorer » (vue de haut, grille, vignettes)
 ##   choisir=offert:tableCoffee          …et choisit cette vignette
 ##   glisser=1                           …et montre un objet posé en train d'être glissé (doigt pas levé)
+##   empiler=1                           Ma maison : une table basse, une table d'appoint et une étagère avec une
+##                                       gourmandise ou un petit objet dessus, et une gourmandise sur le lit
+##   defiler=300                         fait défiler de 300 la liste ouverte (Décorer ou atelier), comme le doigt
 ##   temps=30                            temps de jeu restant aujourd'hui, en secondes (0 : fini)
 ##   maison6=1                           entre dans « Ma maison » (avec le temps, le message de fin si 0)
 ##   porte6=1                            demande à entrer dans « Ma maison » (le panneau si le temps est fini)
+##   saut=0.4                            fait sauter la joueuse, puis capture 0,4 s après le décollage
+##   utiliser=manger|s_asseoir|s_allonger|allumer|toucher   Ma maison (avec meublee= ou empiler=) : la
+##                                       joueuse se sert du premier objet de ce genre (ActionsMaison)
+##   apres=1.0                           …et la capture est prise 1 s après (temps du jeu) ; -1 : elle
+##                                       s'approche seulement (le gros bouton propose l'action)
+##   face=20                             …caméra devant elle (20° de côté), sans recentrage
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
@@ -62,14 +72,16 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"niveau": "", "saisie": "", "valider": "0",
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
-		"porte6": "0"}
+		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": ""}
 
 
 func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		var morceaux := argument.split("=", true, 1)
 		if morceaux.size() == 2:
-			_options[morceaux[0]] = morceaux[1]
+			# Les noms de l'interface (retour de Damien) : apprendre = decouvrir, interrogation = rappel.
+			var cle: String = {"apprendre": "decouvrir", "interrogation": "rappel"}.get(morceaux[0], morceaux[0])
+			_options[cle] = morceaux[1]
 	_capturer.call_deferred()
 
 
@@ -171,6 +183,13 @@ func _capturer() -> void:
 			espace.get_node("Calcul").get_child(0).get_child(1).text = "Combien font 7 × 8 ?"
 	for i in int(_options["images"]):
 		await process_frame
+	if _options["saut"] != "":
+		var joueuse = principal.get_node("Joueuse")
+		joueuse.sauter()
+		for i in int(round(float(_options["saut"]) * Engine.physics_ticks_per_second)):
+			await physics_frame
+	if _options["utiliser"] != "":
+		await _utiliser(principal)
 	if _options["anim"] != "" and principal.carte.animation:
 		principal.carte.animation.demarrer()
 		principal.carte.animation.avancer(float(_options["anim"]))
@@ -186,6 +205,36 @@ func _capturer() -> void:
 	var erreur := image.save_png(chemin)
 	print("Capture : %s (%s)" % [chemin, error_string(erreur)])
 	quit(0 if erreur == OK else 1)
+
+
+## Retour iPad (manger, s'asseoir…) : la joueuse va près du premier objet de ce genre et s'en sert.
+func _utiliser(principal: Node) -> void:
+	var actions = principal.actions_maison
+	if actions == null:
+		print("ÉCHEC : utiliser= demande Ma maison (meublee= ou empiler=)")
+		return
+	var joueuse = principal.get_node("Joueuse")
+	for k in actions.elements.size():
+		var e: Dictionary = actions.elements[k]
+		if e["action"] != _options["utiliser"]:
+			continue
+		var b: AABB = e["boite"]
+		var devant: Vector3 = e["devant"]
+		joueuse.global_position = actions.to_global(Vector3(b.get_center().x, 0.0, b.get_center().z) + devant * (maxf(b.size.x, b.size.z) * 0.5 + 0.6))
+		joueuse.rotation.y = atan2(-devant.x, -devant.z)
+		joueuse.reset_physics_interpolation()
+		await physics_frame
+		if float(_options["apres"]) >= 0.0:
+			actions.utiliser(k)
+		break
+	for i in int(round(maxf(float(_options["apres"]), 0.1) * Engine.physics_ticks_per_second)):
+		await physics_frame
+	if _options["face"] != "":
+		var camera: CameraSuivi = principal.get_node("CameraSuivi")
+		camera.recentrage_auto = false
+		camera.placer_immediatement()
+		camera.lacet = wrapf(joueuse.rotation.y + deg_to_rad(float(_options["face"])), -PI, PI)
+		await process_frame
 
 
 ## Le jeu libre (étape 7) : inventaire, Ma maison meublée, décoration, temps de jeu.
@@ -205,7 +254,7 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 	if _options["porte6"] == "1":
 		principal.demander_entree(6)
 		return
-	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1":
+	if _options["meublee"] == "" and _options["decorer"] != "1" and _options["maison6"] != "1" and _options["empiler"] != "1":
 		return
 	await principal.entrer(6)
 	var m = principal.ma_maison
@@ -219,6 +268,8 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 			while not m.case_libre(cases[k]):
 				k = (k + 1) % cases.size()
 			m.poser(inventaire[i]["cle"], cases[k], i % 4)
+	if _options["empiler"] == "1":
+		_empiler(m, sauvegarde)
 	if _options["decorer"] == "1":
 		principal.ouvrir_decoration()
 		var d = principal.meubler
@@ -234,7 +285,39 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 			await process_frame
 			d.appui(d.ecran_de_case(depart))
 			d.glisser(d.ecran_de_case(arrivee))
+		if _options["defiler"] != "":
+			await _defiler(d.defilement_tactile)
 	await process_frame
+
+
+## Des petits objets posés sur des meubles (objets empilés) : près du centre de la pièce, bien visibles.
+func _empiler(m: Node, sauvegarde: Node) -> void:
+	for id in ["sideTable", "bookcaseOpenLow"]:
+		sauvegarde.donnees["meubles"][id] = 1
+	for id in ["cupcake", "cake-birthday", "watermelon"]:
+		sauvegarde.donnees["sac"][id] = maxi(1, int(sauvegarde.donnees["sac"].get(id, 0)))
+	sauvegarde.enregistrer()
+	var cases: Array = m.cases_utilisables()
+	var paires := [["offert:tableCoffee", "objet:cake-birthday"], ["meuble:sideTable", "offert:plantSmall2"],
+			["meuble:bookcaseOpenLow", "objet:cupcake"]]
+	var k := cases.size() / 3
+	for paire in paires:
+		while k < cases.size() and not m.case_libre(cases[k]):
+			k += 1
+		if k >= cases.size():
+			break
+		m.poser(paire[0], cases[k], 0)
+		m.poser(paire[1], cases[k], 1)
+		k += 3
+	if not m.dessus_fixes.is_empty():
+		m.poser("objet:watermelon", m.dessus_fixes.keys()[0], 0)
+
+
+## Fait défiler la liste de `dt` (DefilementTactile) de la valeur de l'option « defiler ».
+func _defiler(dt: Node) -> void:
+	await process_frame
+	await process_frame
+	dt.defiler(float(_options["defiler"]))
 
 
 ## L'atelier : entre dans « Ma maison », s'approche du miroir et l'ouvre sur l'onglet demandé.
@@ -244,6 +327,8 @@ func _atelier(principal: Node) -> void:
 	var a = principal.atelier  # sans type : StyleJeu (via Atelier) utilise l'autoload Sons
 	a.tourner = false
 	a.montrer_onglet(_options["atelier"])
+	if _options["defiler"] != "":
+		await _defiler(a.find_child("DefilementTactile", true, false))
 	if _options["essai"] != "":
 		for e in str(_options["essai"]).split(","):
 			var ci: PackedStringArray = e.split(":")
@@ -252,7 +337,7 @@ func _atelier(principal: Node) -> void:
 		a.demander_achat()
 
 
-## Les options du mode « Découvrir » : cartes vues, carte ouverte, tableau, écran de fin.
+## Les options du mode « Apprendre » : cartes vues, carte ouverte, tableau, écran de fin.
 func _decouvrir(principal: Node) -> void:
 	var d = principal.decouvrir
 	if d == null:
@@ -273,11 +358,23 @@ func _decouvrir(principal: Node) -> void:
 	await process_frame
 
 
-## Les options du mode « Se rappeler » : une carte (révélée ou non), ou l'écran de fin.
+## Les options du mode « Interrogation » : une carte (révélée ou non), ou l'écran de fin.
 func _rappel(principal: Node) -> void:
 	var r = principal.rappel
 	if r == null:
 		return
+	for k in mini(int(_options["repondus"]), r.cachettes.size()):
+		if r.element_a_montrer(k) < 0 or r.finie:
+			continue
+		principal.rappeler_cachette(k)
+		if principal.carte_rappel.en_dictee:
+			var cr = principal.carte_rappel
+			cr.taper(ReglesRappel.lettres_attendues(cr.cases.mot, cr.cases.motif) if k != 1 else "x")
+			cr.valider()
+			cr.bouton_continuer.pressed.emit()
+		else:
+			principal.carte_rappel.reveler()
+			principal.carte_rappel.donner_verdict(0.0 if k == 1 else 1.0)
 	if _options["resultats"] == "1":
 		var une_a_revoir := false
 		for k in r.cachettes.size():

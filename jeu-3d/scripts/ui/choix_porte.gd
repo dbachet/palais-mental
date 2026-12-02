@@ -1,9 +1,10 @@
 class_name ChoixPorte
 extends CanvasLayer
 ## Devant la porte d'une maison qui a une liste (étapes 4 et 5 ; PLAN §3, « les trois façons de
-## jouer ») : un petit panneau à gros boutons : « Découvrir », « Se rappeler » (avec le niveau de la
-## liste), « Me rappeler ceux-là » s'il y a des éléments à revoir (seulement ceux-là, sans
-## changement de niveau), « Le coffre » (grisé avec une phrase courte si aucun jeu ne se joue avec
+## jouer ») : un petit panneau à gros boutons : « Apprendre », « Interrogation » (les noms de l'app
+## web ; d'abord « Découvrir » et « Se rappeler », retour de Damien sur l'iPad), « M'interroger sur
+## ceux-là » s'il y a des éléments à revoir (seulement ceux-là, sans changement de niveau d'une
+## révision), « Le coffre » (grisé avec une phrase courte si aucun jeu ne se joue avec
 ## cette liste, par exemple une liste de mots), « Pas maintenant ».
 ## Le monde est figé pendant le choix (c'est la scène principale qui s'en charge).
 
@@ -49,17 +50,17 @@ func _ready() -> void:
 	_liste = StyleJeu.titre("", 32)
 	_liste.add_theme_color_override("font_color", StyleJeu.TEXTE_DOUX)
 	pile.add_child(_liste)
-	bouton_decouvrir = StyleJeu.bouton("Découvrir", 38, true, "search")
+	bouton_decouvrir = StyleJeu.bouton("Apprendre", 38, true, "search")
 	bouton_decouvrir.name = "Decouvrir"
 	bouton_decouvrir.custom_minimum_size.y = 100
 	bouton_decouvrir.pressed.connect(func() -> void: _choisir("decouvrir"))
 	pile.add_child(bouton_decouvrir)
-	bouton_rappel = StyleJeu.bouton("Se rappeler", 36, true, "arrow_rotate")
-	bouton_rappel.name = "SeRappeler"
+	bouton_rappel = StyleJeu.bouton("Interrogation", 36, true, "arrow_rotate")
+	bouton_rappel.name = "Interrogation"
 	bouton_rappel.custom_minimum_size.y = 96
 	bouton_rappel.pressed.connect(func() -> void: _choisir("rappel"))
 	pile.add_child(bouton_rappel)
-	bouton_revoir = StyleJeu.bouton("Me rappeler ceux-là", 32, false, "arrow_rotate")
+	bouton_revoir = StyleJeu.bouton("M'interroger sur ceux-là", 32, false, "arrow_rotate")
 	bouton_revoir.name = "Revoir"
 	bouton_revoir.pressed.connect(func() -> void: _choisir("rappel_revoir"))
 	# Orange doux, comme les repères des éléments à revoir.
@@ -90,7 +91,7 @@ func ouvrir(n: int, nom_maison: String, l: Dictionary) -> void:
 	_liste.text = "%s · %s · %s" % [l.get("nom", ""), Listes.NOMS_TYPES.get(l.get("type", ""), ""), Listes.nom_niveau(n)]
 	var a_revoir := Listes.a_revoir(n).size()
 	bouton_revoir.visible = a_revoir > 0
-	bouton_revoir.text = "Me rappeler ceux-là (%d à revoir)" % a_revoir
+	bouton_revoir.text = "M'interroger sur ceux-là (%d à revoir)" % a_revoir
 	var raison_qcm := PartieCartes.raison_pas_jouable(l, PartieCartes.QCM)
 	var raison_paires := PartieCartes.raison_pas_jouable(l, PartieCartes.PAIRES)
 	bouton_coffre.disabled = raison_qcm != "" and raison_paires != ""

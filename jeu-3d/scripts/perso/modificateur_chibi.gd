@@ -21,6 +21,12 @@ extends SkeletonModifier3D
 ## Cou plus court (étape 6) : avec la grosse tête, un cou d'adulte paraissait long et
 ## dépassait du col. La tête est compensée comme pour le buste.
 @export var echelle_cou := 0.8
+## Forme de la tête (atelier, retour iPad « changer forme de la tête ») : échelle de plus par axe
+## du modèle (x : largeur, y : hauteur, z : profondeur), passée dans les axes de l'os Head.
+@export var forme_tete := Vector3.ONE:
+	set(v):
+		forme_tete = v
+		_calculer_forme_locale()
 @export var os_tete := "Head"
 @export var os_cou := "neck_01"
 @export var os_cuisses: PackedStringArray = ["thigh_l", "thigh_r"]
@@ -30,6 +36,7 @@ var _index_tete := -1
 var _index_cuisses: PackedInt32Array = []
 var _index_buste := -1
 var _index_cou := -1
+var _forme_locale := Vector3.ONE
 
 
 func _ready() -> void:
@@ -55,6 +62,20 @@ func _trouver_os() -> void:
 		var i := squelette.find_bone(nom)
 		if i != -1:
 			_index_cuisses.append(i)
+	_calculer_forme_locale()
+
+
+## forme_tete (axes du modèle) -> axes locaux de l'os Head : chaque axe local prend l'échelle de
+## l'axe du modèle dont il est le plus proche au repos (l'os Head est presque aligné sur le modèle).
+func _calculer_forme_locale() -> void:
+	_forme_locale = forme_tete
+	var squelette := get_skeleton()
+	if squelette == null or _index_tete == -1:
+		return
+	var base := squelette.get_bone_global_rest(_index_tete).basis.orthonormalized()
+	for axe in 3:
+		var dans_modele := base[axe].abs()
+		_forme_locale[axe] = forme_tete[dans_modele.max_axis_index()]
 
 
 func _process_modification_with_delta(_delta: float) -> void:
@@ -64,7 +85,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 	if _index_tete != -1:
 		var buste := echelle_buste if _index_buste != -1 else 1.0
 		var cou := echelle_cou if _index_cou != -1 else 1.0
-		squelette.set_bone_pose_scale(_index_tete, Vector3.ONE * echelle_tete / (buste * cou))
+		squelette.set_bone_pose_scale(_index_tete, _forme_locale * (echelle_tete / (buste * cou)))
 	if _index_cou != -1:
 		squelette.set_bone_pose_scale(_index_cou, Vector3.ONE * echelle_cou)
 	if _index_buste != -1:

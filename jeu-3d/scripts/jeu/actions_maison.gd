@@ -1,0 +1,539 @@
+class_name ActionsMaison
+extends Node3D
+## Utiliser les objets de Ma maison (jeu libre ; retour iPad : « ajouter animations pour manger,
+## ou utiliser un objet »).
+##
+## Près d'un objet (2 m ou moins, comme « Regarder »), le gros bouton d'action propose de s'en
+## servir ; toucher l'objet à l'écran fait pareil (principal.gd : cible « utiliser ») :
+## - gourmandise : « Manger » ; elle la prend (elle disparaît de sa place), la porte à la bouche
+##   (animation Manger, AnimationManger), trois bouchées avec un petit « croc » doux, la
+##   gourmandise diminue dans sa main ; puis elle revient à sa place : rien n'est perdu ;
+## - chaise, fauteuil, chaise longue, pouf : « S'asseoir » (Sitting_Idle, posée sur le siège) ;
+## - lit : « S'allonger » (couchée sur le dos, la tête sur l'oreiller, Idle ralenti) ;
+## - lampe : « Allumer » / « Éteindre » (Interact, une lumière chaude s'allume ; 3 au plus) ;
+## - les autres objets (sauf les tapis) : « Toucher » (Interact, petit son).
+## Assise ou allongée, le bouton devient « Se lever » ; pousser le joystick ou « Sauter » la fait
+## aussi se lever (Joueuse.veut_bouger). Pendant une action, la joueuse est « occupée » : elle ne
+## bouge pas, ne tombe pas, ne saute pas.
+## Rien n'est écrit dans la sauvegarde (lampes allumées comprises : c'est du jeu libre). Figer le
+## monde (décorer, atelier, panneau du temps…) ou sortir arrête l'action en cours (arreter()).
+## Le nœud est un enfant de l'intérieur, sans transformation : ses positions sont celles de la pièce.
+
+## Les actions, et le texte du gros bouton.
+const LIBELLES := {"manger": "Manger", "s_asseoir": "S'asseoir", "s_allonger": "S'allonger",
+		"allumer": "Allumer", "eteindre": "Éteindre", "toucher": "Toucher", "se_lever": "Se lever"}
+## Distance (m, à plat) à l'objet en dessous de laquelle le bouton apparaît.
+const PORTEE := 2.0
+## Avance (m) donnée aux gourmandises et aux objets posés sur un meuble pour le gros bouton.
+const PRIORITE := 0.4
+## Les modèles (Furniture Kit) de chaque action ; les tapis n'en ont pas.
+const SIEGES: PackedStringArray = ["chairCushion", "loungeChairRelax", "loungeChair", "loungeSofaOttoman",
+		"loungeSofa", "loungeDesignChair", "chair", "chairDesk", "chairRounded", "stoolBar"]
+const LITS: PackedStringArray = ["bedSingle", "bedDouble", "bedBunk"]
+const LAMPES: PackedStringArray = ["lampRoundTable", "lampSquareTable", "lampRoundFloor", "lampSquareFloor", "lampWall"]
+const MUSIQUE: PackedStringArray = ["radio", "speakerSmall", "speaker", "televisionVintage", "televisionModern"]
+const SANS_ACTION: PackedStringArray = ["rugRound", "rugSquare", "rugRectangle", "rugRounded", "rugDoormat"]
+## Les actions où elle reste (jusqu'à « Se lever ») ; les autres finissent seules.
+const TENUES: PackedStringArray = ["s_asseoir", "s_allonger"]
+## Fille chibi assise (Sitting_Idle) : hauteur des fesses au-dessus des pieds, et recul des
+## hanches derrière la position de la joueuse (m, mesurés sur PersonnageQuaternius).
+const ASSISE := {"fesses": 0.17, "recul": 0.23}
+## Allongée : épaisseur du dos sous le repère du modèle, de ses pieds au haut de sa tête (m), et
+## place de la tête depuis le bout du lit côté oreiller.
+const ALLONGEE := {"dos": 0.1, "taille": 1.08, "oreiller": 0.3}
+## Où elle se tient devant un objet (m), et la durée du petit déplacement pour s'y mettre (s).
+const DISTANCE_OBJET := 0.45
+const DUREE_PLACEMENT := 0.3
+## Interact (lampe, toucher) : instant où la main touche l'objet, et fin du geste (s, rythme compris).
+const INSTANT_TOUCHER := 0.55
+const FIN_INTERAGIR := 1.35
+## La gourmandise revient à sa place ce temps après la dernière bouchée (s).
+const RETOUR_GOURMANDISE := 1.2
+## Taille de la gourmandise dans sa main (m), et ce qu'il en reste après chaque bouchée.
+const TAILLE_EN_MAIN := 0.095
+const RESTE_BOUCHEES: Array[float] = [0.72, 0.48, 0.25]
+const LAMPES_MAX := 3
+const COULEUR_LAMPE := Color(1.0, 0.8, 0.52)
+
+var ma_maison: MaMaison
+var interieur: Interieur
+var joueuse: Joueuse
+## Ce dont on peut se servir : [{ id, action, modele, boite (AABB, repère de la pièce), devant,
+## tete (direction de l'oreiller, lit), dessus (hauteur du siège, du lit), objet (indice dans
+## ma_maison.objets, -1 pour un meuble fixe) }].
+var elements: Array[Dictionary] = []
+## L'action en cours (« manger », « s_asseoir »…, "" : aucune) et son élément.
+var action := ""
+var element := {}
+## Les lampes allumées : id de l'élément -> OmniLight3D.
+var lampes := {}
+
+var _debout := Vector3.ZERO
+var _temps := 0.0
+var _bouchees := 0
+var _touche := false
+var _commence := false
+## Temps (s) avant que la gourmandise mangée revienne à sa place (négatif : rien à faire).
+var _retour := -1.0
+var _en_main: Node3D
+var _cachee := ""
+var _tween: Tween
+
+
+## Les actions de Ma maison `m`, pour la joueuse `j`.
+static func creer(m: MaMaison, j: Joueuse) -> ActionsMaison:
+	var a := ActionsMaison.new()
+	a.name = "ActionsMaison"
+	a.ma_maison = m
+	a.interieur = m.interieur
+	a.joueuse = j
+	a._construire_elements()
+	m.change.connect(a._objets_changes)
+	j.veut_bouger.connect(a.terminer)
+	return a
+
+
+func _exit_tree() -> void:
+	arreter(true)
+	if is_instance_valid(joueuse) and joueuse.veut_bouger.is_connected(terminer):
+		joueuse.veut_bouger.disconnect(terminer)
+
+
+# ---------------------------------------------------------------------------------------
+# Ce dont on peut se servir
+# ---------------------------------------------------------------------------------------
+
+## L'action d'un objet : genre (« objet » pour une gourmandise, sinon un meuble) et modèle.
+static func action_de(genre: String, modele: String) -> String:
+	if genre == "objet":
+		return "manger"
+	if SANS_ACTION.has(modele):
+		return ""
+	if SIEGES.has(modele):
+		return "s_asseoir"
+	if LITS.has(modele):
+		return "s_allonger"
+	if LAMPES.has(modele):
+		return "allumer"
+	return "toucher"
+
+
+func _construire_elements() -> void:
+	elements.clear()
+	for i in ma_maison.objets.size():
+		var o: Dictionary = ma_maison.objets[i]
+		var gi := MaMaison.decouper(o["cle"])
+		var a := action_de(gi[0], gi[1])
+		if a == "":
+			continue
+		var t := ma_maison.transformation_de(i)
+		var e := {"id": MaMaison.cle_cache(o), "action": a, "modele": gi[1], "objet": i, "sur_meuble": bool(o["dessus"]),
+				"boite": t * Assembleur.boite_modele(MaMaison.chemin_modele(o["cle"])), "devant": _horizontal(t.basis.z)}
+		e["tete"] = -e["devant"]
+		e["dessus"] = (e["boite"] as AABB).end.y
+		if a == "s_asseoir":
+			e["dessus"] = ma_maison.hauteur_dessus_meuble(o["cle"]) + (ma_maison.hauteur_dessus(o["case"]) if o["dessus"] else 0.0)
+		elements.append(e)
+	for m: Dictionary in interieur.meubles:
+		var a := action_de("meuble", str(m["modele"]))
+		if a == "":
+			continue
+		var t: Transform3D = m["transformation"]
+		var boite: AABB = m["boite"]
+		var e := {"id": "fixe:" + str(m["id"]), "action": a, "modele": str(m["modele"]), "objet": -1, "sur_meuble": false,
+				"boite": boite, "devant": _horizontal(t.basis.z), "tete": -_horizontal(t.basis.z), "dessus": boite.end.y}
+		if a == "s_allonger" or a == "s_asseoir":
+			e["dessus"] = _dessus_fixe(boite)
+		elements.append(e)
+
+
+## Hauteur du dessus d'un meuble fixe (le matelas du lit) : celle des cases de la grille qu'il couvre.
+func _dessus_fixe(boite: AABB) -> float:
+	var h := 0.0
+	for c: Vector2i in ma_maison.dessus_fixes:
+		var p := ma_maison.centre_case(c)
+		if p.x > boite.position.x and p.x < boite.end.x and p.z > boite.position.z and p.z < boite.end.z:
+			h = maxf(h, float(ma_maison.dessus_fixes[c]))
+	return h if h > 0.0 else boite.size.y * 0.5
+
+
+static func _horizontal(v: Vector3) -> Vector3:
+	v.y = 0.0
+	return v.normalized() if v.length() > 0.001 else Vector3.BACK
+
+
+func _objets_changes() -> void:
+	var avant := str(element.get("id", ""))
+	_construire_elements()
+	# Les lampes qui n'existent plus (rangées, déplacées) s'éteignent ; les autres suivent.
+	for id: String in lampes.keys():
+		var k := indice(id)
+		if k < 0:
+			(lampes[id] as Node).queue_free()
+			lampes.erase(id)
+		else:
+			(lampes[id] as Node3D).position = _place_lumiere(elements[k])
+	if action != "" and indice(avant) < 0:
+		arreter()
+
+
+## L'indice de l'élément `id`, ou -1.
+func indice(id: String) -> int:
+	for k in elements.size():
+		if elements[k]["id"] == id:
+			return k
+	return -1
+
+
+## Le texte du gros bouton pour l'élément `k` (-1 : « Se lever »).
+func libelle(k: int) -> String:
+	if k < 0 or k >= elements.size():
+		return LIBELLES["se_lever"]
+	var a: String = elements[k]["action"]
+	if a == "allumer" and lampes.has(elements[k]["id"]):
+		return LIBELLES["eteindre"]
+	return LIBELLES[a]
+
+
+## L'élément le plus proche de `position` (repère du monde) à moins de PORTEE, à plat :
+## { indice, distance, texte, rang } (une gourmandise, ou un objet posé sur un meuble, passe avant
+## le meuble : PRIORITE). Assise ou allongée : { indice: -1, texte: « Se lever » }. Pendant
+## une action qui finit seule : {} (pas de bouton).
+func cible_proche(position_monde: Vector3) -> Dictionary:
+	if action in TENUES:
+		return {"indice": -1, "distance": 0.0, "texte": LIBELLES["se_lever"]}
+	if action != "":
+		return {}
+	var p := to_local(position_monde)
+	var meilleur := {}
+	for k in elements.size():
+		var b: AABB = elements[k]["boite"]
+		var dx := maxf(maxf(b.position.x - p.x, p.x - b.end.x), 0.0)
+		var dz := maxf(maxf(b.position.z - p.z, p.z - b.end.z), 0.0)
+		var d := Vector2(dx, dz).length()
+		if d >= PORTEE:
+			continue
+		# Une gourmandise ou un petit objet posé sur un meuble passe avant le meuble qui le porte
+		# (sa boîte est dans celle du meuble, qui serait toujours aussi proche).
+		var rang := d - (PRIORITE if elements[k]["action"] == "manger" or elements[k]["sur_meuble"] else 0.0)
+		if meilleur.is_empty() or rang < meilleur["rang"]:
+			meilleur = {"indice": k, "distance": d, "texte": libelle(k), "rang": rang}
+	return meilleur
+
+
+## Les cibles à toucher à l'écran : [{ type « utiliser », indice, position (repère de la pièce) }].
+## Rien pendant une action.
+func cibles() -> Array:
+	var liste: Array = []
+	if action != "":
+		return liste
+	for k in elements.size():
+		var b: AABB = elements[k]["boite"]
+		var centre := b.get_center()
+		if elements[k]["action"] == "s_allonger":
+			centre.y = elements[k]["dessus"]
+		liste.append({"type": "utiliser", "indice": k, "position": centre})
+	return liste
+
+
+func en_cours() -> bool:
+	return action != ""
+
+
+# ---------------------------------------------------------------------------------------
+# Agir
+# ---------------------------------------------------------------------------------------
+
+## Se sert de l'élément `k` (-1 : se lever). Faux si rien n'a commencé.
+func utiliser(k: int) -> bool:
+	if k < 0:
+		terminer()
+		return true
+	if action != "" or k >= elements.size() or not is_instance_valid(joueuse):
+		return false
+	element = elements[k]
+	action = element["action"]
+	joueuse.occupee = true
+	joueuse.velocity = Vector3.ZERO
+	# L'action d'un coup commence après le petit déplacement (_process).
+	_temps = -DUREE_PLACEMENT
+	_bouchees = 0
+	_touche = false
+	_commence = false
+	var b: AABB = element["boite"]
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	var sol := to_local(joueuse.global_position).y
+	match action:
+		"s_asseoir":
+			var devant: Vector3 = element["devant"]
+			var siege := centre + devant * ASSISE["recul"]
+			_debout = centre + devant * (ASSISE["recul"] + 0.4)
+			_debout.y = sol
+			_placer(Vector3(siege.x, sol, siege.z), devant, Vector3(0, float(element["dessus"]) - ASSISE["fesses"] - sol, 0), 0.0)
+			_animer("assise")
+			_jouer("bouton")
+		"s_allonger":
+			var tete: Vector3 = element["tete"]
+			var longueur := absf(tete.x) * b.size.x + absf(tete.z) * b.size.z
+			var place_tete := centre + tete * (longueur * 0.5 - ALLONGEE["oreiller"])
+			var pieds := place_tete - tete * ALLONGEE["taille"]
+			var cote := tete.cross(Vector3.UP).normalized()
+			var vers_elle := to_local(joueuse.global_position) - centre
+			if cote.dot(vers_elle) < 0.0:
+				cote = -cote
+			var largeur := absf(cote.x) * b.size.x + absf(cote.z) * b.size.z
+			_debout = centre + cote * (largeur * 0.5 + 0.35)
+			_debout.y = sol
+			_placer(Vector3(pieds.x, sol, pieds.z), -tete, Vector3(0, float(element["dessus"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
+			_animer("allongee")
+			_jouer("bouton")
+		_:
+			# Devant l'objet, du côté d'où elle vient, tournée vers lui.
+			var vers := _horizontal(to_local(joueuse.global_position) - centre)
+			if (to_local(joueuse.global_position) - centre).length() < 0.05:
+				vers = element["devant"]
+			var rayon := maxf(b.size.x, b.size.z) * 0.5
+			var place := centre + vers * (rayon + DISTANCE_OBJET * 0.6)
+			_debout = Vector3(place.x, sol, place.z)
+			_placer(_debout, -vers, Vector3.ZERO, 0.0)
+	return true
+
+
+## Fin voulue (« Se lever », joystick, « Sauter ») : assise ou allongée, elle se relève en douceur ;
+## une action d'un coup s'arrête tout de suite.
+func terminer() -> void:
+	if action == "":
+		return
+	if not action in TENUES:
+		arreter()
+		return
+	var personnage := _personnage()
+	if personnage:
+		personnage.finir_action()
+	var a_finir := action
+	action = "se_lever"
+	_placer(_debout, _horizontal(joueuse.global_basis.z) if a_finir == "s_asseoir" else _horizontal(_debout - to_local(joueuse.global_position)),
+			Vector3.ZERO, 0.0)
+	_tween.finished.connect(_liberer)
+
+
+## Arrête tout de suite l'action en cours (monde figé, sortie, objet rangé) : la joueuse est debout,
+## libre, la gourmandise revient à sa place. Les lampes restent comme elles sont. `sortie` : la
+## pièce est en train d'être retirée (rien n'est reconstruit).
+func arreter(sortie := false) -> void:
+	if action == "" and _cachee == "":
+		return
+	if _tween and _tween.is_valid():
+		_tween.kill()
+	var personnage := _personnage()
+	if personnage and personnage.en_action():
+		personnage.finir_action()
+	if is_instance_valid(joueuse):
+		var modele := joueuse.get_node_or_null("Modele") as Node3D
+		if modele:
+			modele.position = Vector3.ZERO
+			modele.rotation.x = 0.0
+		if action in TENUES or action == "se_lever":
+			joueuse.global_position = to_global(_debout)
+			joueuse.reset_physics_interpolation()
+	_lacher_gourmandise()
+	if sortie:
+		_cachee = ""
+	_remettre_gourmandise()
+	_retour = -1.0
+	_liberer()
+
+
+func _liberer() -> void:
+	action = ""
+	element = {}
+	if is_instance_valid(joueuse):
+		joueuse.occupee = false
+
+
+## Déplace doucement la joueuse en `place` (repère de la pièce), regard vers `regard`, et son modèle
+## en `decalage` (au-dessus d'elle : assise, allongée), penché de `bascule` radians (allongée).
+func _placer(place: Vector3, regard: Vector3, decalage: Vector3, bascule: float) -> void:
+	if _tween and _tween.is_valid():
+		_tween.kill()
+	var modele := joueuse.get_node_or_null("Modele") as Node3D
+	var depart := to_local(joueuse.global_position)
+	var lacet_depart := joueuse.rotation.y
+	var lacet := atan2(regard.x, regard.z)
+	var decalage_depart := modele.position if modele else Vector3.ZERO
+	var bascule_depart := modele.rotation.x if modele else 0.0
+	_tween = create_tween()
+	_tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_tween.tween_method(func(t: float) -> void:
+		if not is_instance_valid(joueuse):
+			return
+		var u := smoothstep(0.0, 1.0, t)
+		joueuse.global_position = to_global(depart.lerp(place, u))
+		joueuse.rotation.y = lerp_angle(lacet_depart, lacet, u)
+		if modele:
+			modele.position = decalage_depart.lerp(decalage, u)
+			modele.rotation.x = lerpf(bascule_depart, bascule, u), 0.0, 1.0, DUREE_PLACEMENT)
+
+
+func _process(delta: float) -> void:
+	if _retour >= 0.0 and action == "":
+		_retour -= delta
+		if _retour < 0.0:
+			_remettre_gourmandise(true)
+	if action == "" or action == "se_lever" or action in TENUES:
+		return
+	_temps += delta
+	if _temps < 0.0:
+		return
+	if not _commence:
+		_commence = true
+		if action == "manger":
+			_commencer_manger()
+		else:
+			_animer("interagir")
+	if action == "manger":
+		var instants := AnimationManger.BOUCHEES
+		if _bouchees < instants.size() and _temps >= instants[_bouchees]:
+			_jouer("croquer")
+			if is_instance_valid(_en_main):
+				_en_main.scale = _en_main.get_meta("echelle") * RESTE_BOUCHEES[_bouchees]
+			_bouchees += 1
+		if _temps >= AnimationManger.DUREE - 0.45:
+			_lacher_gourmandise()
+		if _temps >= AnimationManger.DUREE:
+			_liberer()
+			_retour = RETOUR_GOURMANDISE
+		return
+	if not _touche and _temps >= INSTANT_TOUCHER:
+		_touche = true
+		if action == "allumer":
+			basculer_lampe(element["id"])
+		else:
+			_jouer("reveler" if MUSIQUE.has(element["modele"]) else "bouton")
+	if _temps >= FIN_INTERAGIR:
+		_liberer()
+
+
+func _animer(nom: String) -> void:
+	var personnage := _personnage()
+	if personnage:
+		personnage.jouer_action(nom)
+
+
+func _personnage() -> PersonnageQuaternius:
+	if not is_instance_valid(joueuse):
+		return null
+	var modele := joueuse.get_node_or_null("Modele") as ModelePersonnage
+	return modele.personnage if modele else null
+
+
+func _jouer(nom: String) -> void:
+	var sons := get_node_or_null("/root/Sons")
+	if sons:
+		sons.jouer(nom)
+
+
+# ---------------------------------------------------------------------------------------
+# Manger
+# ---------------------------------------------------------------------------------------
+
+func _commencer_manger() -> void:
+	var i: int = element["objet"]
+	if i < 0 or i >= ma_maison.objets.size():
+		return
+	_cachee = element["id"]
+	ma_maison.cacher(_cachee, true)
+	_animer("manger")
+	var personnage := _personnage()
+	if personnage == null:
+		return
+	# Une copie de la gourmandise dans la main droite (os hand_r), qui diminue à chaque bouchée.
+	var chemin := MaMaison.chemin_modele(ma_maison.objets[i]["cle"])
+	var boite := Assembleur.boite_modele(chemin)
+	var a := Assembleur.new()
+	var palette := ObjetsATrouver.palette()
+	if palette == null and ObjetsATrouver.matiere():
+		a.garder_matiere(ObjetsATrouver.matiere().resource_name, ObjetsATrouver.matiere())
+	a.ajouter_modele(chemin, Transform3D(Basis.IDENTITY, -boite.get_center()), Color.WHITE, palette)
+	var gourmandise := a.instance("Gourmandise")
+	if gourmandise == null:
+		return
+	gourmandise.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sq := personnage.squelette
+	var attache := BoneAttachment3D.new()
+	attache.name = "EnMain"
+	attache.bone_name = "hand_r"
+	sq.add_child(attache)
+	var main := sq.find_bone("hand_r")
+	var doigt := sq.find_bone("middle_01_r")
+	var repos_main := sq.get_bone_global_rest(main)
+	var porte := Node3D.new()
+	porte.position = repos_main.affine_inverse() * sq.get_bone_global_rest(doigt).origin * 0.9
+	attache.add_child(porte)
+	porte.add_child(gourmandise)
+	# Taille dans le monde : TAILLE_EN_MAIN, quelle que soit l'échelle de l'os.
+	var echelle_os := sq.global_basis.get_scale().x * personnage.echelle_buste
+	var plus_grand := maxf(boite.size.x, maxf(boite.size.y, boite.size.z))
+	var echelle := Vector3.ONE * TAILLE_EN_MAIN / maxf(plus_grand * maxf(echelle_os, 0.01), 0.001)
+	porte.scale = echelle
+	porte.set_meta("echelle", echelle)
+	_en_main = porte
+
+
+func _lacher_gourmandise() -> void:
+	if is_instance_valid(_en_main):
+		var attache := _en_main.get_parent()
+		attache.get_parent().remove_child(attache)
+		attache.queue_free()
+	_en_main = null
+
+
+## La gourmandise mangée revient à sa place (`son` : avec un petit « bloup »).
+func _remettre_gourmandise(son := false) -> void:
+	if _cachee == "":
+		return
+	if is_instance_valid(ma_maison):
+		ma_maison.cacher(_cachee, false)
+	_cachee = ""
+	if son:
+		_jouer("trouve")
+
+
+# ---------------------------------------------------------------------------------------
+# Lampes
+# ---------------------------------------------------------------------------------------
+
+## Allume (ou éteint) la lampe `id`. 3 lampes au plus : la plus ancienne s'éteint.
+func basculer_lampe(id: String) -> void:
+	var k := indice(id)
+	if k < 0:
+		return
+	if lampes.has(id):
+		(lampes[id] as Node).queue_free()
+		lampes.erase(id)
+		_jouer("lampe")
+		return
+	if lampes.size() >= LAMPES_MAX:
+		var ancienne: String = lampes.keys()[0]
+		(lampes[ancienne] as Node).queue_free()
+		lampes.erase(ancienne)
+	var lumiere := OmniLight3D.new()
+	lumiere.name = "Lampe"
+	lumiere.light_color = COULEUR_LAMPE
+	lumiere.light_energy = 1.1
+	lumiere.omni_range = 3.2
+	lumiere.omni_attenuation = 1.2
+	lumiere.shadow_enabled = false
+	lumiere.position = _place_lumiere(elements[k])
+	add_child(lumiere)
+	lampes[id] = lumiere
+	_jouer("lampe")
+
+
+func lampe_allumee(id: String) -> bool:
+	return lampes.has(id)
+
+
+func _place_lumiere(e: Dictionary) -> Vector3:
+	var b: AABB = e["boite"]
+	return Vector3(b.get_center().x, b.end.y - minf(0.12, b.size.y * 0.2), b.get_center().z)

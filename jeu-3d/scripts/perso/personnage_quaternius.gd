@@ -64,6 +64,17 @@ const ANIMATIONS_GLB := "res://assets/quaternius/animations/UAL1_Standard.glb"
 ## Ressources préparées par outils/preparer_personnage.gd.
 const GENERE := "res://assets/quaternius/genere/"
 const TETE_RES := GENERE + "tete.res"
+## La tête en forme de cœur (menton fin, VisageKawaii.en_coeur()), préparée à côté de tete.res.
+const TETE_COEUR_RES := GENERE + "tete_coeur.res"
+## Formes de tête de l'atelier (identifiants de la section [visage] de garde_robe.cfg) : le maillage
+## de la tête, et une échelle de plus de l'os Head par axe du modèle (x largeur, y hauteur,
+## z profondeur ; cheveux et accessoires suivent). Ronde : la tête kawaii d'origine.
+const FORMES_TETE := {
+	"ronde": {"maillage": TETE_RES, "echelle": Vector3.ONE},
+	"ovale": {"maillage": TETE_RES, "echelle": Vector3(0.9, 1.1, 0.97)},
+	"coeur": {"maillage": TETE_COEUR_RES, "echelle": Vector3(1.02, 1.02, 1.0)},
+	"petite": {"maillage": TETE_RES, "echelle": Vector3(0.88, 0.88, 0.88)},
+}
 const PIECES := GENERE + "pieces/"
 const SKIN_RES := GENERE + "pieces/skin.res"
 const ANIMATIONS_RES := GENERE + "animations.res"
@@ -72,7 +83,25 @@ const ANIMATIONS_RES := GENERE + "animations.res"
 const ANIMATIONS := {
 	"repos": "Idle", "marche": "Walk", "course": "Jog_Fwd",
 	"interagir": "Interact", "ramasser": "PickUp_Table", "danser": "Dance",
+	"saut": "Jump_Start", "en_l_air": "Jump", "atterrissage": "Jump_Land",
+	"assise": "Sitting_Idle", "manger": AnimationManger.NOM,
 }
+## Actions du jeu libre (Ma maison : manger, s'asseoir, s'allonger, toucher un objet), jouées par
+## jouer_action() : action -> animation. « allongee » : Idle (la fille est couchée par ActionsMaison).
+## Les actions d'un coup (manger, interagir) reviennent seules au repos ; les autres attendent
+## finir_action().
+const ACTIONS := {"manger": "Manger", "interagir": "Interact", "assise": "Sitting_Idle", "allongee": "Idle"}
+const ACTIONS_TENUES: PackedStringArray = ["assise", "allongee"]
+## Rythme de lecture de Interact (un geste vif : la main touche l'objet vers 0,5 s).
+const RYTHME_INTERAGIR := 1.4
+## Saut (retour de l'enfant) : Jump_Start est joué à partir de DEBUT_SAUT (la flexion d'avant
+## l'élan est déjà passée quand la joueuse décolle), plus vite, puis Jump (en boucle) jusqu'au sol ;
+## Jump_Land seulement si elle atterrit sans avancer, raccourci, puis retour à Idle/Walk/Jog.
+const DEBUT_SAUT := 0.8
+const RYTHME_SAUT := 1.6
+const RYTHME_ATTERRISSAGE := 1.8
+## Part de Jump_Land jouée avant de revenir au repos (la fin est un long relevé).
+const PART_ATTERRISSAGE := 0.55
 ## Vitesse au sol (m/s) de chaque animation pour le rig adulte, mesurée sur la version
 ## « root motion » du pack (UAL1_Standard_RM.glb : déplacement de l'os root sur un cycle) :
 ## Walk 1,3 m en 1,333 s ; Jog_Fwd 5,0 m en 0,933 s.
@@ -100,6 +129,8 @@ const COULEURS_DEFAUT := {
 @export var echelle_jambes := 0.72
 @export var echelle_buste := 0.9
 @export var coiffure := "chignons"
+## Forme de la tête (FORMES_TETE).
+var forme_tete := "ronde"
 ## Durée du fondu entre deux animations (s).
 @export var fondu := 0.25
 ## Vitesses (m/s) qui séparent repos, marche et course, avec une petite hystérésis.
@@ -138,7 +169,7 @@ func assembler() -> bool:
 	if not COIFFURES.has(coiffure):
 		push_warning("Personnage Quaternius : coiffure inconnue « %s »." % coiffure)
 		return false
-	var necessaires := [CORPS, COIFFURES[coiffure], TETE_RES, SKIN_RES, ANIMATIONS_RES, VisageKawaii.SHADER,
+	var necessaires := [CORPS, COIFFURES[coiffure], TETE_RES, TETE_COEUR_RES, SKIN_RES, ANIMATIONS_RES, VisageKawaii.SHADER,
 			VisageKawaii.TEXTURE_PEAU]
 	for source in SOURCES:
 		necessaires.append(SOURCES[source]["claire"])
@@ -171,6 +202,7 @@ func assembler() -> bool:
 	modificateur.echelle_jambes = echelle_jambes
 	modificateur.echelle_buste = echelle_buste
 	squelette.add_child(modificateur)
+	definir_forme_tete(forme_tete)
 	_preparer_animations()
 	for partie in COULEURS_DEFAUT:
 		definir_couleur(partie, COULEURS_DEFAUT[partie])
@@ -237,6 +269,21 @@ func definir_piece(emplacement: String, source: String) -> bool:
 		# Pas de relief sur le haut : la carte de normales du pack dessine une poitrine d'adulte.
 		m.normal_enabled = normale != null and partie != "haut"
 		m.normal_texture = normale if m.normal_enabled else null
+	return true
+
+
+## Forme de la tête (« ronde », « ovale », « coeur », « petite ») : maillage et échelle de la tête.
+func definir_forme_tete(forme: String) -> bool:
+	if not FORMES_TETE.has(forme) or squelette == null:
+		push_warning("Forme de tête inconnue : %s" % forme)
+		return false
+	var tete := squelette.get_node_or_null("Tete") as MeshInstance3D
+	var maillage := load(FORMES_TETE[forme]["maillage"]) as Mesh
+	if tete and tete.mesh != maillage:
+		tete.mesh = maillage
+	if modificateur:
+		modificateur.forme_tete = FORMES_TETE[forme]["echelle"]
+	forme_tete = forme
 	return true
 
 
@@ -383,6 +430,18 @@ func _preparer_animations() -> void:
 ## et règle le rythme de lecture pour que les pieds suivent le sol.
 func definir_vitesse(vitesse: float) -> void:
 	_vitesse = vitesse
+	if _etat == "saut" or _etat == "en_l_air":
+		_suivre_saut()
+		return
+	if ACTIONS.has(_etat):
+		if _etat in ACTIONS_TENUES or not _action_finie():
+			return
+		_etat = "repos"  # action d'un coup finie : repos, marche ou course ci-dessous
+	if _etat == "atterrissage":
+		if _atterrissage_fini() or vitesse >= seuil_marche:
+			_etat = "repos"  # puis marche ou course ci-dessous, selon la vitesse
+		else:
+			return
 	var etat_voulu := _etat
 	match _etat:
 		"repos":
@@ -409,6 +468,78 @@ func definir_vitesse(vitesse: float) -> void:
 	if lecteur.current_animation != nom:
 		lecteur.play(nom, fondu)
 	lecteur.speed_scale = rythme_pour(nom, vitesse)
+
+
+## Joue une action du jeu libre (ACTIONS : « manger », « interagir », « assise », « allongee »).
+func jouer_action(action: String) -> bool:
+	if not ACTIONS.has(action):
+		return false
+	_etat = action
+	if lecteur == null:
+		return true
+	lecteur.play(ACTIONS[action], 0.2)
+	lecteur.speed_scale = RYTHME_INTERAGIR if action == "interagir" else (0.6 if action == "allongee" else 1.0)
+	return true
+
+
+## Fin d'une action (se lever, s'arrêter de manger) : retour au repos, en fondu.
+func finir_action() -> void:
+	if not ACTIONS.has(_etat):
+		return
+	_etat = "repos"
+	if lecteur:
+		lecteur.play(ANIMATIONS["repos"], fondu)
+		lecteur.speed_scale = 1.0
+
+
+func en_action() -> bool:
+	return ACTIONS.has(_etat)
+
+
+func _action_finie() -> bool:
+	if lecteur == null or lecteur.current_animation != ACTIONS[_etat]:
+		return true
+	return lecteur.current_animation_position >= lecteur.current_animation_length - 0.05
+
+
+## Décollage : Jump_Start (sans sa flexion), puis Jump en boucle (_suivre_saut()).
+func sauter() -> void:
+	_etat = "saut"
+	if lecteur == null:
+		return
+	lecteur.play(ANIMATIONS["saut"], 0.08)
+	lecteur.seek(DEBUT_SAUT, true)
+	lecteur.speed_scale = RYTHME_SAUT
+
+
+## Atterrissage : en avançant, retour direct à la marche ou à la course ; sinon Jump_Land raccourci.
+func atterrir(vitesse: float) -> void:
+	_vitesse = vitesse
+	if vitesse >= seuil_marche:
+		_etat = "repos"
+		definir_vitesse(vitesse)
+		return
+	_etat = "atterrissage"
+	if lecteur == null:
+		return
+	lecteur.play(ANIMATIONS["atterrissage"], 0.06)
+	lecteur.speed_scale = RYTHME_ATTERRISSAGE
+
+
+func _suivre_saut() -> void:
+	if lecteur == null:
+		return
+	if _etat == "saut" and (lecteur.current_animation != ANIMATIONS["saut"]
+			or lecteur.current_animation_position >= lecteur.current_animation_length - 0.05):
+		_etat = "en_l_air"
+		lecteur.play(ANIMATIONS["en_l_air"], 0.15)
+		lecteur.speed_scale = 1.0
+
+
+func _atterrissage_fini() -> bool:
+	if lecteur == null or lecteur.current_animation != ANIMATIONS["atterrissage"]:
+		return true
+	return lecteur.current_animation_position >= lecteur.current_animation_length * PART_ATTERRISSAGE
 
 
 ## Rythme de lecture qui fait avancer les pieds à `vitesse` (1 pour les animations sur place).
@@ -483,7 +614,7 @@ func etendue_verticale(nom_noeud: String, poses: Array[Transform3D]) -> Vector2:
 
 ## Tête kawaii : la tête et le cou du corps de base (le reste est retiré par les poids d'os),
 ## avec les yeux fusionnés et le visage lissé (VisageKawaii.preparer).
-static func calculer_tete() -> ArrayMesh:
+static func calculer_tete(coeur := false) -> ArrayMesh:
 	var instance := (load(CORPS) as PackedScene).instantiate()
 	var original := instance.get_node("Armature/Skeleton3D/Superhero_Female") as MeshInstance3D
 	var yeux := instance.get_node("Armature/Skeleton3D/Eyes") as MeshInstance3D
@@ -493,7 +624,7 @@ static func calculer_tete() -> ArrayMesh:
 	var tete := MasqueCorps.garder_os(original.mesh, original.skin, MasqueCorps.OS_TETE, 0.5, false, cou)
 	# Seuil 0 : tous les triangles des yeux, avec les seuls tableaux standard (pas de « custom »).
 	var globes := MasqueCorps.garder_os(yeux.mesh, yeux.skin, MasqueCorps.OS_TETE, 0.0)
-	var resultat := VisageKawaii.preparer(tete, globes)
+	var resultat := VisageKawaii.preparer(tete, globes, coeur)
 	instance.free()
 	return MasqueCorps.avec_lods(resultat)
 
@@ -583,4 +714,10 @@ static func calculer_animations() -> AnimationLibrary:
 		if source.has_animation(nom):
 			bibliotheque.add_animation(nom, source.get_animation(nom).duplicate(true))
 	instance.free()
+	# Manger : composée à partir de Idle (le pack n'en a pas), voir AnimationManger.
+	var corps := (load(CORPS) as PackedScene).instantiate()
+	var sq := corps.get_node("Armature/Skeleton3D") as Skeleton3D
+	var skin := (sq.get_node("Superhero_Female") as MeshInstance3D).skin
+	bibliotheque.add_animation(AnimationManger.NOM, AnimationManger.composer(bibliotheque.get_animation("Idle"), sq, skin))
+	corps.free()
 	return bibliotheque

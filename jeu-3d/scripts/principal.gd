@@ -14,14 +14,15 @@ extends Node3D
 ## Retiré de l'arbre, il ne coûte plus rien à l'image (ni dessin, ni physique, ni soleil).
 ## Un intérieur, lui, est petit : on le reconstruit à chaque entrée et on le libère en sortant.
 ##
-## Étape 4 (« Découvrir ») : devant une maison qui a une liste, « Entrer » ouvre d'abord le choix
-## (ChoixPorte) ; en mode Découvrir, les objets de la maison (Decouvrir) se regardent en les
-## touchant ou par « Regarder » à moins de 1,5 m. Chaque carte (CarteDecouverte) fige le monde :
+## Étape 4 (« Apprendre », d'abord appelé « Découvrir ») : devant une maison qui a une liste,
+## « Entrer » ouvre d'abord le choix (ChoixPorte) ; en mode Apprendre, les objets de la maison
+## (Decouvrir) se regardent en les touchant ou par « Regarder » à 2 m ou moins. Chaque carte (CarteDecouverte) fige le monde :
 ## get_tree().paused = true, joystick masqué ; seules les cartes tournent (PROCESS_MODE_ALWAYS).
 ## Les textes des boutons sont sans emoji : l'iPad ne les affiche pas avec la police du jeu.
 ##
-## Étape 5 : « Se rappeler » (SeRappeler : repères doux sur les cachettes, CarteRappel, fin de
-## session), « Me rappeler ceux-là » (seulement les éléments à revoir) et « Le coffre » (Coffre
+## Étape 5 : « Interrogation » (d'abord appelé « Se rappeler » ; SeRappeler : les mêmes objets aux
+## mêmes cachettes, avec un repère d'état, CarteRappel, fin de session), « M'interroger sur
+## ceux-là » (seulement les éléments à revoir) et « Le coffre » (Coffre
 ## dans la pièce, JeuCoffre : QCM et paires). Même pause du monde (figer()).
 ## Toucher une cible (objet, repère, tableau, coffre) se fait en espace écran : la cible active
 ## projetée la plus proche du doigt, à moins de RAYON_TOUCHER, même si un meuble ou la joueuse la
@@ -36,6 +37,10 @@ extends Node3D
 ## (_jeu_libre()) ; le temps restant est discret, en haut à gauche. Quand il est fini, un message
 ## doux (PanneauTemps) ramène sur la place ; devant Ma maison, sans temps, le même panneau propose
 ## d'ajouter 5 minutes pour 5 étoiles ou d'aller seulement à l'atelier.
+##
+## Retour iPad : dans Ma maison, près d'un objet posé (ou du lit, de la lampe), le gros bouton
+## propose de s'en servir (ActionsMaison : « Manger », « S'asseoir », « S'allonger », « Allumer »,
+## « Toucher », puis « Se lever ») ; toucher l'objet fait pareil.
 
 signal lieu_change(numero: int)
 
@@ -54,6 +59,10 @@ const RAYON_TOUCHER := 90.0
 const DISTANCE_MIROIR := 2.0
 ## « Ma maison » : la maison du jeu libre (étape 7).
 const MAISON_LIBRE := 6
+## La consigne sous le compteur, dans une maison de révision (textes de piece(), js/revision.js).
+const CONSIGNE_APPRENDRE := "Choisis un objet et tape dessus pour voir ce qui y est rangé."
+const CONSIGNE_TOUT_VU := "Tu as tout vu. Tu peux encore retourner voir les objets."
+const CONSIGNE_INTERROGATION := "Choisis un objet : te souviens-tu de ce qui y est rangé ?"
 
 @onready var joueuse: Joueuse = $Joueuse
 @onready var camera: CameraSuivi = $CameraSuivi
@@ -73,12 +82,14 @@ var bouton_sortir: Button
 var bouton_tableau: Button
 ## Espace parents (bouton discret en bas à droite, appui long 2 s).
 var espace_parents: EspaceParents
-## Étape 4 : le choix devant la porte, la visite « Découvrir » en cours (ou null), la carte, le compteur.
+## Étape 4 : le choix devant la porte, la visite « Apprendre » en cours (ou null), la carte, le
+## compteur (« Vus 3/12 », « Fait 3/12 ») et la consigne d'une phrase dessous.
 var choix_porte: ChoixPorte
 var decouvrir: Decouvrir
 var carte: CarteDecouverte
 var compteur_vus: Label
-## Étape 5 : la session « Se rappeler » en cours (ou null), sa carte ; le coffre et ses jeux.
+var consigne: Label
+## Étape 5 : la session « Interrogation » en cours (ou null), sa carte ; le coffre et ses jeux.
 var rappel: SeRappeler
 var carte_rappel: CarteRappel
 var coffre: Coffre
@@ -87,6 +98,8 @@ var jeu_coffre: JeuCoffre
 var atelier: Atelier
 ## Étape 7 : Ma maison meublée (dans la maison 6, sinon null), la décoration, le temps de jeu.
 var ma_maison: MaMaison
+## Retour iPad : manger, s'asseoir, s'allonger, allumer une lampe… dans Ma maison (ActionsMaison).
+var actions_maison: ActionsMaison
 var meubler: Meubler
 var panneau_temps: PanneauTemps
 var bouton_decorer: Button
@@ -98,7 +111,7 @@ var _atelier_seul := false
 var mode_maison := ""
 ## L'élément de la carte de rappel ouverte (indice dans la liste), ou -1.
 var _element_rappel := -1
-## Les éléments de « Me rappeler ceux-là » (identifiants), vide pour une session complète.
+## Les éléments de « M'interroger sur ceux-là » (identifiants), vide pour une session complète.
 var _ids_rappel: Array = []
 ## Captures et mesure du budget : toutes les places de tableaux reçoivent une image.
 var tableaux_demo := false
@@ -208,6 +221,8 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if numero == MAISON_LIBRE:
 		ma_maison = MaMaison.creer(interieur)
 		interieur.add_child(ma_maison)
+		actions_maison = ActionsMaison.creer(ma_maison, joueuse)
+		interieur.add_child(actions_maison)
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
@@ -238,9 +253,11 @@ func sortir(vers_place := false) -> void:
 	rappel = null
 	coffre = null
 	ma_maison = null
+	actions_maison = null
 	_atelier_seul = false
 	mode_maison = ""
 	compteur_vus.visible = false
+	consigne.visible = false
 	add_child(village)
 	move_child(village, 0)
 	maison_actuelle = 0
@@ -311,7 +328,7 @@ func _distance_sol(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
 
 
-## Ce qu'il y a de plus proche à faire : la porte, ou (en mode Découvrir) un objet.
+## Ce qu'il y a de plus proche à faire : la porte, ou (en Apprendre et en Interrogation) un objet.
 func cible_proche() -> Dictionary:
 	var proche := porte_proche()
 	var cible := {}
@@ -332,6 +349,13 @@ func cible_proche() -> Dictionary:
 	if not c.is_empty() and c["distance"] < distance:
 		cible = {"type": c["type"], "valeur": c["indice"]}
 		distance = c["distance"]
+	if actions_maison:
+		var u := actions_maison.cible_proche(joueuse.global_position)
+		if not u.is_empty() and (u["indice"] < 0 or u["distance"] < distance):
+			cible = {"type": "utiliser", "valeur": u["indice"], "texte": u["texte"]}
+			distance = u["distance"]
+			if u["indice"] < 0:
+				return cible  # assise ou allongée : seulement « Se lever »
 	if interieur and interieur.miroir != Vector3.INF:
 		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
 		if d < DISTANCE_MIROIR and d < distance:
@@ -356,7 +380,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 			bouton_action.text = "Regarder"
 			bouton_action.icon = StyleJeu.icone_png("search")
 		"rappel":
-			bouton_action.text = "Me rappeler"
+			bouton_action.text = "M'interroger"
 			bouton_action.icon = StyleJeu.icone_png("search")
 		"coffre":
 			bouton_action.text = "Ouvrir le coffre"
@@ -364,6 +388,9 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
+		"utiliser":
+			bouton_action.text = cible["texte"]
+			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 	bouton_decorer.visible = ma_maison != null and not get_tree().paused
 	bouton_temps.visible = ma_maison != null and not get_tree().paused
@@ -383,13 +410,18 @@ func _action() -> void:
 			ouvrir_coffre()
 		"atelier":
 			ouvrir_atelier()
+		"utiliser":
+			if actions_maison:
+				actions_maison.utiliser(_cible["valeur"])
 
 
-# --- Découvrir : figer le monde, cartes --------------------------------------------------
+# --- Apprendre : figer le monde, cartes --------------------------------------------------
 
 ## Fige (ou relance) le monde : arbre en pause, joystick relâché et masqué, boutons cachés.
 ## L'interface des cartes, du choix et de l'espace parents tourne toujours.
 func figer(oui: bool) -> void:
+	if oui and actions_maison:
+		actions_maison.arreter()
 	get_tree().paused = oui
 	joystick.relacher()
 	joystick.visible = not oui
@@ -404,7 +436,7 @@ func figer(oui: bool) -> void:
 
 
 ## Regarde l'objet de la cachette `k` (indice dans decouvrir.cachettes) : fige le monde, ouvre la carte.
-## En mode « Se rappeler », ouvre la carte de rappel de la cachette `k` (rappel.cachettes).
+## En mode « Interrogation », ouvre la carte d'interrogation de la cachette `k` (rappel.cachettes).
 func regarder_cachette(k: int) -> void:
 	if rappel:
 		rappeler_cachette(k)
@@ -414,7 +446,7 @@ func regarder_cachette(k: int) -> void:
 	var i := decouvrir.element_a_montrer(k)
 	var vu := decouvrir.marquer_vu(i)
 	figer(true)
-	carte.ouvrir_element(decouvrir.liste, i, decouvrir.cachettes[k]["nom"], vu["premiere_fois"])
+	carte.ouvrir_element(decouvrir.liste, i, decouvrir.cachettes[k]["nom"], vu["premiere_fois"], decouvrir.cachettes[k]["objet"])
 
 
 ## Regarde le tableau `k` : l'image en grand, avec le titre de sa leçon.
@@ -437,9 +469,17 @@ func _carte_fermee() -> void:
 func _afficher_compteur(vus: int, total: int) -> void:
 	compteur_vus.visible = decouvrir != null or rappel != null
 	compteur_vus.text = ("Fait %d/%d" if rappel else "Vus %d/%d") % [vus, total]
+	# La consigne de la pièce, comme piece() de l'app web.
+	consigne.visible = compteur_vus.visible
+	if rappel:
+		consigne.text = CONSIGNE_INTERROGATION
+	elif decouvrir and total > 0 and vus >= total:
+		consigne.text = CONSIGNE_TOUT_VU
+	else:
+		consigne.text = CONSIGNE_APPRENDRE
 
 
-# --- Se rappeler (étape 5) -----------------------------------------------------------------
+# --- Interrogation (étape 5) ---------------------------------------------------------------
 
 func _commencer_rappel() -> void:
 	if rappel:
@@ -451,7 +491,7 @@ func _commencer_rappel() -> void:
 	_afficher_compteur(rappel.faits_paquet(), rappel.total_paquet())
 
 
-## Ouvre la carte de rappel de la cachette `k` : fige le monde.
+## Ouvre la carte d'interrogation de la cachette `k` (toucher son objet) : fige le monde.
 func rappeler_cachette(k: int) -> void:
 	if rappel == null or carte_rappel.est_ouverte() or en_transition:
 		return
@@ -461,7 +501,7 @@ func rappeler_cachette(k: int) -> void:
 	_element_rappel = i
 	figer(true)
 	var motif := rappel.motif(i) if rappel.type_liste() != "revision" else {}
-	carte_rappel.ouvrir_rappel(rappel.liste, i, rappel.cachettes[k]["nom"], rappel.niveau_depart, motif)
+	carte_rappel.ouvrir_rappel(rappel.liste, i, rappel.cachettes[k]["nom"], rappel.niveau_depart, motif, rappel.cachettes[k]["objet"])
 
 
 ## Elle s'est évaluée : la boîte change (sauvegardée tout de suite) ; à la fin du paquet, le
@@ -527,7 +567,7 @@ func _atelier_ferme() -> void:
 
 ## Vrai quand le temps de jeu doit tourner : dans Ma maison, monde libre ou en train de décorer.
 ## Jamais pendant une transition, l'atelier, le panneau du temps ou l'espace parents (ni dans
-## une maison de révision : Découvrir, Se rappeler, le coffre).
+## une maison de révision : Apprendre, Interrogation, le coffre).
 func _jeu_libre() -> bool:
 	if ma_maison == null or maison_actuelle != MAISON_LIBRE or en_transition:
 		return false
@@ -609,6 +649,8 @@ func cibles_actives() -> Array:
 		cibles = [{"type": "coffre", "indice": 0, "position": coffre.centre()}]
 	if interieur.miroir != Vector3.INF:
 		cibles = cibles + [{"type": "atelier", "indice": 0, "position": interieur.miroir + Vector3(0, 0.95, 0)}]
+	if actions_maison:
+		cibles = cibles + actions_maison.cibles()
 	for c: Dictionary in cibles:
 		c["position"] = interieur.global_transform * (c["position"] as Vector3)
 	return cibles
@@ -658,6 +700,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				ouvrir_coffre()
 			"atelier":
 				ouvrir_atelier()
+			"utiliser":
+				actions_maison.utiliser(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -747,6 +791,12 @@ func _creer_interface() -> void:
 	bouton_sortir.pressed.connect(sortir)
 	bouton_sortir.visible = false
 	interface.add_child(bouton_sortir)
+	# « Sauter », en bas à droite : il se montre seul quand la joueuse peut bouger (BoutonSauter).
+	var bouton_sauter := BoutonSauter.new()
+	bouton_sauter.name = "BoutonSauter"
+	bouton_sauter.joueuse = joueuse
+	bouton_sauter.joystick = joystick
+	interface.add_child(bouton_sauter)
 	compteur_vus = StyleJeu.pastille("")
 	compteur_vus.name = "CompteurVus"
 	compteur_vus.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -756,6 +806,16 @@ func _creer_interface() -> void:
 	compteur_vus.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	compteur_vus.visible = false
 	interface.add_child(compteur_vus)
+	consigne = StyleJeu.pastille("")
+	consigne.name = "Consigne"
+	consigne.add_theme_font_size_override("font_size", 26)
+	consigne.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	consigne.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	consigne.offset_top = 20 + 62
+	consigne.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	consigne.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	consigne.visible = false
+	interface.add_child(consigne)
 	choix_porte = ChoixPorte.new()
 	choix_porte.name = "ChoixPorte"
 	add_child(choix_porte)

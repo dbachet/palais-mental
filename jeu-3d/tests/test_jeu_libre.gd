@@ -216,7 +216,8 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	principal = await _principal_dans_ma_maison()
 	m = principal.ma_maison
 	verifier(m.objets == attendu, "mêmes objets, mêmes cases, mêmes angles après la relance")
-	verifier(m.surfaces() == 2, "meubles et gourmandise dessinés (2 surfaces : %d)" % m.surfaces())
+	# La gourmandise a ses couleurs dans les sommets (sans texture) : une seule surface pour tout.
+	verifier(m.surfaces() == 1, "meubles et gourmandise dessinés (1 surface : %d)" % m.surfaces())
 	principal.free()
 	# Une entrée devenue impossible est oubliée : objet qu'elle n'a plus, case prise d'office.
 	var bruts := Sauvegarde.placements()
@@ -232,7 +233,7 @@ func test_placement_sauvegarde_et_relu_apres_relance() -> void:
 	_remettre()
 
 
-func test_migration_schema_3_vers_4() -> void:
+func test_migration_schema_3_vers_5() -> void:
 	var chemin := _dossier + "schema3.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 3, "etoiles": 9, "sac": {"cupcake": 1}, "meubles": {"radio": 1},
@@ -242,8 +243,8 @@ func test_migration_schema_3_vers_4() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 4, "schéma actuel : 4")
-	verifier(s.schema_lu == 3 and s.donnees["schema"] == 4, "schéma 3 lu, migré en 4")
+	verifier(SauvegardeScript.SCHEMA == 5, "schéma actuel : 5 (objets empilés)")
+	verifier(s.schema_lu == 3 and s.donnees["schema"] == 5, "schéma 3 lu, migré en 5")
 	verifier(s.etoiles() == 9 and s.nombre_meubles("radio") == 1 and s.possede("accessoire:sac")
 			and s.tenue()["coiffure"] == "longs", "le reste est gardé")
 	verifier(s.placements().is_empty(), "rien de posé dans Ma maison")
@@ -252,8 +253,292 @@ func test_migration_schema_3_vers_4() -> void:
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
 	var o: Dictionary = lu["maison"]["objets"][0]
-	verifier(int(lu["schema"]) == 4 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1,
-			"écrite en schéma 4 (angle ramené de 0 à 3)")
+	verifier(int(lu["schema"]) == 5 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
+			and o["dessus"] == false, "écrite en schéma 5 (angle ramené de 0 à 3, au sol)")
+
+
+func test_migration_schema_4_vers_5() -> void:
+	var chemin := _dossier + "schema4.json"
+	var f := FileAccess.open(chemin, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"schema": 4, "etoiles": 3, "sac": {"cupcake": 1}, "meubles": {"sideTable": 1},
+			"maison": {"objets": [{"cle": "meuble:sideTable", "case": [2, 3], "angle": 1},
+					{"cle": "objet:cupcake", "case": [4, 3], "angle": 0}]},
+			"temps_jeu": {"date": JOUR, "utilise": 60.0, "achete": 5}}))
+	f.close()
+	var s: Node = SauvegardeScript.new()
+	s.demarrage_auto = false
+	add_child(s)
+	s.utiliser(chemin)
+	verifier(s.schema_lu == 4 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 4 lu, migré au schéma actuel")
+	var p: Array = s.placements()
+	verifier(p.size() == 2 and p.all(func(o: Dictionary) -> bool: return o["dessus"] == false), "tout ce qui était posé est au sol")
+	verifier(p[0]["cle"] == "meuble:sideTable" and p[0]["case"] == [2, 3] and p[0]["angle"] == 1, "rien d'autre ne change")
+	verifier(s.temps_jeu()["achete"] == 5 and s.etoiles() == 3, "temps de jeu et étoiles gardés")
+	s.free()
+
+
+# ---------------------------------------------------------------------------------------
+# Objets empilés (retour iPad) : un petit objet sur le dessus d'un meuble
+# ---------------------------------------------------------------------------------------
+
+func test_poser_sur_un_meuble_et_relire() -> void:
+	_rediriger()
+	Sauvegarde.ajouter_meuble("sideTable")
+	Sauvegarde.ajouter_meuble("radio")
+	Sauvegarde.ajouter_au_sac("cupcake", 2)
+	Sauvegarde.ajouter_au_sac("sundae")
+	var principal: Node = await _principal_dans_ma_maison()
+	var m: MaMaison = principal.ma_maison
+	var cases := m.cases_utilisables()
+	var table: Vector2i = cases[12]
+	var ailleurs: Vector2i = cases[30]
+	verifier(MaMaison.est_support("offert:tableCoffee") and MaMaison.est_petit("objet:cupcake")
+			and not MaMaison.est_petit("offert:loungeChairRelax"), "tables : supports ; gourmandises : petites")
+	# Le dessus est calculé sur le modèle : le plateau, pas le sol ni le haut de la boîte.
+	var h := m.hauteur_dessus_meuble("offert:tableCoffee")
+	verifier(h > 0.12 and h < 0.6, "dessus de la table basse à %.2f m" % h)
+	verifier(m.poser("offert:tableCoffee", table), "table posée")
+	principal.ouvrir_decoration()
+	var d: Meubler = principal.meubler
+	await get_tree().process_frame
+	# Une gourmandise choisie, puis le doigt sur la table : elle se pose dessus (pas de quart de tour).
+	d.choisir("objet:cupcake")
+	verifier(d.case_a_l_ecran(d.ecran_de_case(table)) == table, "le doigt sur le plateau vise la case de la table")
+	await _clic(d.ecran_de_case(table))
+	var g := m.objet_dessus(table)
+	verifier(g >= 0 and m.objets[g]["cle"] == "objet:cupcake" and m.objet_en(table) == 0, "cupcake posé sur la table")
+	verifier(int(m.objets[0]["angle"]) == 0, "la table n'a pas tourné")
+	verifier(m.hauteur(g) > h, "le cupcake est au-dessus du plateau (%.2f m)" % m.hauteur(g))
+	# Une seule place sur une table ; un grand meuble ne va pas dessus.
+	verifier(m.place_libre("objet:cupcake", table) == MaMaison.IMPOSSIBLE, "plus de place sur cette table")
+	verifier(m.place_libre("offert:loungeChairRelax", table) == MaMaison.IMPOSSIBLE, "pas de chaise longue sur la table")
+	verifier(m.objet_touche(table) == g, "le doigt sur la table prend d'abord ce qui est dessus")
+	# Le lit (meuble fixe) a un dessus : on peut y poser un petit objet.
+	verifier(not m.dessus_fixes.is_empty(), "le lit a des places dessus (%d)" % m.dessus_fixes.size())
+	var lit: Vector2i = m.dessus_fixes.keys()[0]
+	verifier(not m.case_utilisable(lit) and m.poser("objet:sundae", lit), "coupe de glace posée sur le lit")
+	verifier(m.objets[m.objet_dessus(lit)]["dessus"], "sur le lit, pas au sol")
+	# Glisser un objet du dessus vers le sol, puis le remettre sur la table.
+	verifier(m.deplacer(g, ailleurs) and not m.objets[g]["dessus"] and m.objet_en(ailleurs) == g, "du dessus vers le sol")
+	verifier(m.deplacer(g, table) and m.objet_dessus(table) == g, "du sol vers le dessus")
+	# Déplacer la table emporte le cupcake.
+	var autre: Vector2i = cases[20]
+	d.appui(d.ecran_de_case(table))
+	d.relacher(d.ecran_de_case(table))
+	verifier(int(m.objets[g]["angle"]) == 1 and int(m.objets[0]["angle"]) == 0, "toucher la table chargée : c'est le cupcake qui tourne")
+	verifier(m.deplacer(0, autre) and m.objet_dessus(autre) == g and m.objet_dessus(table) < 0, "la table emporte le cupcake")
+	verifier(m.poser("meuble:radio", table), "une radio là où était la table")
+	var attendu := m.objets.duplicate(true)
+	d.fermer()
+	principal.free()
+	# Relance : relu depuis le fichier, à l'identique (dessus compris).
+	var relue: Node = SauvegardeScript.new()
+	relue.demarrage_auto = false
+	add_child(relue)
+	relue.utiliser(Sauvegarde.chemin)
+	var bruts: Array = relue.placements()
+	verifier(bruts.size() == 4 and bruts.filter(func(o: Dictionary) -> bool: return o["dessus"]).size() == 2,
+			"4 objets dans le fichier, dont 2 sur un meuble")
+	relue.free()
+	Sauvegarde.utiliser(Sauvegarde.chemin)
+	principal = await _principal_dans_ma_maison()
+	m = principal.ma_maison
+	verifier(m.objets == attendu, "après la relance : mêmes objets, mêmes meubles dessous")
+	verifier(m.surfaces() == 1, "toujours une seule surface pour tout (%d)" % m.surfaces())
+	principal.free()
+	# Un objet « dessus » sans meuble dessous est oublié à la relecture.
+	var faux := Sauvegarde.placements()
+	faux.append({"cle": "objet:cupcake", "case": [ailleurs.x, ailleurs.y], "angle": 0, "dessus": true})
+	Sauvegarde.garder_placements(faux)
+	principal = await _principal_dans_ma_maison()
+	verifier(principal.ma_maison.objets == attendu, "un objet sur rien est oublié")
+	principal.free()
+	_remettre()
+
+
+func test_ranger_le_meuble_du_dessous() -> void:
+	_rediriger()
+	Sauvegarde.ajouter_au_sac("cupcake")
+	var principal: Node = await _principal_dans_ma_maison()
+	var m: MaMaison = principal.ma_maison
+	var table: Vector2i = m.cases_utilisables()[12]
+	m.poser("offert:tableCoffee", table)
+	m.poser("objet:cupcake", table)
+	m.poser("offert:books", m.cases_utilisables()[3])
+	verifier(m.objets.size() == 3 and m.porte_par(0) == 1, "la table porte le cupcake")
+	principal.ouvrir_decoration()
+	var d: Meubler = principal.meubler
+	await get_tree().process_frame
+	# L'appui long sur la table chargée range d'abord ce qui est dessus.
+	d.appui(d.ecran_de_case(table))
+	d.avancer(0.7)
+	verifier(m.objets.size() == 2 and m.objet_en(table) == 0 and m.objet_dessus(table) < 0, "appui long : le cupcake est rangé")
+	m.poser("objet:cupcake", table)
+	# Ranger la table : ce qu'elle porte revient aussi dans la réserve.
+	verifier(m.ranger(m.objet_en(table)) == "offert:tableCoffee", "table rangée")
+	verifier(m.objets.size() == 1 and m.objets[0]["cle"] == "offert:books", "le cupcake est rangé avec elle")
+	verifier(m.disponibles("objet:cupcake") == 1 and m.disponibles("offert:tableCoffee") == 1, "les deux reviennent dans le panneau")
+	verifier(Sauvegarde.placements().size() == 1, "écrit tout de suite")
+	d.fermer()
+	principal.free()
+	_remettre()
+
+
+# ---------------------------------------------------------------------------------------
+# Défilement au doigt des listes (retour iPad)
+# ---------------------------------------------------------------------------------------
+
+## Le doigt, comme sur l'iPad : la souris imitée d'abord, puis l'événement tactile (index 0).
+## `quoi` : "appui", "glisse" ou "lacher" ; `p` : point d'interface.
+func _doigt(quoi: String, p: Vector2, relatif := Vector2.ZERO) -> void:
+	var souris: InputEventMouse
+	var tactile: InputEvent
+	if quoi == "glisse":
+		var mm := InputEventMouseMotion.new()
+		mm.relative = relatif
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		souris = mm
+		var g := InputEventScreenDrag.new()
+		g.index = 0
+		g.position = p
+		g.relative = relatif
+		tactile = g
+	else:
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = quoi == "appui"
+		mb.button_mask = MOUSE_BUTTON_MASK_LEFT if mb.pressed else 0
+		souris = mb
+		var t := InputEventScreenTouch.new()
+		t.index = 0
+		t.position = p
+		t.pressed = quoi == "appui"
+		tactile = t
+	souris.device = InputEvent.DEVICE_ID_EMULATION
+	souris.position = p
+	souris.global_position = p
+	get_viewport().push_input(souris, true)
+	get_viewport().push_input(tactile, true)
+
+
+## Glisse le doigt de `depart` de `dy` (négatif : vers le haut) en 10 pas, une image par pas ;
+## renvoie de combien la liste a défilé avant le lâcher, puis lâche.
+func _glisser_liste(dt: DefilementTactile, depart: Vector2, dy: float) -> float:
+	var barre := dt.conteneur.get_v_scroll_bar()
+	var avant := barre.value
+	_doigt("appui", depart)
+	var p := depart
+	for i in 10:
+		p += Vector2(0, dy / 10.0)
+		_doigt("glisse", p, Vector2(0, dy / 10.0))
+		await get_tree().process_frame
+	var defile := barre.value - avant
+	_doigt("lacher", p)
+	return defile
+
+
+## Le bouton de la liste dont le centre est dans la partie visible, le plus bas possible.
+func _bouton_visible(dt: DefilementTactile, bas := true) -> BaseButton:
+	var zone := dt.conteneur.get_global_rect().grow(-20)
+	var trouve: BaseButton = null
+	for b in dt.conteneur.find_children("*", "BaseButton", true, false):
+		var bouton := b as BaseButton
+		if bouton.disabled or not zone.has_point(bouton.get_global_rect().get_center()):
+			continue
+		if trouve == null or (bouton.get_global_rect().position.y > trouve.get_global_rect().position.y) == bas:
+			trouve = bouton
+	return trouve
+
+
+func test_defilement_au_doigt_decorer() -> void:
+	_rediriger()
+	for id: String in Recompenses.MEUBLES:
+		Sauvegarde.ajouter_meuble(id)
+	for id in ["cupcake", "sundae", "apple", "pineapple", "strawberry", "watermelon", "donut-sprinkles", "pancakes"]:
+		Sauvegarde.ajouter_au_sac(id)
+	var principal: Node = await _principal_dans_ma_maison()
+	principal.ouvrir_decoration()
+	var d: Meubler = principal.meubler
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var dt := d.defilement_tactile
+	var barre := dt.conteneur.get_v_scroll_bar()
+	verifier(barre.size.x >= 24, "barre de défilement large (%.0f px)" % barre.size.x)
+	verifier(barre.max_value - barre.page > 400, "la liste dépasse (%.0f px de plus)" % (barre.max_value - barre.page))
+	# Glisser de 300 vers le haut en partant d'une vignette : la liste suit le doigt, rien n'est choisi.
+	var b := _bouton_visible(dt)
+	var depart := b.get_global_rect().get_center()
+	var defile := await _glisser_liste(dt, depart, -300.0)
+	verifier(absf(defile - 300.0) < 15.0, "glisser de 300 px fait défiler d'environ 300 px (%.0f)" % defile)
+	await get_tree().process_frame
+	verifier(d.choix == "", "le glissé ne choisit pas la vignette de départ")
+	verifier(not b.is_pressed() if is_instance_valid(b) else true, "la vignette n'est plus enfoncée")
+	# L'élan : la liste continue un peu après le lâcher, puis s'arrête.
+	var au_lacher := barre.value
+	for i in 3:
+		await get_tree().process_frame
+	verifier(barre.value > au_lacher, "élan : la liste continue après le lâcher (%.0f -> %.0f)" % [au_lacher, barre.value])
+	# Un toucher pendant qu'elle file l'arrête sans rien choisir.
+	var sous_le_doigt := dt.conteneur.get_global_rect().get_center()
+	_doigt("appui", sous_le_doigt)
+	await get_tree().process_frame
+	_doigt("lacher", sous_le_doigt)
+	await get_tree().process_frame
+	verifier(dt.elan == 0.0 and d.choix == "", "toucher pendant l'élan : arrêt, rien de choisi")
+	# Un toucher court sur une vignette : elle est choisie, la liste ne bouge pas.
+	var v := _bouton_visible(dt, false)
+	var cle: String = v.get_meta("cle", "")
+	var position_liste := barre.value
+	var centre := v.get_global_rect().get_center()
+	_doigt("appui", centre)
+	_doigt("glisse", centre + Vector2(3, 2), Vector2(3, 2))
+	_doigt("lacher", centre + Vector2(3, 2))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	verifier(d.choix == cle, "un toucher court choisit la vignette (%s)" % cle)
+	verifier(absf(barre.value - position_liste) < 2.0, "et la liste reste où elle était (%.0f -> %.0f)" % [position_liste, barre.value])
+	# Glisser vers le bas ramène la liste en haut, sans la dépasser.
+	await _glisser_liste(dt, dt.conteneur.get_global_rect().get_center() + Vector2(0, -150), 300.0)
+	await _glisser_liste(dt, dt.conteneur.get_global_rect().get_center() + Vector2(0, -150), 300.0)
+	dt.elan = 0.0
+	verifier(barre.value == 0.0, "en haut de la liste, elle s'arrête (%.0f)" % barre.value)
+	d.fermer()
+	principal.free()
+	_remettre()
+
+
+func test_defilement_au_doigt_atelier() -> void:
+	_rediriger()
+	var principal: Node = await _principal_dans_ma_maison()
+	principal.ouvrir_atelier()
+	var a: Atelier = principal.atelier
+	a.tourner = false
+	a.montrer_onglet("vetements")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var dt: DefilementTactile = a.find_child("DefilementTactile", true, false)
+	if not verifier(dt != null, "l'atelier a le défilement au doigt"):
+		principal.free()
+		_remettre()
+		return
+	var barre := dt.conteneur.get_v_scroll_bar()
+	verifier(barre.size.x >= 24, "barre large (%.0f px)" % barre.size.x)
+	var selection_avant := a.selection.duplicate()
+	var b := _bouton_visible(dt)
+	var defile := await _glisser_liste(dt, b.get_global_rect().get_center(), -300.0)
+	await get_tree().process_frame
+	verifier(absf(defile - 300.0) < 15.0, "atelier : glisser de 300 px fait défiler d'environ 300 px (%.0f)" % defile)
+	verifier(a.selection == selection_avant, "atelier : le glissé n'essaie rien")
+	dt.elan = 0.0
+	var v := _bouton_visible(dt, false)
+	var centre := v.get_global_rect().get_center()
+	_doigt("appui", centre)
+	_doigt("lacher", centre)
+	await get_tree().process_frame
+	verifier(a.selection != selection_avant and not a.selection.is_empty(), "atelier : un toucher court essaie la carte (%s)" % [a.selection])
+	a.fermer()
+	principal.free()
+	_remettre()
 
 
 # ---------------------------------------------------------------------------------------
@@ -268,7 +553,7 @@ func test_temps_seulement_en_jeu_libre() -> void:
 	# Dehors (promenade jusqu'aux maisons de révision) : rien ne compte.
 	_jouer(20.0)
 	verifier(TempsJeu.restant() == 300.0, "sur la place : le temps ne baisse pas")
-	# Révision : Découvrir, Se rappeler (carte ouverte ou non), le coffre.
+	# Révision : Apprendre, Interrogation (carte ouverte ou non), le coffre.
 	for mode in ["decouvrir", "rappel", "coffre"]:
 		await principal.entrer(1, mode)
 		_jouer(30.0)

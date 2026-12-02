@@ -1,10 +1,14 @@
 class_name Decouvrir
 extends Node3D
-## Le mode « Découvrir » dans une maison (étape 4 ; PLAN §3, « Révision : Apprendre » de l'app web) :
-## sur chaque cachette utilisée par la liste, un objet du Food Kit scintille. La joueuse le trouve
-## et le touche (ou « Regarder » quand elle est à 2 m ou moins) : la scène principale fige le
-## monde et ouvre la carte de l'élément (CarteDecouverte). Un objet vu porte une coche verte et
-## ne scintille plus. Quand tout est vu : écran « Bravo ! » et 3 étoiles (une fois par visite).
+## Le mode « Apprendre » dans une maison (étape 4, renommé après le retour de Damien sur l'iPad ;
+## PLAN §3, « Révision : Apprendre » de l'app web, piece() et htmlApprendre()). Le nom interne
+## (Decouvrir, decouvrir.gd, mode « decouvrir ») reste, pour ne rien casser.
+## Sur chaque cachette utilisée par la liste, l'objet de l'élément (une gourmandise du Food Kit,
+## toujours la même, ObjetsATrouver) est posé, bien visible, et scintille doucement. La joueuse le
+## touche (ou « Regarder » quand elle est à 2 m ou moins) : la scène principale fige le monde et
+## ouvre la carte de l'élément (CarteDecouverte). Un objet vu porte une coche verte et ne scintille
+## plus. Quand tout est vu : écran « Bravo ! » et 3 étoiles (une fois par visite). Les mêmes objets
+## restent aux mêmes places en « Interrogation » (SeRappeler).
 ## Les images des leçons sont aussi des tableaux, accrochés près de la cachette de leur leçon.
 ##
 ## Ce nœud est un enfant de l'intérieur : il disparaît avec lui à la sortie (la visite est finie).
@@ -116,15 +120,8 @@ func _construire(tableaux_demo: bool) -> void:
 
 
 func _construire_objets() -> void:
-	var a := Assembleur.new()
-	var matiere := ObjetsATrouver.matiere()
-	if matiere:
-		a.garder_matiere(matiere.resource_name, matiere)
 	for k in cachettes.size():
 		var c := cachettes[k]
-		# Un petit angle propre à la cachette : les objets ne sont pas tous alignés.
-		var angle := float((c["cachette"] * 37) % 360) * PI / 180.0
-		a.ajouter_modele(ObjetsATrouver.chemin(c["objet"]), ObjetsATrouver.transformation(c["objet"], c["position"], angle))
 		var zone := Area3D.new()
 		zone.name = "Objet%d" % k
 		zone.collision_layer = MaisonExterieure.COUCHE_INTERACTIFS
@@ -134,7 +131,7 @@ func _construire_objets() -> void:
 		zone.set_meta("cachette", k)
 		var forme := CollisionShape3D.new()
 		var sphere := SphereShape3D.new()
-		sphere.radius = 0.3
+		sphere.radius = maxf(0.3, float(c["hauteur"]) * 0.75)
 		forme.shape = sphere
 		zone.add_child(forme)
 		zone.position = c["centre"]
@@ -152,9 +149,8 @@ func _construire_objets() -> void:
 		coche.visible = false
 		add_child(coche)
 		c["coche"] = coche
-	var mi := a.instance("Objets")
+	var mi := ObjetsATrouver.instance(cachettes)
 	if mi:
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 
 

@@ -47,6 +47,8 @@ func _ready() -> void:
 	_creer_bouton_secret()
 	_fond = ColorRect.new()
 	_fond.name = "Fond"
+	# Ouvert par-dessus Décorer ou l'atelier : leurs listes ne suivent plus le doigt.
+	_fond.add_to_group(DefilementTactile.GROUPE_PAR_DESSUS)
 	_fond.color = Color(0.3, 0.22, 0.3, 0.55)
 	_fond.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fond.visible = false

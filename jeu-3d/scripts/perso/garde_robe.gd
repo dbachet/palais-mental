@@ -10,9 +10,10 @@ extends RefCounted
 ##                   "cheveux": "chatain",                          (couleurs des cheveux)
 ##                   "noeud": "rose", … },                          (palette, par accessoire)
 ##     "peau": "claire",
+##     "tete": "ronde",                                             (forme de la tête, retour iPad)
 ##     "maquillage": { "fard": "" ou id, "blush": id, "levres": "" ou id, "paillettes": bool } }
 ## Catégories (et clés d'achat « catégorie:id ») : couleur, cheveux, peau, haut, bas, chaussures,
-## tenue, coiffure, accessoire, fard, blush, levres, paillettes.
+## tenue, coiffure, accessoire, fard, blush, levres, paillettes, tete (forme de la tête).
 
 const FICHIER := "res://donnees/garde_robe.cfg"
 ## Catégorie -> [section, clé] du fichier.
@@ -21,7 +22,7 @@ const SECTIONS := {
 	"haut": ["vetements", "hauts"], "bas": ["vetements", "bas"], "chaussures": ["vetements", "chaussures"],
 	"tenue": ["vetements", "tenues"], "coiffure": ["coiffures", "liste"], "accessoire": ["accessoires", "liste"],
 	"fard": ["maquillage", "fards"], "blush": ["maquillage", "blush"], "levres": ["maquillage", "levres"],
-	"paillettes": ["maquillage", "paillettes"],
+	"paillettes": ["maquillage", "paillettes"], "tete": ["visage", "formes"],
 }
 
 static var _catalogue := {}
@@ -118,9 +119,12 @@ static func tenue_propre(t: Variant) -> Dictionary:
 	var lue: Dictionary = t if t is Dictionary else {}
 	var depart: Dictionary = _depart
 	var r := {}
-	for categorie in ["haut", "bas", "chaussures", "coiffure", "peau"]:
+	for categorie in ["haut", "bas", "chaussures", "coiffure", "peau", "tete"]:
 		var v := str(lue.get(categorie, ""))
 		r[categorie] = v if existe(categorie, v) else str(depart.get(categorie, ""))
+	# Une tenue d'avant les formes de tête (sans « tete ») : la tête ronde d'origine.
+	if not existe("tete", r["tete"]):
+		r["tete"] = "ronde"
 	var acc: Array = []
 	for a in lue.get("accessoires", []):
 		if existe("accessoire", str(a)) and not acc.has(str(a)) and acc.size() < Accessoires.MAXIMUM:
@@ -167,7 +171,7 @@ static func avec_tenue_complete(t: Dictionary, id: String) -> Dictionary:
 ## Tout ce que la tenue utilise : [[catégorie, id], …].
 static func elements_de(t: Dictionary) -> Array:
 	var r: Array = []
-	for categorie in ["haut", "bas", "chaussures", "coiffure", "peau"]:
+	for categorie in ["haut", "bas", "chaussures", "coiffure", "peau", "tete"]:
 		r.append([categorie, str(t[categorie])])
 	for a in t["accessoires"]:
 		r.append(["accessoire", str(a)])
@@ -216,6 +220,8 @@ static func appliquer(p: PersonnageQuaternius, t: Dictionary) -> void:
 			p.definir_piece(emplacement, source)
 	if p.coiffure != tenue["coiffure"]:
 		p.definir_coiffure(tenue["coiffure"])
+	if p.forme_tete != tenue["tete"]:
+		p.definir_forme_tete(tenue["tete"])
 	for partie in ["haut", "bas", "chaussures"]:
 		p.definir_couleur(partie, couleur("couleur", tenue["couleurs"][partie]))
 	p.definir_couleur("cheveux", couleur("cheveux", tenue["couleurs"]["cheveux"]))

@@ -26,6 +26,8 @@ extends Node3D
 @export var sensibilite := 0.3
 ## Raideur du suivi (plus grand = plus collé à la cible).
 @export var raideur_suivi := 10.0
+## Raideur du suivi vertical (plus doux : un saut ne secoue pas l'image).
+@export var raideur_verticale := 3.0
 @export var delai_recentrage := 2.0
 @export var vitesse_recentrage := 2.5
 @export var recentrage_auto := true
@@ -171,7 +173,10 @@ func _process(delta: float) -> void:
 	_temps_sans_toucher += delta
 	# Position interpolée : mouvement fluide même si l'écran ne tourne pas à 60 images/s.
 	var vise := cible.get_global_transform_interpolated().origin + Vector3.UP * hauteur_visee
-	global_position = global_position.lerp(vise, 1.0 - exp(-raideur_suivi * delta))
+	var suivi := global_position.lerp(vise, 1.0 - exp(-raideur_suivi * delta))
+	# En hauteur, un suivi plus doux : pendant un saut, la caméra monte à peine (pas de secousse).
+	suivi.y = lerpf(global_position.y, vise.y, 1.0 - exp(-raideur_verticale * delta))
+	global_position = suivi
 	if recentrage_auto and _index_toucher == -1 and _temps_sans_toucher > delai_recentrage:
 		var vitesse_cible := Vector3.ZERO
 		if cible is CharacterBody3D:

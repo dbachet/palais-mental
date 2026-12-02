@@ -141,6 +141,10 @@ func _ready() -> void:
 	sons_pas.name = "SonsPas"
 	joueuse.add_child(sons_pas)
 	_creer_interface()
+	# 30 images/s quand le monde est figé et qu'on ne touche plus l'écran (PLAN §7).
+	var economie := EconomieImages.new()
+	economie.name = "EconomieImages"
+	add_child(economie)
 	TempsJeu.condition = _jeu_libre
 	TempsJeu.temps_fini.connect(_fin_du_temps)
 	TempsJeu.temps_change.connect(func(_r: float) -> void: _afficher_temps())

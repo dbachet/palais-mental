@@ -9,8 +9,18 @@ extends Node
 ## Sur Linux, la synthèse n'est essayée que si PALAIS_VOIX=1 : sans libspeechd, Godot écrit des
 ## erreurs à chaque appel (on ne peut pas le savoir avant d'appeler).
 
-## Débit de la voix (utterance.rate = 0.8 dans speakWord()). Godot : 1 = débit normal.
-const DEBIT := 0.8
+## Débit de la voix par défaut (utterance.rate = 0.8 dans speakWord()). Godot : 1 = débit normal.
+## Réglable dans l'espace parents (clé « debit_voix » des réglages de la Sauvegarde).
+const DEBIT: float = preload("res://scripts/autoload/sauvegarde.gd").DEBIT_VOIX_DEFAUT
+const DEBIT_MIN := 0.5
+const DEBIT_MAX := 1.5
+## Phrases de « Essayer la voix », par langue (code de Reglages.LANGUES).
+const PHRASES_ESSAI := {
+	"fr": "Bonjour ! Je suis la voix du palais mental.",
+	"en": "Hello! I am the English voice.",
+	"es": "¡Hola! Soy la voz en español.",
+	"de": "Hallo! Ich bin die deutsche Stimme.",
+}
 ## Repli sans voix : délai avant la suite (speakWord() : setTimeout(onEndCallback, 500)).
 const DELAI_SANS_VOIX := 0.5
 
@@ -18,6 +28,11 @@ const DELAI_SANS_VOIX := 0.5
 var disponible := false
 ## Ce qui a été demandé (pour les tests) : [{ "texte", "langue" }], le plus récent à la fin.
 var journal: Array[Dictionary] = []
+## Tests et captures : des voix inventées ([{ "id", "name", "language" }]) à la place de celles du
+## système. Rien n'est alors dit pour de vrai : chaque énoncé va dans `envoyes`.
+var voix_simulees: Array = []
+## Ce qui aurait été envoyé au système avec des voix simulées : [{ "texte", "voix", "debit" }].
+var envoyes: Array[Dictionary] = []
 
 var _voix_par_langue := {}
 var _prochain_id := 1
@@ -29,6 +44,7 @@ var _jeton := 0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	disponible = _systeme_a_une_voix()
+	Sauvegarde.rechargee.connect(func() -> void: _voix_par_langue.clear())
 	if disponible:
 		DisplayServer.tts_set_utterance_callback(DisplayServer.TTS_UTTERANCE_ENDED, _fin_utterance)
 		DisplayServer.tts_set_utterance_callback(DisplayServer.TTS_UTTERANCE_CANCELED, _fin_utterance)
@@ -44,23 +60,104 @@ func _systeme_a_une_voix() -> bool:
 	return not DisplayServer.tts_get_voices().is_empty()
 
 
+## Simule des voix (tests, captures) : `liste` vide revient aux voix du système.
+func simuler(liste: Array) -> void:
+	voix_simulees = liste
+	envoyes.clear()
+	_voix_par_langue.clear()
+	disponible = not liste.is_empty() or _systeme_a_une_voix()
+
+
+## Les voix de l'appareil : [{ "id", "name", "language" }] (DisplayServer.tts_get_voices()).
+func voix_systeme() -> Array:
+	if not voix_simulees.is_empty():
+		return voix_simulees
+	if not disponible:
+		return []
+	return DisplayServer.tts_get_voices()
+
+
+## Les voix d'une langue (code « fr », ou « fr-FR »), la région exacte d'abord, puis par nom :
+## [{ "id", "nom", "langue" }]. C'est la liste proposée dans l'espace parents.
+func voix_de_langue(langue: String) -> Array[Dictionary]:
+	var code := langue.substr(0, 2).to_lower()
+	var exacte := str(Reglages.LANGUES.get(code, {}).get("voix", langue)).to_lower()
+	var liste: Array[Dictionary] = []
+	for v: Dictionary in voix_systeme():
+		var l := str(v.get("language", "")).replace("_", "-")
+		if l.substr(0, 2).to_lower() == code and str(v.get("id", "")) != "":
+			liste.append({"id": str(v["id"]), "nom": str(v.get("name", v["id"])), "langue": l})
+	liste.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ea: bool = a["langue"].to_lower() == exacte
+		var eb: bool = b["langue"].to_lower() == exacte
+		if ea != eb:
+			return ea
+		return a["nom"].naturalnocasecmp_to(b["nom"]) < 0)
+	return liste
+
+
+## La voix choisie par le parent pour une langue (code « fr »), ou "" (choix automatique).
+func voix_choisie(code: String) -> String:
+	var choix: Variant = Sauvegarde.reglage("voix", {})
+	return str(choix.get(code, "")) if choix is Dictionary else ""
+
+
+## Choisit la voix d'une langue (code « fr ») : "" revient au choix automatique. Enregistré.
+func choisir_voix(code: String, id: String) -> void:
+	var choix: Variant = Sauvegarde.reglage("voix", {})
+	var nouveau: Dictionary = choix.duplicate() if choix is Dictionary else {}
+	if id == "":
+		nouveau.erase(code)
+	else:
+		nouveau[code] = id
+	Sauvegarde.regler("voix", nouveau)
+	_voix_par_langue.clear()
+
+
+## Le débit de la voix (Godot : 1 = normal), réglé dans l'espace parents.
+func debit() -> float:
+	return clampf(float(Sauvegarde.reglage("debit_voix", DEBIT)), DEBIT_MIN, DEBIT_MAX)
+
+
+## Règle le débit. `enregistrer` faux : seulement en mémoire (pendant que le doigt glisse).
+func regler_debit(valeur: float, enregistrer := true) -> void:
+	var d := clampf(valeur, DEBIT_MIN, DEBIT_MAX)
+	if enregistrer:
+		Sauvegarde.regler("debit_voix", d)
+	else:
+		Sauvegarde.donnees["reglages"]["debit_voix"] = d
+
+
+## « Essayer la voix » : une phrase courte dans la langue (code « fr »), avec la voix et le débit choisis.
+func essayer(code := "fr") -> void:
+	var langue := str(Reglages.LANGUES.get(code, {}).get("voix", "fr-FR"))
+	dire(str(PHRASES_ESSAI.get(code, PHRASES_ESSAI["fr"])), langue)
+
+
 ## La voix du système pour une langue (« fr-FR »), ou "" s'il n'y en a pas.
-## On préfère la langue exacte (fr-FR), sinon une voix de la même langue (fr-CA…).
+## D'abord celle choisie par le parent (si elle est toujours sur l'appareil) ; sinon la langue
+## exacte (fr-FR), sinon une voix de la même langue (fr-CA…).
 func voix_pour(langue: String) -> String:
 	if not disponible:
 		return ""
 	if _voix_par_langue.has(langue):
 		return _voix_par_langue[langue]
+	var code := langue.substr(0, 2)
+	var choisie := voix_choisie(code.to_lower())
+	if choisie != "":
+		for v: Dictionary in voix_de_langue(code):
+			if v["id"] == choisie:
+				_voix_par_langue[langue] = choisie
+				return choisie
 	var exacte := ""
 	var proche := ""
-	var code := langue.substr(0, 2)
-	for v: Dictionary in DisplayServer.tts_get_voices():
+	for v: Dictionary in voix_systeme():
 		var l := str(v.get("language", "")).replace("_", "-")
 		if l.to_lower() == langue.to_lower() and exacte == "":
 			exacte = str(v.get("id", ""))
 		elif l.substr(0, 2).to_lower() == code and proche == "":
 			proche = str(v.get("id", ""))
-	if exacte == "" and proche == "":
+	if exacte == "" and proche == "" and voix_simulees.is_empty():
 		var ids := DisplayServer.tts_get_voices_for_language(code)
 		proche = ids[0] if not ids.is_empty() else ""
 	_voix_par_langue[langue] = exacte if exacte != "" else proche
@@ -71,7 +168,7 @@ func voix_pour(langue: String) -> String:
 func arreter() -> void:
 	_jeton += 1
 	_suites.clear()
-	if disponible:
+	if disponible and voix_simulees.is_empty():
 		DisplayServer.tts_stop()
 
 
@@ -142,7 +239,11 @@ func _dire_depuis(textes: Array, i: int, fin: Callable, jeton: int) -> void:
 	var id := _prochain_id
 	_prochain_id += 1
 	_suites[id] = suite
-	DisplayServer.tts_speak(texte, voix, 100, 1.0, DEBIT, id, false)
+	if not voix_simulees.is_empty():
+		envoyes.append({"texte": texte, "voix": voix, "debit": debit()})
+		_fin_utterance(id)
+		return
+	DisplayServer.tts_speak(texte, voix, 100, 1.0, debit(), id, false)
 	# Filet de sécurité : si le système ne signale jamais la fin, on continue quand même.
 	get_tree().create_timer(2.0 + texte.length() * 0.12, true).timeout.connect(func() -> void:
 		if _suites.has(id):

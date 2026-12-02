@@ -18,6 +18,11 @@ func _tout_lancer() -> void:
 	var fichiers := Array(DirAccess.get_files_at(DOSSIER)).filter(
 			func(f: String) -> bool: return f.begins_with("test_") and f.ends_with(".gd"))
 	fichiers.sort()
+	# TESTS=voix,sons : seulement les fichiers dont le nom contient un de ces mots (pour aller vite).
+	var filtre := OS.get_environment("TESTS")
+	if filtre != "":
+		fichiers = fichiers.filter(func(f: String) -> bool:
+			return Array(filtre.split(",")).any(func(m: String) -> bool: return f.contains(m)))
 	for fichier: String in fichiers:
 		var script: GDScript = load(DOSSIER + fichier)
 		if script == null or not script.can_instantiate():

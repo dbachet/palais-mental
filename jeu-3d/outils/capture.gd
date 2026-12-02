@@ -15,6 +15,9 @@ extends SceneTree
 ##   entrer=3                            entre dans la maison 3 (sans fondu) avant la capture
 ##   cachettes=1                         montre les repères des cachettes (mode debug)
 ##   parents=calcul|panneau|editeur      ouvre l'espace parents (calcul, panneau, ou éditeur de la liste de la maison 1)
+##   parents=reglages                    …panneau défilé jusqu'à la section « Réglages » (volume, pas, voix)
+##   voix_simulees=1                     des voix inventées (2 françaises, 1 anglaise, 1 allemande) à la place de
+##                                       celles du système, pour voir les choix de voix sans synthèse vocale
 ##   decouvrir=1 (ou apprendre=1)        entre dans la maison 1 en mode « Apprendre » (objets à voir)
 ##   demo_tableaux=1                     toutes les places de tableaux reçoivent une image (budget)
 ##   vus=3                               regarde (puis ferme) les cartes des 3 premières cachettes
@@ -72,7 +75,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"niveau": "", "saisie": "", "valider": "0",
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "", "acheter": "0",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
-		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": ""}
+		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
+		"voix_simulees": "0"}
 
 
 func _initialize() -> void:
@@ -171,9 +175,23 @@ func _capturer() -> void:
 	if _options["parents"] != "":
 		# Sans type : ce script est compilé avant que l'autoload « Listes » (utilisé par l'espace) existe.
 		var espace = principal.get_node("EspaceParents")
+		if _options["voix_simulees"] == "1":
+			root.get_node("Voix").simuler([
+				{"id": "voix.fr.thomas", "name": "Thomas", "language": "fr-FR"},
+				{"id": "voix.fr.amelie", "name": "Amélie", "language": "fr-CA"},
+				{"id": "voix.en.daniel", "name": "Daniel", "language": "en-GB"},
+				{"id": "voix.de.anna", "name": "Anna", "language": "de-DE"}])
 		espace.ouvrir()
 		if _options["parents"] == "panneau":
 			espace.afficher_panneau()
+		elif _options["parents"] == "reglages":
+			espace.afficher_panneau()
+			await process_frame
+			await process_frame
+			var reglages: Control = espace.find_child("Reglages", true, false)
+			var defile: ScrollContainer = reglages.get_parent().get_parent()
+			# Tout en bas : les rangées des voix (le titre « Réglages » peut sortir par le haut).
+			defile.scroll_vertical = int(reglages.position.y + reglages.size.y)
 		elif _options["parents"] == "editeur":
 			espace.afficher_panneau()
 			espace.modifier_maison(1)

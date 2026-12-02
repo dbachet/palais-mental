@@ -24,7 +24,9 @@ extends Node
 ##     "coffres_rares": 0,                            coffres rares ouverts
 ##     "reglages": { "vitesse_lettres": 1.5,          réglages mémorisés (vitesse des lettres,
 ##                   "volume_sons": 0.8,              volume des sons de 0 à 1, bruits de pas :
-##                   "bruits_pas": false, … },        autoload Sons, espace parents)
+##                   "bruits_pas": false,             autoload Sons, espace parents ; débit de la
+##                   "debit_voix": 0.8,               voix, voix choisie par langue, id du système,
+##                   "voix": { "fr": "com.apple…" } }, absente : choix automatique ; autoload Voix)
 ##     "listes": { "1": {                             progression des listes (ProgressionListes)
 ##         "type": "revision", "prochain_id": 13,
 ##         "niveau": 0, "ninja": false,               niveau de la liste (jamais de descente)
@@ -44,7 +46,8 @@ extends Node
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
 ## Une clé de réglage absente d'un ancien fichier prend sa valeur par défaut (vide()), sans changer
-## de schéma : c'est le cas de « volume_sons » et « bruits_pas » (sons doux, 2 déc. 2026).
+## de schéma : c'est le cas de « volume_sons » et « bruits_pas » (sons doux, 2 déc. 2026), puis de
+## « debit_voix » et « voix » (réglages de la voix, étape 8).
 ## Migration du schéma 1 (étape 4) : les clés nouvelles sont ajoutées ; la progression des listes,
 ## qui était dans user://progression_listes.json (étape 3), est reprise par l'autoload Listes
 ## (Listes.demarrer()), puis l'ancien fichier est renommé en .migre (gardé par sécurité).
@@ -72,6 +75,8 @@ const VITESSE_LETTRES_DEFAUT := 1.5
 ## tant que Damien n'a pas dit s'il les veut).
 const VOLUME_SONS_DEFAUT := 0.8
 const BRUITS_PAS_DEFAUT := false
+## Débit de la voix par défaut (utterance.rate = 0.8 de speakWord(), js/app.js) ; Godot : 1 = normal.
+const DEBIT_VOIX_DEFAUT := 0.8
 
 ## Faux : _ready() ne charge rien (les tests règlent le chemin, puis appellent utiliser()).
 var demarrage_auto := true
@@ -96,7 +101,8 @@ func _ready() -> void:
 static func vide() -> Dictionary:
 	return {"schema": SCHEMA, "etoiles": 0, "sac": {}, "meubles": {}, "vus": {}, "objets": {}, "decouvertes": {},
 			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT,
-			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT}, "listes": {},
+			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT,
+			"debit_voix": DEBIT_VOIX_DEFAUT, "voix": {}}, "listes": {},
 			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
 			"temps_jeu": {"date": "", "utilise": 0.0, "achete": 0}}
 

@@ -1,6 +1,6 @@
 # Assets du jeu 3D
 
-Tous les assets viennent de packs **CC0** (domaine public) : on peut les copier, les modifier et les distribuer sans condition. Les packs ont été téléchargés le **2 décembre 2026** sur le Mac de Damien (voir PLAN.md §6). Les zips d'origine ne sont pas versionnés : seuls les fichiers listés ici sont dans le dépôt, sous `assets/`.
+Tous les assets viennent de packs **CC0** (domaine public) : on peut les copier, les modifier et les distribuer sans condition, sans même citer l'auteur (on le fait quand même ici). Ce qui n'en vient pas (sons, accessoires, icônes dessinées, visage, vignettes, icône de l'app) est fait par nous, par code, et n'a pas de licence tierce. Aucun asset payant, aucun asset sous licence CC-BY ou autre : le jeu pourrait être publié sur l'App Store sans rien changer. Les packs ont été téléchargés le **2 décembre 2026** sur le Mac de Damien (voir PLAN.md §6). Les zips d'origine ne sont pas versionnés : seuls les fichiers listés ici sont dans le dépôt, sous `assets/`.
 
 ## Quaternius
 
@@ -32,7 +32,7 @@ Les textures de plus de 1024 px ont été réduites à **1024 × 1024** (Pillow,
   - `Female_Peasant.gltf` + `.bin` : tenue complète (bras, haut, bas, bottes ; mains gantées).
   - `T_Peasant_BaseColor.png`, `T_Peasant_Normal.png`, `T_Peasant_ORM.png` (4096 → 1024 px).
   - Étape 6 : `Female_Ranger.gltf` + `.bin` (même dossier) : la seconde tenue complète (« Exploratrice » : tunique à ceintures, brassards, pantalon, bottes hautes) ; `T_Ranger_BaseColor.png`, `T_Ranger_Normal.png`, `T_Ranger_ORM.png` (4096 → 1024 px) ; `T_Regular_Female_Dark_BaseColor.png`, `T_Regular_Female_Normal.png`, `T_Regular_Female_Roughness.png` (2048 → 1024 px), cités par le glTF de Ranger pour ses mains nues (le jeu les remplace par la teinte de la peau).
-  - Les glTF des tenues ne servent qu'à préparer `genere/pieces/` ; le jeu n'utilise que les pièces préparées, la texture éclaircie et la carte de normales.
+  - Les glTF des tenues ne servent qu'à préparer `genere/pieces/` ; le jeu n'utilise que les pièces préparées, la texture éclaircie et la carte de normales. Depuis l'étape 8, les glTF, les textures `*_BaseColor.png`, `*_ORM.png` et `T_Regular_Female_*` de ce dossier ne sont **pas exportés** sur l'iPad (`exclude_filter` de `export_presets.cfg`, vérifié par `tests/test_finitions.gd` et le lancement depuis le `.pck` de `tests.sh`) : le paquet du jeu passe de 20,7 à 15,1 Mo.
 
 ### Universal Animation Library [Standard]
 
@@ -51,7 +51,8 @@ Produites par `outils/preparer_personnage.gd` (et `outils/visages.py` pour la pe
 | `tete.res` | la tête kawaii (étape 6) : tête et cou du corps de base (triangles dont au moins 2 sommets sur 3 ont un poids ≥ 0,5 sur `Head` + `neck_01`, cou coupé net au col), yeux d'origine fusionnés pour fermer les orbites, visage aplati en dôme lisse, menton remonté et joues élargies ; coordonnées UV2 du visage pour le shader ; 3 942 triangles |
 | `pieces/<emplacement>_<tenue>.res` | les pièces des deux tenues (`haut`, `bras`, `bas`, `chaussures` × `paysanne`, `exploratrice`), chacune une surface (le haut de Ranger fusionne ses ceintures) ; `bras` en deux surfaces, manches puis mains (poids sur `hand_*` et les doigts) ; poitrine du haut aplatie (silhouette d'enfant) |
 | `pieces/skin.res` | le `Skin` commun aux pièces (les deux tenues ont les mêmes liaisons d'os) |
-| `animations.res` | `AnimationLibrary` : Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance (copiées de `UAL1_Standard.glb`) |
+| `tete_coeur.res` | la tête « en cœur » (bas du visage resserré vers le menton, pommettes un peu élargies), même nombre de triangles |
+| `animations.res` | `AnimationLibrary` : Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance, Jump_Start, Jump, Jump_Land, Sitting_Idle (copiées de `UAL1_Standard.glb`) et `Manger` (composée à partir d'Idle par `scripts/perso/animation_manger.gd`) |
 | `T_Peasant_BaseColor_Clair.png`, `T_Ranger_BaseColor_Clair.png`, `T_Hair_1_BaseColor_Clair.png`, `T_Hair_2_BaseColor_Clair.png` | couleurs des tenues et des cheveux en niveaux de gris clairs (168 à 255), que la teinte du matériau colore en pastel |
 | `T_Peau_Claire.png`, `T_Peau_Bras_Claire.png` | la peau du corps de base, neutre et claire (relief gardé), teintée par code en 4 teintes ; faites par `outils/visages.py` |
 | `visage_couleur.png`, `visage_masques.png`, `visage_sourcils.png` | le visage kawaii (yeux, nez, bouche ; masques des joues, du fard, des lèvres et des paillettes ; sourcils), dessinés par `outils/visages.py` (Pillow) |
@@ -107,19 +108,31 @@ Copiés sans modification depuis les packs (CC0), avec le `License.txt` de chaqu
 
 ## Sons (`assets/sons/`)
 
-Aucun pack : les 20 fichiers WAV (44,1 kHz, mono, 16 bits, 1,1 Mo en tout) sont **synthétisés** par `python3 outils/sons.py` (module standard de Python ; numpy, s'il est là, ne sert qu'aux mesures). Ils sont faits par nous, donc sans licence tierce. Même esprit que l'app web (`playTone()`, `playGlide()`, `playStarSound()`, `playChestSound()` de `js/app.js`, branche `monde-virtuel`) : clochette et marimba sur la gamme pentatonique majeure, attaque lente, petite réverbération, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Joués par l'autoload `Sons` (`scripts/autoload/sons.gd`).
+Aucun pack : les 23 fichiers WAV (44,1 kHz, mono, 16 bits, 1,3 Mo en tout) sont **synthétisés** par `python3 outils/sons.py` (module standard de Python ; numpy, s'il est là, ne sert qu'aux mesures). Ils sont faits par nous, donc sans licence tierce. Même esprit que l'app web (`playTone()`, `playGlide()`, `playStarSound()`, `playChestSound()` de `js/app.js`, branche `monde-virtuel`) : clochette et marimba sur la gamme pentatonique majeure, attaque lente, petite réverbération, rien au-dessus de 3 kHz, crête à −18 dBFS au plus. Joués par l'autoload `Sons` (`scripts/autoload/sons.gd`).
 
 | Fichier | Quand |
 |---|---|
-| `carte.wav` | une carte s'ouvre (Découvrir, Se rappeler, tableau) |
+| `carte.wav` | une carte s'ouvre (Apprendre, Interrogation, tableau) |
 | `trouve.wav` | un objet trouvé pour la première fois (le « bloup » des kawaii) |
 | `bouton.wav` | un bouton de l'enfant (très court, très doux) |
 | `juste.wav` | bonne réponse (« Je savais », « L'essentiel », QCM, paire trouvée) |
 | `a_revoir.wav` | « À revoir », erreur au coffre : neutre, jamais un son d'échec |
 | `reveler.wav` | « Voir la réponse » |
-| `etoiles.wav` | étoiles gagnées (fin de Découvrir, de Se rappeler, du coffre) |
+| `etoiles.wav` | étoiles gagnées (fin d'Apprendre, d'Interrogation, du coffre) |
 | `niveau.wav` | niveau gagné (petite fanfare douce, 2,5 s) |
 | `ninja.wav` | liste Ninja |
 | `coffre.wav` | le coffre s'ouvre |
 | `entrer.wav`, `sortir.wav` | entrer dans une maison, en sortir |
+| `saut.wav` | le « hop » du saut |
+| `croquer.wav` | une bouchée (Manger, dans Ma maison) |
+| `lampe.wav` | allumer ou éteindre une lampe |
 | `pas_herbe_1` à `4.wav`, `pas_bois_1` à `4.wav` | bruits de pas très feutrés (désactivés par défaut, réglage dans l'espace parents) |
+
+## Faits par nous, par code (sans licence tierce)
+
+- `assets/genere/accessoires/` : les 8 accessoires (voir plus haut).
+- `assets/genere/vignettes_maison/` : les 44 vignettes de Décorer (128 px), dessinées une fois par `outils/vignettes_maison.gd` à partir des modèles Kenney ci-dessus.
+- `assets/icone/icone.png` : l'icône de l'app (1024 px), dessinée par `python3 outils/icone.py`.
+- `donnees/listes_exemple/` : les 3 listes d'exemple et leur image (`python3 outils/image_exemple.py`).
+- Icônes dessinées (`scripts/ui/icones.gd`), visage kawaii et peau claire (`outils/visages.py`), vignettes de l'atelier (`scripts/ui/vignettes.gd`).
+- La voix des cartes n'est pas un fichier : c'est la synthèse vocale de l'iPad (choix de la voix et du débit dans l'espace parents).

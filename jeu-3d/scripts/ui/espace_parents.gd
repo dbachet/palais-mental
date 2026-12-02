@@ -6,7 +6,9 @@ extends CanvasLayer
 ##      à l'écran : c'est le parent qui tape (comme la barrière de l'app web) ;
 ##   3. le panneau : les 5 maisons, avec leur liste (nom, type, nombre d'éléments, date), et pour
 ##      chacune « Créer la liste » ou « Modifier la liste » (EditeurListe) ; en bas, les réglages :
-##      volume des sons (curseur) et bruits de pas (oui / non), gardés dans la Sauvegarde.
+##      volume des sons (curseur), bruits de pas (oui / non), vitesse de la voix (curseur),
+##      « Essayer la voix », et la voix de chaque langue (française, anglaise, espagnole,
+##      allemande) parmi celles de l'appareil ; tout est gardé dans la Sauvegarde.
 ## Le jeu est en pause tant que l'espace est ouvert ; l'espace, lui, tourne toujours.
 ## Pas d'emoji dans les boutons (iOS ne les affiche pas de façon sûre) : icônes de Icones.
 
@@ -22,6 +24,14 @@ var editeur: EditeurListe
 var curseur_volume: HSlider
 var bouton_pas_oui: Button
 var bouton_pas_non: Button
+## Réglages de la voix (étape 8) : débit, essai, et une rangée par langue de Reglages.LANGUES.
+var curseur_debit: HSlider
+var bouton_essayer_voix: Button
+## Code de langue (« fr ») -> { "nom": Label, "avant": Button, "apres": Button, "ecouter": Button }.
+var rangees_voix := {}
+## Ordre des langues dans les réglages (le français d'abord).
+const ORDRE_LANGUES := ["fr", "en", "es", "de"]
+const NOMS_VOIX := {"fr": "Voix française", "en": "Voix anglaise", "es": "Voix espagnole", "de": "Voix allemande"}
 ## Le calcul demandé : x × y.
 var question := Vector2i(7, 8)
 ## Ce que le parent a tapé.
@@ -36,6 +46,8 @@ var _etiquette_message: Label
 var _contenu_etat: VBoxContainer
 var _etiquette_volume: Label
 var _volume_a_enregistrer := false
+var _debit_a_enregistrer := false
+var _etiquette_debit: Label
 var _pause_avant := false
 
 
@@ -131,6 +143,8 @@ func fermer() -> void:
 	if not est_ouvert():
 		return
 	_enregistrer_volume()
+	_enregistrer_debit()
+	Voix.arreter()
 	_fond.visible = false
 	calcul.visible = false
 	panneau.visible = false
@@ -308,7 +322,126 @@ func _creer_reglages() -> Control:
 			Sons.regler_bruits_pas(false))
 	ligne_pas.add_child(bouton_pas_non)
 	boite.add_child(ligne_pas)
+	_creer_reglages_voix(boite)
 	return boite
+
+
+## Vitesse de la voix, « Essayer la voix », puis la voix de chaque langue (autoload Voix).
+func _creer_reglages_voix(boite: VBoxContainer) -> void:
+	var ligne_debit := HBoxContainer.new()
+	ligne_debit.add_theme_constant_override("separation", 16)
+	var nom_debit := StyleParents.texte_court("Vitesse de la voix")
+	nom_debit.custom_minimum_size.x = 260
+	ligne_debit.add_child(nom_debit)
+	curseur_debit = StyleParents.curseur(Voix.DEBIT_MIN, Voix.DEBIT_MAX, 0.05)
+	curseur_debit.name = "DebitVoix"
+	curseur_debit.custom_minimum_size.x = 260
+	curseur_debit.value_changed.connect(_debit_change)
+	# Le doigt lâche le curseur : le débit est enregistré, et la voix le fait entendre.
+	curseur_debit.drag_ended.connect(func(_change: bool) -> void:
+		_enregistrer_debit()
+		Voix.essayer("fr"))
+	ligne_debit.add_child(curseur_debit)
+	_etiquette_debit = StyleParents.texte_court("")
+	_etiquette_debit.custom_minimum_size.x = 170
+	ligne_debit.add_child(_etiquette_debit)
+	bouton_essayer_voix = StyleParents.bouton("Essayer la voix")
+	bouton_essayer_voix.name = "EssayerVoix"
+	Icones.poser(bouton_essayer_voix, "son", 30)
+	bouton_essayer_voix.add_theme_constant_override("h_separation", 10)
+	bouton_essayer_voix.custom_minimum_size.y = 56
+	bouton_essayer_voix.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bouton_essayer_voix.pressed.connect(func() -> void:
+		_enregistrer_debit()
+		Voix.essayer("fr"))
+	ligne_debit.add_child(bouton_essayer_voix)
+	boite.add_child(ligne_debit)
+	boite.add_child(StyleParents.texte("Voix de l'iPad pour chaque langue (« Automatique » : la voix de la langue exacte, sinon une voix proche). D'autres voix s'installent dans Réglages > Accessibilité > Contenu énoncé > Voix.", StyleParents.TAILLE - 4))
+	for code: String in ORDRE_LANGUES:
+		var ligne := HBoxContainer.new()
+		ligne.name = "Voix_" + code
+		ligne.add_theme_constant_override("separation", 12)
+		var nom := StyleParents.texte_court(NOMS_VOIX[code])
+		nom.custom_minimum_size.x = 260
+		ligne.add_child(nom)
+		var avant := StyleParents.bouton("<", 30)
+		avant.name = "Avant"
+		avant.custom_minimum_size = Vector2(64, 56)
+		avant.pressed.connect(changer_voix.bind(code, -1))
+		ligne.add_child(avant)
+		var choisie := StyleParents.texte_court("")
+		choisie.name = "Choisie"
+		choisie.custom_minimum_size.x = 330
+		choisie.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		choisie.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		choisie.clip_text = true
+		ligne.add_child(choisie)
+		var apres := StyleParents.bouton(">", 30)
+		apres.name = "Apres"
+		apres.custom_minimum_size = Vector2(64, 56)
+		apres.pressed.connect(changer_voix.bind(code, 1))
+		ligne.add_child(apres)
+		var ecouter := StyleParents.bouton("Écouter")
+		ecouter.name = "Ecouter"
+		Icones.poser(ecouter, "son", 30)
+		ecouter.add_theme_constant_override("h_separation", 10)
+		ecouter.custom_minimum_size.y = 56
+		ecouter.pressed.connect(func() -> void:
+			_enregistrer_debit()
+			Voix.essayer(code))
+		ligne.add_child(ecouter)
+		boite.add_child(ligne)
+		rangees_voix[code] = {"nom": choisie, "avant": avant, "apres": apres, "ecouter": ecouter}
+
+
+## Les choix d'une langue : "" (automatique), puis les voix de l'appareil pour cette langue.
+static func choix_voix(code: String) -> Array:
+	var choix: Array = [""]
+	for v: Dictionary in Voix.voix_de_langue(code):
+		choix.append(v["id"])
+	return choix
+
+
+## Passe à la voix suivante (sens 1) ou précédente (sens -1) d'une langue, l'enregistre et la fait entendre.
+func changer_voix(code: String, sens: int) -> void:
+	var choix := choix_voix(code)
+	if choix.size() <= 1:
+		return
+	var i := choix.find(Voix.voix_choisie(code))
+	i = 0 if i < 0 else i
+	Voix.choisir_voix(code, choix[posmod(i + sens, choix.size())])
+	_remplir_voix()
+	_enregistrer_debit()
+	Voix.essayer(code)
+
+
+## Le texte affiché pour la voix d'une langue : son nom (et sa région), ou « Automatique ».
+func texte_voix(code: String) -> String:
+	var voix := Voix.voix_de_langue(code)
+	if voix.is_empty():
+		return "aucune sur l'appareil"
+	var id := Voix.voix_choisie(code)
+	if id == "" or not voix.any(func(v: Dictionary) -> bool: return v["id"] == id):
+		var auto := Voix.voix_pour(str(Reglages.LANGUES[code]["voix"]))
+		for v: Dictionary in voix:
+			if v["id"] == auto:
+				return "Automatique (%s)" % v["nom"]
+		return "Automatique"
+	for v: Dictionary in voix:
+		if v["id"] == id:
+			return "%s (%s)" % [v["nom"], v["langue"]]
+	return "Automatique"
+
+
+func _remplir_voix() -> void:
+	for code: String in rangees_voix:
+		var r: Dictionary = rangees_voix[code]
+		var plusieurs := choix_voix(code).size() > 2
+		r["nom"].text = texte_voix(code)
+		r["avant"].disabled = not plusieurs
+		r["apres"].disabled = not plusieurs
+		r["ecouter"].disabled = Voix.voix_de_langue(code).is_empty()
+	bouton_essayer_voix.disabled = Voix.voix_de_langue("fr").is_empty()
 
 
 ## Remet les réglages affichés sur ceux de la Sauvegarde (à chaque ouverture du panneau).
@@ -318,6 +451,35 @@ func _remplir_reglages() -> void:
 	var pas := Sons.bruits_pas()
 	bouton_pas_oui.set_pressed_no_signal(pas)
 	bouton_pas_non.set_pressed_no_signal(not pas)
+	curseur_debit.set_value_no_signal(Voix.debit())
+	_etiquette_debit.text = texte_debit(Voix.debit())
+	_remplir_voix()
+
+
+## « 0,8 · un peu lente » : le débit (1 = normal sur l'iPad) et un mot pour le parent.
+static func texte_debit(d: float) -> String:
+	var mot := "normale"
+	if d < 0.7:
+		mot = "lente"
+	elif d < 0.95:
+		mot = "un peu lente"
+	elif d > 1.2:
+		mot = "rapide"
+	elif d > 1.05:
+		mot = "un peu rapide"
+	return "%s · %s" % [String.num(d, 2).replace(".", ","), mot]
+
+
+func _debit_change(valeur: float) -> void:
+	Voix.regler_debit(valeur, false)
+	_debit_a_enregistrer = true
+	_etiquette_debit.text = texte_debit(Voix.debit())
+
+
+func _enregistrer_debit() -> void:
+	if _debit_a_enregistrer:
+		_debit_a_enregistrer = false
+		Voix.regler_debit(Voix.debit())
 
 
 func _volume_change(valeur: float) -> void:

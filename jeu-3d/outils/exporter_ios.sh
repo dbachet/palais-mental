@@ -28,6 +28,11 @@ JOURNAL="build/journaux/export_ios.log"
 mkdir -p "$SORTIE" "$(dirname "$JOURNAL")"
 # build/ ne doit jamais être scanné ni importé par Godot (sinon l'export iOS emballe ses propres sorties).
 touch build/.gdignore
+# Copie neuve du dépôt (Mac de Damien) : importer d'abord les assets, sinon l'export peut manquer des ressources.
+if [ ! -d .godot/imported ]; then
+	echo "Premier import des assets (une seule fois, environ une minute)."
+	"$GODOT" --headless --path . --import >"build/journaux/import_export.log" 2>&1 || true
+fi
 
 # Injecte le Team ID le temps de l'export, puis remet le fichier d'origine quoi qu'il arrive.
 SAUVEGARDE="$(mktemp)"

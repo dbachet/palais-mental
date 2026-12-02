@@ -4,11 +4,23 @@ Le jeu iPad du palais mental (Godot 4.7.2, rendu Mobile). Le plan complet et l'�
 
 Tout se fait en ligne de commande, depuis le dossier `jeu-3d/`. On n'ouvre jamais l'éditeur Godot.
 
+## Pour Damien : l'essentiel
+
+| Je veux… | Où |
+|---|---|
+| installer le jeu la première fois | [Installer sur l'iPad (la première fois)](#installer-sur-lipad-la-première-fois) |
+| le remettre en route chaque semaine (compte Apple gratuit : 7 jours) | [Réinstaller chaque semaine](#réinstaller-chaque-semaine) : **une commande** |
+| ajouter ou corriger une liste | [Espace parents](#espace-parents) puis [Ajouter une liste](#ajouter-une-liste-dans-le-jeu-sur-lipad) |
+| régler le volume, les bruits de pas, la voix et sa vitesse | [Espace parents › Réglages](#réglages) |
+| comprendre les modes | [Apprendre](#jouer--apprendre), [Interrogation](#jouer--interrogation), [Le coffre](#le-coffre), [L'atelier](#latelier), [Ma maison et le temps de jeu](#jeu-libre--ma-maison-et-le-temps-de-jeu), [Sons](#sons) |
+
+La sauvegarde de l'enfant (étoiles, listes, progression, tenue, Ma maison) reste sur l'iPad quand on réinstalle **par-dessus**. Il ne faut jamais toucher « Supprimer l'app » sur l'iPad : c'est la seule chose qui l'efface.
+
 ## Vérifier le jeu (Linux ou Mac)
 
 ```bash
 ./outils/godot.sh     # télécharge Godot 4.7.2 et le modèle d'export iOS dans .outils/ (une seule fois)
-./outils/tests.sh     # import, tests, puis 600 images sans écran : doit finir sur « TOUT EST VERT »
+./outils/tests.sh     # import, tests, puis 600 images sans écran, puis le jeu exporté (.pck) : « TOUT EST VERT »
 ./outils/capture.sh   # capture d'écran dans build/captures/village.png (Linux, avec xvfb)
 ```
 
@@ -18,6 +30,8 @@ Tout se fait en ligne de commande, depuis le dossier `jeu-3d/`. On n'ouvre jamai
 ./outils/budget.sh    # 16 captures (10 dehors, 6 dedans) et le tableau build/journaux/budget.txt
 ```
 
+Pour ne lancer que quelques fichiers de tests : `TESTS=voix,sons ./outils/tests.sh` (les fichiers `tests/test_*.gd` dont le nom contient un de ces mots ; les étapes 3 et 4 tournent quand même).
+
 `budget.sh` vérifie le budget de rendu (PLAN §7) : dehors, 250 appels de dessin et 300 000 primitives au plus ; dedans, 150 appels de dessin au plus. Il finit sur « BUDGET RESPECTÉ » ou échoue.
 
 Si les assets Quaternius changent, refaire les ressources dérivées (tête découpée, bras en deux surfaces, animations, texture claire de la tenue), puis relancer les tests :
@@ -26,24 +40,69 @@ Si les assets Quaternius changent, refaire les ressources dérivées (tête déc
 source ./outils/godot.sh && "$GODOT" --headless --path . -s res://outils/preparer_personnage.gd
 ```
 
-## Installer sur l'iPad (sur le Mac)
+## Installer sur l'iPad (la première fois)
 
-Une seule fois (puis à chaque changement de version de Godot ou du plugin), compiler le plugin de la photothèque :
+Sur le Mac, une seule fois :
+
+1. **Xcode** (15 ou plus, App Store) : l'ouvrir une fois, accepter la licence, laisser installer les composants (« iOS »).
+2. **Compte Apple** : Xcode > Settings > Accounts > « + » > Apple ID. Un compte gratuit suffit ; il crée l'équipe « Personal Team ». Noter son **Team ID** (10 caractères, par exemple `ABCDE12345`) : il est affiché dans Accounts, ou dans un projet déjà signé (`grep DEVELOPMENT_TEAM build/ios/PalaisMental.xcodeproj/project.pbxproj`). Il n'est jamais écrit dans le dépôt.
+3. **Le dépôt** : `git clone` (ou `git pull`) puis `cd palais-mental/jeu-3d` et la branche du jeu.
+4. **L'iPad** : le brancher au Mac (câble USB-C), le déverrouiller, toucher « Se fier » ; Réglages > Confidentialité et sécurité > **Mode développeur** > activé (l'iPad redémarre, confirmer « Activer »). Avec Temps d'écran (contrôle parental), autoriser « Installation d'apps » pendant l'installation.
+5. Lancer la même commande que chaque semaine (ci-dessous). Elle télécharge Godot 4.7.2 pour macOS dans `.outils/` et compile le plugin de la photothèque la première fois (quelques minutes).
+6. La toute première fois seulement, l'iPad refuse d'ouvrir l'app : Réglages > Général > **VPN et gestion de l'appareil** > le compte développeur > **Faire confiance**. Puis toucher l'icône « Palais mental ».
+
+## Réinstaller chaque semaine
+
+Avec un compte Apple gratuit, l'app installée **expire au bout de 7 jours** (elle ne s'ouvre plus). La réinstaller par-dessus la remet en route pour 7 jours, **sans rien perdre**. Sur le Mac, l'iPad branché et déverrouillé :
 
 ```bash
-./outils/compiler_plugin_ios.sh   # sources de Godot 4.7.2 dans .outils/, puis ios/plugins/selecteur_photos/
+cd ~/Projects/palais-mental/jeu-3d     # le dossier jeu-3d du dépôt cloné
+git pull                               # facultatif : prendre la dernière version du jeu
+TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh
 ```
 
-Il faut Xcode complet. Sans ce plugin, tout marche aussi, mais les photos passent par l'app Fichiers. Ensuite :
+(remplacer `ABCDE12345` par le Team ID ; on peut aussi écrire `export TEAM_ID=ABCDE12345` une fois dans `~/.zshrc`, puis seulement `./outils/installer_ipad.sh`).
 
-```bash
-TEAM_ID=ABCDE12345 ./outils/exporter_ios.sh    # projet Xcode dans build/ios/
-TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lance sur l'iPad branché
-```
+Le script affiche ses 7 étapes en français :
 
-- `TEAM_ID` est l'identifiant d'équipe Apple à 10 caractères (Xcode > Settings > Accounts). Il n'est jamais écrit dans le dépôt.
-- Sans `TEAM_ID`, `exporter_ios.sh` met un identifiant fictif : cela suffit pour vérifier l'export dans le cloud.
-- Réinstaller par-dessus garde la sauvegarde. L'identifiant `fr.palaismental.jeu3d` ne doit jamais changer.
+1. vérifie le Mac (macOS, Xcode 15 ou plus) et `TEAM_ID` ;
+2. télécharge Godot 4.7.2 pour macOS et le modèle d'export iOS dans `.outils/` s'ils manquent (`outils/godot.sh`) ;
+3. compile le plugin de la photothèque s'il manque dans `ios/plugins/selecteur_photos/` (`outils/compiler_plugin_ios.sh`) ;
+4. refait le projet Xcode (`outils/exporter_ios.sh`) seulement si le jeu a changé depuis le dernier export (autre commit, fichier modifié, plugin recompilé), sinon réutilise `build/ios/` ;
+5. trouve l'iPad branché (`xcrun devicectl list devices`) et vérifie le mode développeur ;
+6. compile et signe (`xcodebuild -allowProvisioningUpdates` : Xcode renouvelle tout seul le profil de 7 jours) ; journal dans `build/journaux/xcodebuild.log` ;
+7. installe **par-dessus** (`xcrun devicectl device install app`), lance le jeu, et dit jusqu'à quand il marchera.
+
+**La sauvegarde est gardée** : iOS conserve les données d'une app réinstallée avec le même identifiant (`fr.palaismental.jeu3d`, figé pour toujours) et la même équipe. Seul « Supprimer l'app » sur l'iPad l'efface. Par sécurité, on peut copier la sauvegarde à la main : app Fichiers > Sur l'iPad > Palais mental (`sauvegarde.json` et le dossier `listes`).
+
+Options : `IPAD_ID=<UDID>` (plusieurs appareils branchés), `EXPORTER=1` (refaire l'export quoi qu'il arrive) ou `EXPORTER=0` (réutiliser `build/ios/` tel quel), `LANCER=0` (ne pas lancer le jeu).
+
+Si ça bloque :
+
+- « aucun iPad trouvé » : rebrancher, déverrouiller, « Se fier », puis `xcrun devicectl list devices` ;
+- « mode développeur désactivé » : voir l'étape 4 de la première fois ;
+- « No Accounts » ou « No profiles » : Xcode > Settings > Accounts, vérifier le compte et que `TEAM_ID` est celui de la Personal Team ;
+- « maximum number of apps » (3 apps de développement au plus avec un compte gratuit) : supprimer une **autre** app de développement, jamais Palais mental ;
+- l'app ne s'ouvre plus en semaine : elle a expiré, relancer la commande.
+
+Exporter seul (Linux ou Mac, par exemple pour vérifier dans le cloud) : `TEAM_ID=ABCDE12345 ./outils/exporter_ios.sh` (projet Xcode dans `build/ios/` ; sans `TEAM_ID`, un identifiant fictif suffit pour vérifier l'export). Le plugin seul : `./outils/compiler_plugin_ios.sh` (Mac, Xcode complet ; sans lui, tout marche, mais les photos passent par l'app Fichiers).
+
+Ne partent pas dans l'app : `tests/`, `outils/`, `build/`, et ce qui ne sert qu'à préparer le personnage (animations d'origine, glTF des tenues et leurs textures d'origine : `exclude_filter` de `export_presets.cfg`). Le paquet du jeu pèse 15,1 Mo.
+
+## Espace parents
+
+1. Garder le doigt **2 secondes** sur le petit rouage en bas à droite de l'écran.
+2. Résoudre le calcul avec le pavé numérique (c'est le parent qui tape), puis **OK**.
+3. Le panneau s'ouvre ; le jeu est en pause tant qu'il est ouvert. En haut, les **5 maisons** et leur liste (nom, type, nombre d'éléments, date) avec **Créer la liste** ou **Modifier la liste** (voir « Ajouter une liste »). En dessous, les **Réglages** (faire défiler le panneau). **Fermer** enregistre tout et relance le jeu.
+
+### Réglages
+
+- **Volume des sons** : curseur (80 % par défaut) ; un petit son d'essai au lâcher.
+- **Bruits de pas** : Oui / Non (**Non** par défaut).
+- **Vitesse de la voix** : curseur de 0,5 à 1,5 (1 = débit normal de l'iPad ; **0,8** par défaut, comme l'app web), avec un mot (« un peu lente »…). Au lâcher, la voix dit une phrase à la nouvelle vitesse ; **Essayer la voix** la redit.
+- **Voix française, anglaise, espagnole, allemande** : les flèches **<** et **>** font le tour des voix installées sur l'iPad pour cette langue (`DisplayServer.tts_get_voices()`), en commençant par **Automatique** (la voix de la langue exacte, fr-FR, en-GB, es-ES, de-DE, sinon une voix proche, comme avant). Chaque choix est dit tout de suite ; **Écouter** le redit. Les flèches sont grises s'il n'y a qu'une voix ; « aucune sur l'appareil » s'il n'y en a pas (rien n'est alors dit, le jeu marche quand même). D'autres voix, souvent plus naturelles (« améliorées »), s'installent dans Réglages > Accessibilité > Contenu énoncé > Voix. Si une voix choisie est supprimée de l'iPad, le jeu revient à l'automatique.
+
+Tout est gardé dans la sauvegarde (`reglages` : `volume_sons`, `bruits_pas`, `debit_voix`, `voix`), sans changer de schéma : une sauvegarde d'avant reçoit les valeurs par défaut. Capture : `./outils/capture.sh parents=reglages voix_simulees=1` (voix inventées, faute de synthèse vocale dans le cloud).
 
 ## Jouer
 
@@ -52,7 +111,7 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 - **Tourner la caméra** : glisser un doigt sur la moitié droite. Elle revient derrière la joueuse après 2 s.
 - **Rapprocher ou éloigner la caméra** : pincer à deux doigts sur la moitié droite (molette sur ordinateur), seulement quand le monde n'est pas figé. Dehors de 2,5 à 7 m, dedans de 2 à 4,5 m ; les deux distances sont gardées dans la sauvegarde. Pendant un pincement, la caméra ne tourne pas.
 - **Toucher une cible** (porte, objet, repère, coffre, tableau, miroir de l'atelier) : le doigt choisit la cible la plus proche à l'écran (90 px à 1180 × 820), même cachée derrière un meuble ; à égalité, la plus proche de la joueuse. Le gros bouton (« Regarder », « M'interroger », « Ouvrir le coffre », « Atelier ») apparaît à 2 m ou moins (à plat), même pour une cible posée en hauteur.
-- **Compteur de performances** : toucher l'écran avec 3 doigts (F3 sur ordinateur).
+- **Compteur de performances** : toucher l'écran avec 3 doigts (F3 sur ordinateur) : images par seconde, appels de dessin, triangles, mémoire. Pour économiser la batterie, le jeu passe à 30 images/s quand le monde est figé (carte, panneau, atelier, décoration, espace parents) et qu'aucun doigt ne touche l'écran depuis 1,5 s ; il revient à 60 dès qu'un doigt se pose (`scripts/monde/economie_images.gd`). Le compteur affiche donc 30 sur une carte qu'on lit : c'est voulu.
 - **Sur ordinateur** : Z Q S D ou les flèches (Maj pour courir), Espace pour sauter ; la souris imite un doigt.
 
 - **Entrer dans une maison** : s'approcher de sa porte, puis toucher le gros bouton « Entrer » (ou toucher la porte elle-même). Pour ressortir : « Sortir » en haut à droite, ou la porte de la pièce.
@@ -102,7 +161,7 @@ Les règles sont celles de l'app web (`verdict()`, `finRappel()`, `createWordPat
 
 10 cartes par partie, tirées au hasard en favorisant celles à revoir. Pas de chronomètre. Les listes de mots se révisent en se rappelant (le coffre est grisé et le dit). À la fin : les étoiles gagnées, « Encore une partie », « Changer de jeu » et les cartes à revoir.
 
-- **Voix** : la synthèse vocale de l'iPad (`DisplayServer.tts_speak`), une voix française, anglaise, espagnole ou allemande selon `Reglages.LANGUES` ; sans voix installée, rien n'est dit et tout marche quand même. Sur Linux, elle n'est essayée qu'avec `PALAIS_VOIX=1`.
+- **Voix** : la synthèse vocale de l'iPad (`DisplayServer.tts_speak`), une voix française, anglaise, espagnole ou allemande selon `Reglages.LANGUES`, la voix et le débit choisis dans l'espace parents (Réglages) ; sans voix installée, rien n'est dit et tout marche quand même. Sur Linux, elle n'est essayée qu'avec `PALAIS_VOIX=1` ; les tests remplacent les voix du système par des voix inventées (`Voix.simuler()`).
 - **Sauvegarde** : un seul fichier, `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 5). Il garde les étoiles, le sac, les meubles, les achats de l'atelier et la tenue gardée, Ma maison meublée et le temps de jeu du jour, les éléments déjà vus, l'objet de chaque élément, les réglages (vitesse des lettres, distances de la caméra), et la progression des listes (identifiants, cachettes, boîtes, niveau, Ninja). Chaque changement est écrit tout de suite : d'abord dans `sauvegarde.json.tmp`, puis les copies tournent (`.1`, `.2`, `.3` : les trois états précédents) et le temporaire est renommé. Un fichier principal illisible (coupure, disque plein) est gardé à côté en `.illisible` et la copie `.1` est reprise (puis `.2`, `.3`). Une sauvegarde du schéma 1, 2, 3 ou 4 est migrée (le schéma 3 ajoute `garde_robe` : `achats` et `tenue` ; le schéma 4, `maison` et `temps_jeu` ; le schéma 5, `dessus` à chaque objet posé, faux pour les anciens), et l'ancien `user://progression_listes.json` (étape 3) y est repris puis renommé en `.migre`.
 - **Places des tableaux** : clé `tableaux` de chaque `donnees/maisons/maison_N.cfg` (6 par pièce).
 - **Captures** : `./outils/capture.sh apprendre=1 vus=3` (ou `decouvrir=1` ; objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). Étape 5 : `interrogation=1` (ou `rappel=1` ; objets et repères), `repondus=4` (répond aux 4 premiers objets, le 2e raté), `carte=question|lecon|0` et `revele=1`, `resultats=1`, `a_revoir=1:3`, `coffre=1 jeu=qcm|paires coups=1`, `ninja=1` (maison dorée). Étape 5b : `niveau=2:10` (niveau de la liste), `saisie=ou` ou `saisie=juste`, `valider=1` (dictée). Étape 6 : `atelier=vetements|coiffure|accessoires|maquillage|couleurs` (`maquillage` : l'onglet « Visage »), `essai=tete:coeur`, `essai=tenue:bonbon,accessoire:couronne`, `acheter=1`, `etoiles=40`, `tenue=exploratrice`, `accessoires=noeud,sac`. `./outils/budget.sh` mesure aussi les pièces en Apprendre et en Interrogation, l'atelier et le personnage seul.
@@ -172,14 +231,14 @@ python3 outils/sons.py            # écrit assets/sons/*.wav et affiche les mesu
 python3 outils/sons.py --mesurer  # mesure seulement
 ```
 
-L'autoload `Sons` les joue : `Sons.jouer("juste")`, `Sons.jouer_bouton()` (le « tok » d'un bouton de l'enfant, que `StyleJeu.bouton()` branche tout seul ; il se tait si le bouton lance déjà un son), `Sons.jouer_pas("herbe")`. Dans l'espace parents, la section **Réglages** règle le volume des sons (curseur, 80 % par défaut ; un petit son d'essai au lâcher) et les **bruits de pas** (oui / non, **non** par défaut). Les deux sont gardés dans la sauvegarde (`reglages.volume_sons`, `reglages.bruits_pas`).
+L'autoload `Sons` les joue : `Sons.jouer("juste")`, `Sons.jouer_bouton()` (le « tok » d'un bouton de l'enfant, que `StyleJeu.bouton()` branche tout seul ; il se tait si le bouton lance déjà un son), `Sons.jouer_pas("herbe")`. Dans l'espace parents, la section **Réglages** règle le volume des sons (curseur, 80 % par défaut ; un petit son d'essai au lâcher) et les **bruits de pas** (oui / non, **non** par défaut), ainsi que la voix (voir [Réglages](#réglages)). Ils sont gardés dans la sauvegarde (`reglages.volume_sons`, `reglages.bruits_pas`).
 
 ## Ajouter une liste (dans le jeu, sur l'iPad)
 
 Les listes se saisissent dans le jeu, comme dans l'app web, avec la même syntaxe : on peut copier-coller le texte d'une liste de l'app web. Le jeu ne va jamais sur internet. Au premier lancement, trois listes d'exemple sont installées (maison 1 « Les volcans », maison 2 « Mots invariables », maison 3 « Anglais animaux ») ; on peut les modifier ou les supprimer, elles ne reviennent pas.
 
-1. Garder le doigt **2 secondes** sur le petit rouage en bas à droite de l'écran.
-2. Résoudre le calcul avec le pavé numérique (c'est le parent qui tape), puis **OK**.
+1. Ouvrir l'[espace parents](#espace-parents) (rouage en bas à droite, 2 secondes, puis le calcul).
+2. Choisir la maison (1 à 5 ; la 6, « Ma maison », n'a pas de liste).
 3. Toucher **Créer la liste** (ou **Modifier la liste**) à côté de la maison voulue (1 à 5).
 4. L'éditeur prend tout l'écran : à gauche le type, le nom et la grande zone de texte ; à droite l'aperçu et les erreurs. On fait défiler le texte en y glissant le doigt (ou avec la grosse barre à droite) ; un simple toucher place le curseur et ouvre le clavier ; garder le doigt posé une demi-seconde puis glisser sélectionne. Quand le clavier est ouvert, le type et le nom se cachent pour laisser la place au texte. Choisir le type, donner un nom, écrire ou coller le texte :
    - **Mots** : un mot par ligne, ou des mots séparés par des virgules (`beaucoup, toujours, parfois`).
@@ -225,8 +284,8 @@ L'intérieur de la maison N est dans `donnees/maisons/maison_N.cfg` (le format e
 | `scripts/autoload/listes.gd` | autoload `Listes` : les listes des maisons, `liste_de_maison(n)`, signal `listes_pretes` |
 | `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) ; étape 5 : carte de rappel et écran de fin (`carte_rappel.gd`), cases de lettres (`cases_lettres.gd`), jeux du coffre (`jeu_coffre.gd`), visionneuse d'image au doigt (`visionneuse_image.gd`) ; étape 6 : l'atelier (`atelier.gd`), vignettes dessinées par code (`vignettes.gd`) ; étape 7 : décorer Ma maison (`meubler.gd`), panneau du temps de jeu (`panneau_temps.gd`) ; défilement au doigt des listes de l'enfant (`defilement_tactile.gd` : Décorer, atelier, cartes, coffre) |
 | `scripts/jeu/` | mode Apprendre (`decouvrir.gd` : objets, scintillement, coches, tableaux), objets du Food Kit (`objets_a_trouver.gd` : taille, couleurs dans les sommets, un seul maillage par pièce, communs aux deux modes), shader du scintillement ; étape 5 : Interrogation (`rappel.gd` : mêmes objets, repères `repere_point.gdshader` et `repere_cercle.gdshader`), règles de l'app web (`regles_rappel.gd`), parties QCM et Paires (`partie_cartes.gd`), coffre (`coffre.gd`), meubles et objets rares (`recompenses.gd`) ; étape 7 : Ma maison meublée, sa grille et son inventaire (`ma_maison.gd`) ; retour iPad : se servir des objets de Ma maison (`actions_maison.gd` : manger, s'asseoir, s'allonger, lampes, toucher) |
-| `scripts/autoload/sauvegarde.gd`, `voix.gd`, `temps_jeu.gd` | autoloads `Sauvegarde` (schéma 5 : étoiles, sac, meubles, éléments vus, progression des listes, achats de l'atelier et tenue gardée, Ma maison meublée, temps de jeu ; copies tournantes), `Voix` (synthèse vocale) et `TempsJeu` (temps de jeu libre du jour) |
-| `scripts/monde/` | village (`village.gd`, `maison_exterieure.gd`, shader pastel), intérieurs (`interieur.gd`), fusion des maillages (`assembleur.gd`), grille de navigation des tests, bruits de pas, joueuse, caméra, joystick, compteur, actions du clavier |
+| `scripts/autoload/sauvegarde.gd`, `voix.gd`, `temps_jeu.gd` | autoloads `Sauvegarde` (schéma 5 : étoiles, sac, meubles, éléments vus, progression des listes, achats de l'atelier et tenue gardée, Ma maison meublée, temps de jeu, réglages ; copies tournantes), `Voix` (synthèse vocale : voix choisie par langue, débit, « Essayer la voix ») et `TempsJeu` (temps de jeu libre du jour) |
+| `scripts/monde/` | économie d'images (`economie_images.gd` : 30 images/s monde figé et sans doigt), village (`village.gd`, `maison_exterieure.gd`, shader pastel), intérieurs (`interieur.gd`), fusion des maillages (`assembleur.gd`), grille de navigation des tests, bruits de pas, joueuse, caméra, joystick, compteur, actions du clavier |
 | `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli ; étape 6 : visage kawaii (`visage_kawaii.gd`, `peau_visage.gdshader`), accessoires (`accessoires.gd`), garde-robe (`garde_robe.gd` : catalogue, prix, achats, tenue portée) ; retour iPad : formes de tête (`FORMES_TETE`), animation Manger composée (`animation_manger.gd`) |
 | `tests/` | `lancer_tests.gd` et les fichiers `test_*.gd` ; `reference_js/` : copie du JS de l'app web, exécutée par node pour vérifier que les parseurs donnent exactement le même résultat |
 | `outils/` | scripts shell, capture, portrait du personnage (`portrait.gd`), textures du visage (`visages.py`), pièces et accessoires préparés (`preparer_personnage.gd`), icône (`icone.py`), compilation du plugin iOS (`compiler_plugin_ios.sh`) |

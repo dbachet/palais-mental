@@ -1,0 +1,424 @@
+class_name SeRappeler
+extends Node3D
+## Le mode « Se rappeler » dans une maison (étape 5 ; PLAN §3, « Révision : Se rappeler » de l'app
+## web, js/revision.js, et l'interrogation des mots de js/app.js, sans clavier) :
+## les objets ne sont plus là ; chaque cachette utilisée porte un petit repère doux (un point
+## lumineux et un cercle), orange quand l'élément est « à revoir » (boîte 1). La joueuse va à une
+## cachette et la touche (ou « Me rappeler » à moins de 1,5 m) : la scène principale fige le monde
+## et ouvre la carte de rappel (CarteRappel) ; elle s'auto-évalue, la boîte change tout de suite
+## (verdict()), le repère s'éteint et une coche le remplace.
+##
+## Une session = les éléments d'une pièce (12 au plus) ; une liste de plus de 12 éléments se fait
+## en deux paquets, comme les étages de l'app web (ouvrirPaquet()) : la 2e pièce n'étant pas encore
+## construite, le 2e paquet reprend les mêmes cachettes. Quand tout est fait : la fin
+## (terminer()), avec les points, le niveau, les étoiles, le meuble offert, le coffre rare.
+## « Me rappeler ceux-là » : seulement les éléments à revoir, sans changement de niveau (partiel).
+##
+## Budget (PLAN §7) : tous les points en un MultiMesh, tous les cercles en un autre.
+
+signal compteur_change(faits: int, total: int)
+
+## Distance (m, à plat) en dessous de laquelle « Me rappeler » apparaît (comme Decouvrir.PORTEE).
+const PORTEE := 2.0
+const TEXTURE_COCHE := preload("res://assets/kenney/ui-pack/icon_checkmark.png")
+const SHADER_POINT := preload("res://scripts/jeu/repere_point.gdshader")
+const SHADER_CERCLE := preload("res://scripts/jeu/repere_cercle.gdshader")
+## Couleurs des repères : à faire, à revoir (orange), fait (éteint).
+const COULEUR_A_FAIRE := Color(1.0, 0.82, 0.92, 0.95)
+const COULEUR_A_REVOIR := Color(1.0, 0.55, 0.12, 1.0)
+const COULEUR_FAIT := Color(1.0, 1.0, 1.0, 0.0)
+## Hauteur du point lumineux au-dessus de la cachette.
+const HAUTEUR_POINT := 0.3
+
+var numero := 0
+var liste: Dictionary = {}
+var interieur: Interieur
+## Les paquets (un par pièce) : indices dans liste.items, dans l'ordre du texte.
+var paquets: Array = []
+var paquet := 0
+## Une entrée par cachette du paquet : { cachette, nom, position, centre, elements: [indices],
+## zone: Area3D, coche: Sprite3D }.
+var cachettes: Array[Dictionary] = []
+## Éléments faits pendant la session : indice -> points (1, 0,5 ou 0).
+var faits := {}
+## Session (S de js/revision.js) : points, total, à retravailler (indices), partielle ?
+var points := 0.0
+var total := 0
+var justes := 0
+var a_revoir: Array = []
+var partiel := false
+var niveau_depart := 0
+var niveau_max := 0
+var devenue_ninja := false
+## Étoiles gagnées pendant la session (mots : à chaque mot su).
+var etoiles_gagnees := 0
+var finie := false
+## Le résultat de terminer() (pour l'écran de fin).
+var resultat := {}
+## Hasard des lettres montrées (createWordPattern() : le bloc caché commence au hasard).
+var alea := RandomNumberGenerator.new()
+
+var _points: MultiMeshInstance3D
+var _cercles: MultiMeshInstance3D
+var _zones: Array[Area3D] = []
+var _coches: Array[Sprite3D] = []
+
+
+## Prépare la session dans la maison `n` (liste lue par l'autoload Listes) ; `ids` : seulement ces
+## éléments (« Me rappeler ceux-là », session partielle).
+static func creer(piece: Interieur, n: int, l: Dictionary, ids: Array = []) -> SeRappeler:
+	var r := SeRappeler.new()
+	r.name = "SeRappeler"
+	r.numero = n
+	r.liste = l
+	r.interieur = piece
+	r.partiel = not ids.is_empty()
+	r.niveau_depart = Listes.niveau(n)
+	r.niveau_max = Listes.niveau_max(n)
+	r.alea.randomize()
+	r._preparer_paquets(ids)
+	r._construire_reperes()
+	r._ouvrir_paquet(0)
+	return r
+
+
+func type_liste() -> String:
+	return str(liste.get("type", ""))
+
+
+func total_paquet() -> int:
+	return paquets[paquet].size() if paquet < paquets.size() else 0
+
+
+func faits_paquet() -> int:
+	var n := 0
+	if paquet < paquets.size():
+		for i: int in paquets[paquet]:
+			if faits.has(i):
+				n += 1
+	return n
+
+
+func paquet_fait() -> bool:
+	return total_paquet() > 0 and faits_paquet() >= total_paquet()
+
+
+func id_de(i: int) -> int:
+	return int(liste["elements"][i]["id"])
+
+
+func boite_de(i: int) -> int:
+	return Listes.boite(numero, id_de(i))
+
+
+# --- Paquets et repères -------------------------------------------------------------
+
+## paquetsDe() : un paquet par pièce (cachettes 0 à 11, puis 12 à 23), dans l'ordre du texte.
+func _preparer_paquets(ids: Array) -> void:
+	var par_piece := {}
+	var elements: Array = liste.get("elements", [])
+	for i in elements.size():
+		if not ids.is_empty() and not ids.has(int(elements[i]["id"])):
+			continue
+		var piece := int(elements[i]["cachette"]) / Reglages.CACHETTES_PAR_PIECE
+		if not par_piece.has(piece):
+			par_piece[piece] = []
+		par_piece[piece].append(i)
+	var pieces := par_piece.keys()
+	pieces.sort()
+	paquets = []
+	for p in pieces:
+		paquets.append(par_piece[p])
+
+
+func _construire_reperes() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var matiere_point := ShaderMaterial.new()
+	matiere_point.shader = SHADER_POINT
+	matiere_point.render_priority = 10
+	quad.material = matiere_point
+	_points = MultiMeshInstance3D.new()
+	_points.name = "Points"
+	_points.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_points.multimesh = _multimesh(quad)
+	add_child(_points)
+	var disque := QuadMesh.new()
+	disque.size = Vector2(0.46, 0.46)
+	disque.orientation = PlaneMesh.FACE_Y
+	var matiere_cercle := ShaderMaterial.new()
+	matiere_cercle.shader = SHADER_CERCLE
+	disque.material = matiere_cercle
+	_cercles = MultiMeshInstance3D.new()
+	_cercles.name = "Cercles"
+	_cercles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cercles.multimesh = _multimesh(disque)
+	add_child(_cercles)
+
+
+func _multimesh(maillage: Mesh) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = maillage
+	return mm
+
+
+## Les cachettes du paquet `p` : repères, zones à toucher, coches.
+func _ouvrir_paquet(p: int) -> void:
+	paquet = p
+	for z in _zones:
+		z.queue_free()
+	for c in _coches:
+		c.queue_free()
+	_zones.clear()
+	_coches.clear()
+	cachettes.clear()
+	if p >= paquets.size():
+		return
+	var par_cachette := {}
+	for i: int in paquets[p]:
+		var c := int(liste["elements"][i]["cachette"]) % Reglages.CACHETTES_PAR_PIECE
+		if c >= interieur.cachettes.size():
+			continue
+		if not par_cachette.has(c):
+			par_cachette[c] = []
+		par_cachette[c].append(i)
+	var numeros := par_cachette.keys()
+	numeros.sort()
+	for c: int in numeros:
+		var info: Dictionary = interieur.cachettes[c]
+		var base: Vector3 = info["position"]
+		cachettes.append({"cachette": c, "nom": info["nom"], "position": base, "centre": base + Vector3(0, 0.12, 0),
+				"elements": par_cachette[c]})
+	_points.multimesh.instance_count = cachettes.size()
+	_cercles.multimesh.instance_count = cachettes.size()
+	for k in cachettes.size():
+		var c := cachettes[k]
+		var base: Vector3 = c["position"]
+		_points.multimesh.set_instance_transform(k, Transform3D(Basis(), base + Vector3(0, HAUTEUR_POINT, 0)))
+		_cercles.multimesh.set_instance_transform(k, Transform3D(Basis(), base + Vector3(0, 0.015, 0)))
+		var zone := Area3D.new()
+		zone.name = "Repere%d" % k
+		zone.collision_layer = MaisonExterieure.COUCHE_INTERACTIFS
+		zone.collision_mask = 0
+		zone.monitoring = false
+		zone.monitorable = false
+		zone.set_meta("cachette", k)
+		var forme := CollisionShape3D.new()
+		var sphere := SphereShape3D.new()
+		sphere.radius = 0.3
+		forme.shape = sphere
+		zone.add_child(forme)
+		zone.position = base + Vector3(0, 0.18, 0)
+		add_child(zone)
+		_zones.append(zone)
+		c["zone"] = zone
+		var coche := Sprite3D.new()
+		coche.name = "Coche%d" % k
+		coche.texture = TEXTURE_COCHE
+		coche.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		coche.pixel_size = 0.16 / TEXTURE_COCHE.get_width()
+		coche.shaded = false
+		coche.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		coche.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		coche.position = base + Vector3(0, 0.2, 0)
+		coche.visible = false
+		add_child(coche)
+		_coches.append(coche)
+		c["coche"] = coche
+	_mettre_a_jour_reperes()
+	compteur_change.emit(faits_paquet(), total_paquet())
+
+
+## L'état d'une cachette : "fait" (tous ses éléments faits), "a_revoir" (un élément à faire est
+## en boîte 1), "a_faire".
+func etat_cachette(k: int) -> String:
+	var a_faire := false
+	var orange := false
+	for i: int in cachettes[k]["elements"]:
+		if faits.has(i):
+			continue
+		a_faire = true
+		if boite_de(i) == Reglages.BOITE_A_REVOIR:
+			orange = true
+	if not a_faire:
+		return "fait"
+	return "a_revoir" if orange else "a_faire"
+
+
+## La couleur du repère de la cachette `k` (pour les tests et les captures).
+func couleur_repere(k: int) -> Color:
+	return cachettes[k].get("couleur", Color.TRANSPARENT)
+
+
+func _mettre_a_jour_reperes() -> void:
+	for k in cachettes.size():
+		var etat := etat_cachette(k)
+		var couleur := COULEUR_A_FAIRE
+		if etat == "fait":
+			couleur = COULEUR_FAIT
+		elif etat == "a_revoir":
+			couleur = COULEUR_A_REVOIR
+		cachettes[k]["couleur"] = couleur
+		_points.multimesh.set_instance_color(k, couleur)
+		_cercles.multimesh.set_instance_color(k, couleur)
+		(cachettes[k]["coche"] as Sprite3D).visible = etat == "fait"
+
+
+# --- Ce qui est proche -----------------------------------------------------------------
+
+## La cachette à se rappeler la plus proche de `p` (à plat), à moins de `portee`, qui a encore un
+## élément à faire : { "type": "rappel", "indice", "distance" }, ou {}.
+func cible_proche(p: Vector3, portee := PORTEE, devant := Vector3.ZERO) -> Dictionary:
+	var meilleure := {}
+	var meilleur_score := INF
+	for k in cachettes.size():
+		if etat_cachette(k) == "fait":
+			continue
+		var cible: Vector3 = cachettes[k]["centre"]
+		var d := Vector2(p.x, p.z).distance_to(Vector2(cible.x, cible.z))
+		if d >= portee:
+			continue
+		var score := d
+		if devant != Vector3.ZERO and d > 0.01:
+			var vers := Vector2(cible.x - p.x, cible.z - p.z).normalized()
+			score = d * (1.25 - 0.5 * maxf(0.0, vers.dot(Vector2(devant.x, devant.z).normalized())))
+		if score < meilleur_score:
+			meilleur_score = score
+			meilleure = {"type": "rappel", "indice": k, "distance": d}
+	return meilleure
+
+
+## Les cibles à toucher (cachettes qui ont encore un élément à faire), pour la sélection en
+## espace écran : [{ "type": "cachette", "indice", "position" }].
+func cibles() -> Array:
+	var resultat: Array = []
+	for k in cachettes.size():
+		if etat_cachette(k) != "fait":
+			resultat.append({"type": "cachette", "indice": k, "position": cachettes[k]["centre"]})
+	return resultat
+
+
+## L'élément à se rappeler sur la cachette `k` : le premier pas encore fait, ou -1.
+func element_a_montrer(k: int) -> int:
+	if k < 0 or k >= cachettes.size():
+		return -1
+	for i: int in cachettes[k]["elements"]:
+		if not faits.has(i):
+			return i
+	return -1
+
+
+## L'indice de lettres d'un mot (ou d'une traduction) pour l'élément `i`, au niveau de la session.
+func motif(i: int) -> Dictionary:
+	var item: Dictionary = liste["items"][i]
+	var mot := str(item.get("vers", "")) if type_liste() == "langue" else str(item.get("mot", ""))
+	return ReglesRappel.motif_mot(mot, niveau_depart, niveau_max, alea)
+
+
+# --- Verdict ------------------------------------------------------------------------------
+
+## verdict() : elle a donné `points` (1, 0,5 ou 0) pour l'élément `i`. La boîte change et la
+## sauvegarde est écrite tout de suite. Renvoie { boite, etoiles (gagnées tout de suite) } ou {}.
+func verdict(i: int, pts: float) -> Dictionary:
+	if faits.has(i) or finie:
+		return {}
+	var id := id_de(i)
+	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(numero, id), pts)
+	if Listes.regler_boite(numero, id, boite):
+		devenue_ninja = true
+	points += pts
+	total += 1
+	var gain := 0
+	if pts >= 1.0:
+		justes += 1
+		if type_liste() != "revision":
+			# starsPerWord() : chaque mot su rapporte 1 étoile, plus le niveau de la liste.
+			gain = ReglesRappel.etoiles_par_mot(niveau_depart)
+			etoiles_gagnees += gain
+			Sauvegarde.ajouter_etoiles(gain)
+	else:
+		a_revoir.append(i)
+	faits[i] = pts
+	_mettre_a_jour_reperes()
+	compteur_change.emit(faits_paquet(), total_paquet())
+	return {"boite": boite, "etoiles": gain}
+
+
+## paquetFini() : passe au paquet suivant s'il y en a un. Vrai si un nouveau paquet commence.
+func paquet_suivant() -> bool:
+	if paquet + 1 < paquets.size():
+		_ouvrir_paquet(paquet + 1)
+		return true
+	return false
+
+
+func tout_fait() -> bool:
+	return paquet_fait() and paquet + 1 >= paquets.size()
+
+
+## finRappel() / showResultsScreen() : étoiles, niveau (80 % sur toute la liste, jamais en
+## session partielle), meuble offert pour un niveau gagné, coffre rare pour Ninja (et, pour les
+## mots, pour une session sans faute). Tout est sauvegardé. Renvoie le résultat pour l'écran de fin :
+## { type, points, total, etoiles, monte, ninja, devenue_ninja, ligne_niveau, sous_titre, meuble,
+##   coffre ({ etoiles, objet } ou {}), a_retravailler: [textes], parfait, partiel }.
+func terminer() -> Dictionary:
+	if finie:
+		return resultat
+	finie = true
+	var r := {"type": type_liste(), "points": points, "total": total, "partiel": partiel, "meuble": "", "coffre": {},
+			"a_retravailler": textes_a_retravailler(), "parfait": is_equal_approx(points, float(total))}
+	var fin: Dictionary
+	if type_liste() == "revision":
+		fin = ReglesRappel.fin_rappel(niveau_depart, points, total, partiel, devenue_ninja)
+		if fin["niveau_a_enregistrer"] >= 0:
+			Listes.regler_niveau(numero, fin["niveau_a_enregistrer"], fin["niveau_a_enregistrer"] >= ReglesRappel.NINJA_REVISION)
+		Sauvegarde.ajouter_etoiles(fin["etoiles"])
+		etoiles_gagnees += fin["etoiles"]
+		r["ligne_niveau"] = ReglesRappel.texte_niveau_revision(fin, niveau_depart, partiel)
+		r["sous_titre"] = ReglesRappel.sous_titre_niveau_revision(fin["apres"]) if fin["monte"] else ""
+		r["devenue_ninja"] = fin["coffre_rare"]
+	else:
+		fin = ReglesRappel.fin_mots(niveau_depart, niveau_max, justes, total, partiel)
+		if fin["monte"]:
+			Listes.regler_niveau(numero, fin["apres"])
+		if fin["bonus"] > 0:
+			Sauvegarde.ajouter_etoiles(fin["bonus"])
+			etoiles_gagnees += fin["bonus"]
+		r["ligne_niveau"] = ReglesRappel.texte_niveau_mots(fin, niveau_depart, niveau_max, partiel)
+		r["sous_titre"] = ReglesRappel.sous_titre_niveau_mots(fin["apres"], niveau_max) if fin["monte"] else ""
+		r["devenue_ninja"] = fin["devenu_ninja"]
+	r["monte"] = fin["monte"]
+	r["ninja"] = fin["ninja"]
+	r["apres"] = fin["apres"]
+	if fin["monte"]:
+		r["meuble"] = Sauvegarde.gagner_meuble_niveau()
+	if fin["coffre_rare"]:
+		r["coffre"] = Sauvegarde.ouvrir_coffre_rare()
+		etoiles_gagnees += int(r["coffre"]["etoiles"])
+	r["etoiles"] = etoiles_gagnees
+	Sauvegarde.rappel_fini(numero)
+	resultat = r
+	return r
+
+
+## Les éléments à retravailler, en texte (resultats() de js/revision.js).
+func textes_a_retravailler() -> Array:
+	var textes: Array = []
+	for i: int in a_revoir:
+		var it: Dictionary = liste["items"][i]
+		match type_liste():
+			"mots":
+				textes.append({"titre": str(it.get("mot", "")), "detail": ""})
+			"langue":
+				textes.append({"titre": str(it.get("de", "")), "detail": "Réponse : %s" % it.get("vers", "")})
+			_:
+				if it.get("kind") == "lecon":
+					var titre := str(it.get("titre", "")) if it.get("titre") != null else ""
+					var texte := str(it.get("texte", "")) if it.get("texte") != null else ""
+					var nom := titre if titre != "" else ReglesRappel.resume(texte, 8)
+					textes.append({"titre": nom if nom != "" else "Image", "detail": ""})
+				else:
+					textes.append({"titre": str(it.get("q", "")), "detail": "Réponse : %s" % it.get("a", "")})
+	return textes

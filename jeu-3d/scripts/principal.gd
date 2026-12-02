@@ -2,7 +2,7 @@ extends Node3D
 ## Scène principale : le village, la joueuse, la caméra et l'interface.
 ## Les nœuds de base sont déclarés dans scenes/principal.tscn ; ici on les relie entre eux,
 ## et on gère l'entrée et la sortie des maisons (étape 2) :
-## - près d'une porte (moins de 1,8 m), un gros bouton « 🚪 Entrer » apparaît ; toucher la porte
+## - près d'une porte (moins de 1,8 m), un gros bouton « Entrer » apparaît ; toucher la porte
 ##   (rayon depuis la caméra) marche aussi ;
 ## - entrer : fondu au noir (0,4 s), le village est retiré de l'arbre de scène (gardé en mémoire),
 ##   l'intérieur est construit depuis donnees/maisons/maison_N.cfg ;
@@ -19,6 +19,13 @@ extends Node3D
 ## touchant ou par « Regarder » à moins de 1,5 m. Chaque carte (CarteDecouverte) fige le monde :
 ## get_tree().paused = true, joystick masqué ; seules les cartes tournent (PROCESS_MODE_ALWAYS).
 ## Les textes des boutons sont sans emoji : l'iPad ne les affiche pas avec la police du jeu.
+##
+## Étape 5 : « Se rappeler » (SeRappeler : repères doux sur les cachettes, CarteRappel, fin de
+## session), « Me rappeler ceux-là » (seulement les éléments à revoir) et « Le coffre » (Coffre
+## dans la pièce, JeuCoffre : QCM et paires). Même pause du monde (figer()).
+## Toucher une cible (objet, repère, tableau, coffre) se fait en espace écran : la cible active
+## projetée la plus proche du doigt, à moins de RAYON_TOUCHER, même si un meuble ou la joueuse la
+## cache (retour de Damien sur l'iPad) ; le gros bouton apparaît à 2 m d'une cible, sans la voir.
 
 signal lieu_change(numero: int)
 
@@ -28,8 +35,11 @@ const DISTANCE_PORTE := 1.8
 ## Distance (m) au-delà de laquelle toucher une porte ne fait rien.
 const PORTEE_TOUCHER := 8.0
 ## Caméra dehors et dedans (dedans : plus proche, et sans collision grâce aux murs « maison de poupée »).
-const CAMERA_DEHORS := {"distance": 3.8, "masque": 1}
-const CAMERA_DEDANS := {"distance": 3.4, "masque": 0}
+## Le zoom (pincement à deux doigts) a ses bornes et sa valeur mémorisée (Sauvegarde) dehors et dedans.
+const CAMERA_DEHORS := {"distance": 3.8, "masque": 1, "min": 2.5, "max": 7.0, "reglage": "camera_dehors"}
+const CAMERA_DEDANS := {"distance": 3.4, "masque": 0, "min": 2.0, "max": 4.5, "reglage": "camera_dedans"}
+## Rayon (unités d'interface, base 1180 × 820) autour du doigt où une cible est prise.
+const RAYON_TOUCHER := 90.0
 
 @onready var joueuse: Joueuse = $Joueuse
 @onready var camera: CameraSuivi = $CameraSuivi
@@ -54,6 +64,17 @@ var choix_porte: ChoixPorte
 var decouvrir: Decouvrir
 var carte: CarteDecouverte
 var compteur_vus: Label
+## Étape 5 : la session « Se rappeler » en cours (ou null), sa carte ; le coffre et ses jeux.
+var rappel: SeRappeler
+var carte_rappel: CarteRappel
+var coffre: Coffre
+var jeu_coffre: JeuCoffre
+## Le mode de la visite : "", « decouvrir », « rappel », « coffre ».
+var mode_maison := ""
+## L'élément de la carte de rappel ouverte (indice dans la liste), ou -1.
+var _element_rappel := -1
+## Les éléments de « Me rappeler ceux-là » (identifiants), vide pour une session complète.
+var _ids_rappel: Array = []
 ## Captures et mesure du budget : toutes les places de tableaux reçoivent une image.
 var tableaux_demo := false
 
@@ -63,6 +84,7 @@ var _cible := {}
 ## Le tableau proche (indice dans `decouvrir.tableaux`), ou -1.
 var _tableau := -1
 var _fondu: ColorRect
+var _reglage_camera := CAMERA_DEHORS
 var _touchers := {}
 
 
@@ -75,6 +97,8 @@ func _ready() -> void:
 	joueuse.camera = camera
 	_placer(village.depart, deg_to_rad(village.regard_depart))
 	camera.definir_cible(joueuse)
+	_regler_camera(CAMERA_DEHORS)
+	camera.distance_reglee.connect(func(d: float) -> void: Sauvegarde.regler(_reglage_camera["reglage"], snappedf(d, 0.01)))
 	sons_pas = SonsPas.new()
 	sons_pas.name = "SonsPas"
 	joueuse.add_child(sons_pas)
@@ -105,13 +129,16 @@ func demander_entree(numero: int) -> void:
 
 func _choix_fait(mode: String) -> void:
 	figer(false)
-	if mode != "":
+	if mode == "rappel_revoir":
+		entrer(choix_porte.maison, "rappel", Listes.a_revoir(choix_porte.maison))
+	elif mode != "":
 		entrer(choix_porte.maison, mode)
 
 
 ## Entre dans la maison `numero` (avec un fondu). Sans effet pendant une transition.
-## `mode` : "" (une simple visite) ou « decouvrir » (les objets à trouver de la liste).
-func entrer(numero: int, mode := "") -> void:
+## `mode` : "" (une simple visite), « decouvrir » (les objets à trouver de la liste), « rappel »
+## (se rappeler ; `ids` : seulement ces éléments) ou « coffre » (le coffre et ses jeux).
+func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
 	var nouvel_interieur := Interieur.creer(numero)
@@ -124,11 +151,20 @@ func entrer(numero: int, mode := "") -> void:
 	add_child(interieur)
 	move_child(interieur, 0)
 	maison_actuelle = numero
-	if mode == "decouvrir" and Listes.liste_de_maison(numero) != null:
-		decouvrir = Decouvrir.creer(interieur, numero, Listes.liste_de_maison(numero), tableaux_demo)
+	var l = Listes.liste_de_maison(numero)
+	mode_maison = mode if l != null else ""
+	if mode_maison == "decouvrir":
+		decouvrir = Decouvrir.creer(interieur, numero, l, tableaux_demo)
 		interieur.add_child(decouvrir)
 		decouvrir.compteur_change.connect(_afficher_compteur)
 		_afficher_compteur(0, decouvrir.total())
+	elif mode_maison == "rappel":
+		_ids_rappel = ids
+		_commencer_rappel()
+	elif mode_maison == "coffre":
+		var place := interieur.place_coffre()
+		coffre = Coffre.creer(Transform3D(Basis(Vector3.UP, place["angle"]), place["position"]))
+		interieur.add_child(coffre)
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
 	sons_pas.surface = "bois"
@@ -149,6 +185,9 @@ func sortir() -> void:
 	interieur.queue_free()
 	interieur = null
 	decouvrir = null
+	rappel = null
+	coffre = null
+	mode_maison = ""
 	compteur_vus.visible = false
 	add_child(village)
 	move_child(village, 0)
@@ -175,7 +214,10 @@ func _placer(point: Vector3, angle: float) -> void:
 
 
 func _regler_camera(reglage: Dictionary) -> void:
-	camera.distance = reglage["distance"]
+	_reglage_camera = reglage
+	camera.distance_min = reglage["min"]
+	camera.distance_max = reglage["max"]
+	camera.distance = clampf(float(Sauvegarde.reglage(reglage["reglage"], reglage["distance"])), reglage["min"], reglage["max"])
 	camera.bras.collision_mask = reglage["masque"]
 	camera.placer_immediatement()
 
@@ -224,10 +266,17 @@ func cible_proche() -> Dictionary:
 		var p: Vector3 = interieur.point_porte if proche == -1 else village.maison(proche).point_porte()
 		cible = {"type": "porte", "valeur": proche}
 		distance = _distance_sol(joueuse.global_position, p)
+	var c := {}
 	if decouvrir:
-		var c := decouvrir.cible_proche(joueuse.global_position, Decouvrir.PORTEE, joueuse.global_basis.z)
-		if not c.is_empty() and c["distance"] < distance:
-			cible = {"type": c["type"], "valeur": c["indice"]}
+		c = decouvrir.cible_proche(joueuse.global_position, Decouvrir.PORTEE, joueuse.global_basis.z)
+	elif rappel:
+		c = rappel.cible_proche(joueuse.global_position, SeRappeler.PORTEE, joueuse.global_basis.z)
+	elif coffre:
+		var d := _distance_sol(joueuse.global_position, coffre.centre())
+		if d < Coffre.PORTEE:
+			c = {"type": "coffre", "indice": 0, "distance": d}
+	if not c.is_empty() and c["distance"] < distance:
+		cible = {"type": c["type"], "valeur": c["indice"]}
 	return cible
 
 
@@ -247,6 +296,12 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"cachette":
 			bouton_action.text = "Regarder"
 			bouton_action.icon = StyleJeu.icone_png("search")
+		"rappel":
+			bouton_action.text = "Me rappeler"
+			bouton_action.icon = StyleJeu.icone_png("search")
+		"coffre":
+			bouton_action.text = "Ouvrir le coffre"
+			bouton_action.icon = StyleJeu.icone_png("star")
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 
 
@@ -257,8 +312,10 @@ func _action() -> void:
 				sortir()
 			else:
 				demander_entree(_cible["valeur"])
-		"cachette":
+		"cachette", "rappel":
 			regarder_cachette(_cible["valeur"])
+		"coffre":
+			ouvrir_coffre()
 
 
 # --- Découvrir : figer le monde, cartes --------------------------------------------------
@@ -278,7 +335,11 @@ func figer(oui: bool) -> void:
 
 
 ## Regarde l'objet de la cachette `k` (indice dans decouvrir.cachettes) : fige le monde, ouvre la carte.
+## En mode « Se rappeler », ouvre la carte de rappel de la cachette `k` (rappel.cachettes).
 func regarder_cachette(k: int) -> void:
+	if rappel:
+		rappeler_cachette(k)
+		return
 	if decouvrir == null or carte.est_ouverte() or en_transition:
 		return
 	var i := decouvrir.element_a_montrer(k)
@@ -305,8 +366,69 @@ func _carte_fermee() -> void:
 
 
 func _afficher_compteur(vus: int, total: int) -> void:
-	compteur_vus.visible = decouvrir != null
-	compteur_vus.text = "Vus %d/%d" % [vus, total]
+	compteur_vus.visible = decouvrir != null or rappel != null
+	compteur_vus.text = ("Fait %d/%d" if rappel else "Vus %d/%d") % [vus, total]
+
+
+# --- Se rappeler (étape 5) -----------------------------------------------------------------
+
+func _commencer_rappel() -> void:
+	if rappel:
+		rappel.queue_free()
+	var l = Listes.liste_de_maison(maison_actuelle)
+	rappel = SeRappeler.creer(interieur, maison_actuelle, l, _ids_rappel)
+	interieur.add_child(rappel)
+	rappel.compteur_change.connect(_afficher_compteur)
+	_afficher_compteur(rappel.faits_paquet(), rappel.total_paquet())
+
+
+## Ouvre la carte de rappel de la cachette `k` : fige le monde.
+func rappeler_cachette(k: int) -> void:
+	if rappel == null or carte_rappel.est_ouverte() or en_transition:
+		return
+	var i := rappel.element_a_montrer(k)
+	if i < 0:
+		return
+	_element_rappel = i
+	figer(true)
+	var motif := rappel.motif(i) if rappel.type_liste() != "revision" else {}
+	carte_rappel.ouvrir_rappel(rappel.liste, i, rappel.cachettes[k]["nom"], rappel.niveau_depart, motif)
+
+
+## Elle s'est évaluée : la boîte change (sauvegardée tout de suite) ; à la fin du paquet, le
+## suivant, ou l'écran de fin.
+func _verdict_rappel(points: float) -> void:
+	if rappel == null or _element_rappel < 0:
+		figer(false)
+		return
+	rappel.verdict(_element_rappel, points)
+	_element_rappel = -1
+	if rappel.paquet_fait() and not rappel.paquet_suivant():
+		var r := rappel.terminer()
+		carte_rappel.ouvrir_resultats(r, str(rappel.liste.get("nom", "")))
+		return
+	figer(false)
+
+
+func _carte_rappel_fermee() -> void:
+	_element_rappel = -1
+	figer(false)
+
+
+func _rejouer_rappel() -> void:
+	if rappel and maison_actuelle != 0:
+		_ids_rappel = []
+		_commencer_rappel()
+	figer(false)
+
+
+# --- Le coffre (étape 5) ------------------------------------------------------------------
+
+func ouvrir_coffre() -> void:
+	if coffre == null or jeu_coffre.est_ouvert() or en_transition:
+		return
+	figer(true)
+	jeu_coffre.ouvrir(maison_actuelle, Listes.liste_de_maison(maison_actuelle))
 
 
 func _unhandled_input(evenement: InputEvent) -> void:
@@ -324,10 +446,67 @@ func _unhandled_input(evenement: InputEvent) -> void:
 		toucher_ecran(evenement.position)
 
 
-## Lance un rayon depuis la caméra : toucher une porte fait entrer ou sortir.
+## Les cibles qu'on peut toucher dans la pièce : [{ type, indice, position (monde) }].
+func cibles_actives() -> Array:
+	var cibles: Array = []
+	if interieur == null:
+		return cibles
+	if decouvrir:
+		cibles = decouvrir.cibles()
+	elif rappel:
+		cibles = rappel.cibles()
+	elif coffre:
+		cibles = [{"type": "coffre", "indice": 0, "position": coffre.centre()}]
+	for c: Dictionary in cibles:
+		c["position"] = interieur.global_transform * (c["position"] as Vector3)
+	return cibles
+
+
+## La cible projetée à l'écran la plus proche de `position_ecran`, à moins de RAYON_TOUCHER
+## (ramené à l'échelle de l'écran), même cachée par un meuble ; à égalité (8 px), la plus proche
+## de la joueuse. {} s'il n'y en a pas.
+func cible_au_toucher(position_ecran: Vector2) -> Dictionary:
+	var cam := camera.camera
+	var ecran := get_viewport().get_visible_rect()
+	var rayon := RAYON_TOUCHER * ecran.size.y / 820.0
+	var meilleure := {}
+	var meilleur_ecart := INF
+	var meilleure_distance := INF
+	for c: Dictionary in cibles_actives():
+		var p: Vector3 = c["position"]
+		if cam.is_position_behind(p):
+			continue
+		var projete := cam.unproject_position(p)
+		if not ecran.has_point(projete):
+			continue
+		var ecart := projete.distance_to(position_ecran)
+		if ecart > rayon:
+			continue
+		var distance := joueuse.global_position.distance_to(p)
+		if ecart < meilleur_ecart - 8.0 or (absf(ecart - meilleur_ecart) <= 8.0 and distance < meilleure_distance):
+			meilleure = c
+			meilleur_ecart = ecart
+			meilleure_distance = distance
+	return meilleure
+
+
+## Toucher l'écran : d'abord une cible de la pièce (en espace écran, cible_au_toucher()), sinon un
+## rayon depuis la caméra : toucher une porte fait entrer ou sortir.
 func toucher_ecran(position_ecran: Vector2) -> bool:
 	if en_transition:
 		return false
+	var choisie := cible_au_toucher(position_ecran)
+	if not choisie.is_empty():
+		if _distance_sol(joueuse.global_position, choisie["position"]) > PORTEE_TOUCHER:
+			return false
+		match choisie["type"]:
+			"tableau":
+				regarder_tableau(choisie["indice"])
+			"coffre":
+				ouvrir_coffre()
+			_:
+				regarder_cachette(choisie["indice"])
+		return true
 	var cam := camera.camera
 	var origine := cam.project_ray_origin(position_ecran)
 	var fin := origine + cam.project_ray_normal(position_ecran) * 60.0
@@ -431,6 +610,16 @@ func _creer_interface() -> void:
 	carte.name = "CarteDecouverte"
 	add_child(carte)
 	carte.fermee.connect(_carte_fermee)
+	carte_rappel = CarteRappel.new()
+	carte_rappel.name = "CarteRappel"
+	add_child(carte_rappel)
+	carte_rappel.verdict_donne.connect(_verdict_rappel)
+	carte_rappel.fermee.connect(_carte_rappel_fermee)
+	carte_rappel.rejouer_demande.connect(_rejouer_rappel)
+	jeu_coffre = JeuCoffre.new()
+	jeu_coffre.name = "JeuCoffre"
+	add_child(jeu_coffre)
+	jeu_coffre.fermee.connect(func() -> void: figer(false))
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)

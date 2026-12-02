@@ -131,7 +131,7 @@ func test_aides_de_l_editeur() -> void:
 	verifier(FormatRevision.apercu([])["entete"] == "0 question · 0 leçon", "aperçu vide")
 	# swapLangs() et renderLangLabel()
 	verifier(FormatLangue.inverser("cat = le chat\nx | y = z\nseul\na = b = c") == "le chat = cat\ny = z | x\nseul\na = b = c", "lignes inversées")
-	verifier(FormatLangue.consigne("en", "fr") == "Une ligne par mot : 🇬🇧 mot en anglais = 🇫🇷 mot en français", "consigne de langue")
+	verifier(FormatLangue.consigne("en", "fr") == "Une ligne par mot : mot en anglais = mot en français", "consigne de langue")
 
 
 func test_consigne_pour_ia_mot_pour_mot() -> void:

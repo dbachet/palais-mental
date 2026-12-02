@@ -1,31 +1,48 @@
 extends Node
-## Autoload « Sauvegarde » : ce que la joueuse a gagné (étape 4, version minimale ; PLAN §4).
+## Autoload « Sauvegarde » : tout ce que la joueuse a gagné et appris, dans un seul fichier
+## (PLAN §4, étape 5).
 ##
-## Fichier : user://sauvegarde.json, écrit de façon atomique (fichier temporaire, puis renommage),
-## avec un numéro de schéma. L'étape 5 ajoutera les copies tournantes (.1, .2, .3) et les migrations.
+## Fichier : user://sauvegarde.json. Chaque modification est écrite tout de suite :
+## 1. le contenu est écrit dans « sauvegarde.json.tmp » ;
+## 2. les copies tournent : .2 -> .3, .1 -> .2, puis le fichier actuel est copié en .1 ;
+## 3. le fichier temporaire est renommé en sauvegarde.json (un renommage ne laisse jamais un
+##    fichier à moitié écrit).
+## Une coupure pendant l'écriture laisse donc toujours le fichier principal (ancien ou nouveau)
+## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
+## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 1 :
+## Schéma 2 :
 ##   {
-##     "schema": 1,
+##     "schema": 2,
 ##     "etoiles": 0,                                  étoiles gagnées (dépensées à l'atelier, étape 6)
-##     "sac": { "cupcake": 2, … },                    objets du Food Kit trouvés : identifiant -> quantité
-##     "vus": { "1": [3, 5, …], … },                  éléments déjà vus une fois, par maison (identifiants
-##                                                    de ProgressionListes)
+##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
+##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
+##     "vus": { "1": [3, 5, …], … },                  éléments déjà vus une fois, par maison
 ##     "objets": { "1": { "3": "cupcake", … }, … },   l'objet à trouver de chaque élément (stable)
 ##     "decouvertes": { "1": 2, … },                  visites « Découvrir » terminées, par maison
-##     "reglages": { "vitesse_lettres": 1.5 }         réglages mémorisés (curseur de vitesse des lettres)
+##     "rappels": { "1": 3, … },                      sessions « Se rappeler » terminées, par maison
+##     "coffres_rares": 0,                            coffres rares ouverts
+##     "reglages": { "vitesse_lettres": 1.5 },        réglages mémorisés
+##     "listes": { "1": {                             progression des listes (ProgressionListes)
+##         "type": "revision", "prochain_id": 13,
+##         "niveau": 0, "ninja": false,               niveau de la liste (jamais de descente)
+##         "elements": [{ "id", "cachette", "boite", "cle" }] } }
 ##   }
+## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
-## Pourquoi user://progression_listes.json (étape 3) reste à part : il décrit les listes elles-mêmes
-## (identifiants stables, cachettes, boîtes) et il est recalculé par l'autoload Listes à chaque
-## changement de liste. Ce fichier-ci ne garde que les gains de la joueuse, rangés par (maison,
-## identifiant d'élément) : les deux se retrouvent par l'identifiant, qui ne change jamais. L'étape 5
-## pourra les réunir dans un même fichier par une migration (schéma 2) sans rien perdre.
+## Migration du schéma 1 (étape 4) : les clés nouvelles sont ajoutées ; la progression des listes,
+## qui était dans user://progression_listes.json (étape 3), est reprise par l'autoload Listes
+## (Listes.demarrer()), puis l'ancien fichier est renommé en .migre (gardé par sécurité).
+## Pourquoi un seul fichier : une session « Se rappeler » change à la fois les boîtes, le niveau,
+## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
 signal etoiles_changees(total: int)
+## Émis après chaque relecture (changement de fichier dans les tests) : l'autoload Listes s'y raccroche.
+signal rechargee
 
-const SCHEMA := 1
+const SCHEMA := 2
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
+const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
 const VITESSE_LETTRES_DEFAUT := 1.5
 
@@ -33,6 +50,12 @@ const VITESSE_LETTRES_DEFAUT := 1.5
 var demarrage_auto := true
 var chemin := CHEMIN_DEFAUT
 var donnees := {}
+## D'où vient la dernière lecture : "neuf", "principal", "copie 1", "copie 2", "copie 3".
+var origine := "neuf"
+## Schéma lu dans le fichier avant migration (0 : pas de fichier).
+var schema_lu := 0
+## Tests : coupe l'écriture après le fichier temporaire (simule une coupure de courant).
+var couper_avant_renommage := false
 
 
 func _ready() -> void:
@@ -44,8 +67,8 @@ func _ready() -> void:
 
 
 static func vide() -> Dictionary:
-	return {"schema": SCHEMA, "etoiles": 0, "sac": {}, "vus": {}, "objets": {}, "decouvertes": {},
-			"reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT}}
+	return {"schema": SCHEMA, "etoiles": 0, "sac": {}, "meubles": {}, "vus": {}, "objets": {}, "decouvertes": {},
+			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT}, "listes": {}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -54,19 +77,57 @@ func utiliser(chemin_fichier: String) -> void:
 	charger()
 
 
-## Relit le fichier. Absent ou illisible : une sauvegarde vide (le fichier illisible est gardé à côté).
+static func chemin_copie(principal: String, k: int) -> String:
+	return "%s.%d" % [principal, k]
+
+
+## Relit le fichier ; illisible : la copie la plus récente qui se lit ; rien : une sauvegarde vide.
 func charger() -> void:
 	donnees = vide()
-	if not FileAccess.file_exists(chemin):
-		return
+	origine = "neuf"
+	schema_lu = 0
+	var candidats := [chemin]
+	for k in range(1, COPIES + 1):
+		candidats.append(chemin_copie(chemin, k))
+	for i in candidats.size():
+		var fichier: String = candidats[i]
+		if not FileAccess.file_exists(fichier):
+			continue
+		var lu = lire_fichier(fichier)
+		if lu == null:
+			push_warning("Sauvegarde illisible : %s (gardée en .illisible)" % fichier)
+			DirAccess.copy_absolute(fichier, fichier + ".illisible")
+			if i == 0:
+				# Le principal abîmé ne doit pas devenir la copie .1 à la prochaine écriture.
+				DirAccess.remove_absolute(fichier)
+			continue
+		_adopter(lu)
+		origine = "principal" if i == 0 else "copie %d" % i
+		if i > 0:
+			push_warning("Sauvegarde : reprise depuis %s" % fichier)
+			enregistrer()
+		break
+	rechargee.emit()
+
+
+## Le contenu d'un fichier de sauvegarde (Dictionary avec un schéma), ou null s'il est illisible.
+static func lire_fichier(fichier: String) -> Variant:
+	var octets := FileAccess.get_file_as_bytes(fichier)
+	if octets.is_empty():
+		return null
 	# JSON.new().parse() plutôt que JSON.parse_string() : un fichier abîmé n'écrit pas d'erreur.
 	var json := JSON.new()
-	var lu = json.data if json.parse(FileAccess.get_file_as_string(chemin)) == OK else null
-	if not lu is Dictionary:
-		push_warning("Sauvegarde illisible : %s (copiée en .illisible, on repart de zéro)" % chemin)
-		DirAccess.copy_absolute(chemin, chemin + ".illisible")
-		return
-	donnees["schema"] = int(lu.get("schema", SCHEMA))
+	if json.parse(octets.get_string_from_utf8()) != OK:
+		return null
+	var lu = json.data
+	if not lu is Dictionary or not lu.has("schema"):
+		return null
+	return lu
+
+
+## Reprend un contenu lu (de n'importe quel schéma connu), en le migrant au schéma actuel.
+func _adopter(lu: Dictionary) -> void:
+	schema_lu = int(lu.get("schema", 1))
 	donnees["etoiles"] = maxi(0, int(lu.get("etoiles", 0)))
 	for objet: String in _dico(lu.get("sac")):
 		donnees["sac"][objet] = int(lu["sac"][objet])
@@ -83,11 +144,52 @@ func charger() -> void:
 		donnees["decouvertes"][maison] = int(lu["decouvertes"][maison])
 	for nom: String in _dico(lu.get("reglages")):
 		donnees["reglages"][nom] = lu["reglages"][nom]
+	# Schéma 2.
+	for meuble: String in _dico(lu.get("meubles")):
+		donnees["meubles"][meuble] = int(lu["meubles"][meuble])
+	for maison: String in _dico(lu.get("rappels")):
+		donnees["rappels"][maison] = int(lu["rappels"][maison])
+	donnees["coffres_rares"] = int(lu.get("coffres_rares", 0))
+	donnees["listes"] = listes_propres(_dico(lu.get("listes")))
+	donnees["schema"] = SCHEMA
 
 
-## Écrit le fichier (atomique). Vrai si tout s'est bien passé.
+## La progression des listes, relue proprement (types JSON -> entiers et booléens).
+static func listes_propres(brutes: Dictionary) -> Dictionary:
+	var propres := {}
+	for cle: String in brutes:
+		var m = brutes[cle]
+		if not m is Dictionary:
+			continue
+		var elements: Array = []
+		for e in m.get("elements", []):
+			if e is Dictionary:
+				elements.append({"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
+						"boite": clampi(int(e.get("boite", 0)), 0, Reglages.BOITE_MAITRISEE), "cle": e.get("cle", {})})
+		propres[cle] = {"type": str(m.get("type", "")), "prochain_id": int(m.get("prochain_id", 1)),
+				"niveau": maxi(0, int(m.get("niveau", 0))), "ninja": bool(m.get("ninja", false)), "elements": elements}
+	return propres
+
+
+## Écrit le fichier (temporaire, copies tournantes, renommage). Vrai si tout s'est bien passé.
 func enregistrer() -> bool:
-	var ok := ProgressionListes.ecrire_atomique(chemin, JSON.stringify(donnees, "\t").to_utf8_buffer())
+	var octets := JSON.stringify(donnees, "\t").to_utf8_buffer()
+	var temporaire := chemin + ".tmp"
+	DirAccess.make_dir_recursive_absolute(chemin.get_base_dir())
+	var f := FileAccess.open(temporaire, FileAccess.WRITE)
+	if f == null:
+		push_warning("Sauvegarde : écriture impossible (%s)" % temporaire)
+		return false
+	f.store_buffer(octets)
+	f.close()
+	if couper_avant_renommage:
+		return false
+	if FileAccess.file_exists(chemin):
+		for k in range(COPIES, 1, -1):
+			if FileAccess.file_exists(chemin_copie(chemin, k - 1)):
+				DirAccess.rename_absolute(chemin_copie(chemin, k - 1), chemin_copie(chemin, k))
+		DirAccess.copy_absolute(chemin, chemin_copie(chemin, 1))
+	var ok := DirAccess.rename_absolute(temporaire, chemin) == OK
 	if not ok:
 		push_warning("Sauvegarde : écriture impossible (%s)" % chemin)
 	return ok
@@ -100,12 +202,14 @@ func etoiles() -> int:
 
 
 func ajouter_etoiles(n: int) -> void:
+	if n == 0:
+		return
 	donnees["etoiles"] = etoiles() + n
 	enregistrer()
 	etoiles_changees.emit(etoiles())
 
 
-# --- Sac -----------------------------------------------------------------------------
+# --- Sac et meubles ---------------------------------------------------------------------
 
 func quantite(objet: String) -> int:
 	return int(donnees["sac"].get(objet, 0))
@@ -114,6 +218,48 @@ func quantite(objet: String) -> int:
 func ajouter_au_sac(objet: String, n := 1) -> void:
 	donnees["sac"][objet] = quantite(objet) + n
 	enregistrer()
+
+
+func nombre_meubles(meuble: String) -> int:
+	return int(donnees["meubles"].get(meuble, 0))
+
+
+func ajouter_meuble(meuble: String) -> void:
+	donnees["meubles"][meuble] = nombre_meubles(meuble) + 1
+	enregistrer()
+
+
+## gagnerMeubleNiveau() : un meuble offert pour un niveau gagné, un qu'elle n'a pas encore si
+## possible ; il va dans le sac des meubles. Renvoie son identifiant.
+func gagner_meuble_niveau(alea: RandomNumberGenerator = null) -> String:
+	var formes := Recompenses.MEUBLES.keys()
+	formes.sort()
+	var nouveaux := formes.filter(func(f: String) -> bool: return nombre_meubles(f) == 0)
+	var pool: Array = nouveaux if not nouveaux.is_empty() else formes
+	var g := alea if alea else RandomNumberGenerator.new()
+	if alea == null:
+		g.randomize()
+	var forme: String = pool[g.randi_range(0, pool.size() - 1)]
+	ajouter_meuble(forme)
+	return forme
+
+
+## Coffre rare (pour l'instant) : des étoiles et un objet rare du Food Kit, un qu'elle n'a pas
+## encore si possible. Renvoie { etoiles, objet }.
+func ouvrir_coffre_rare(alea: RandomNumberGenerator = null) -> Dictionary:
+	var rares: Array = Recompenses.OBJETS_RARES.duplicate()
+	var nouveaux := rares.filter(func(o: String) -> bool: return quantite(o) == 0)
+	var pool: Array = nouveaux if not nouveaux.is_empty() else rares
+	var g := alea if alea else RandomNumberGenerator.new()
+	if alea == null:
+		g.randomize()
+	var objet: String = pool[g.randi_range(0, pool.size() - 1)]
+	donnees["sac"][objet] = quantite(objet) + 1
+	donnees["coffres_rares"] = int(donnees["coffres_rares"]) + 1
+	donnees["etoiles"] = etoiles() + Reglages.ETOILES_COFFRE_RARE
+	enregistrer()
+	etoiles_changees.emit(etoiles())
+	return {"etoiles": Reglages.ETOILES_COFFRE_RARE, "objet": objet}
 
 
 # --- Éléments vus ----------------------------------------------------------------------
@@ -135,6 +281,11 @@ func marquer_vu(maison: int, id: int) -> bool:
 
 func decouverte_finie(maison: int) -> void:
 	donnees["decouvertes"][str(maison)] = int(donnees["decouvertes"].get(str(maison), 0)) + 1
+	enregistrer()
+
+
+func rappel_fini(maison: int) -> void:
+	donnees["rappels"][str(maison)] = int(donnees["rappels"].get(str(maison), 0)) + 1
 	enregistrer()
 
 

@@ -2,7 +2,7 @@ class_name Decouvrir
 extends Node3D
 ## Le mode « Découvrir » dans une maison (étape 4 ; PLAN §3, « Révision : Apprendre » de l'app web) :
 ## sur chaque cachette utilisée par la liste, un objet du Food Kit scintille. La joueuse le trouve
-## et le touche (ou « 🔍 Regarder » quand elle est à moins de 1,5 m) : la scène principale fige le
+## et le touche (ou « Regarder » quand elle est à 2 m ou moins) : la scène principale fige le
 ## monde et ouvre la carte de l'élément (CarteDecouverte). Un objet vu porte une coche verte et
 ## ne scintille plus. Quand tout est vu : écran « Bravo ! » et 3 étoiles (une fois par visite).
 ## Les images des leçons sont aussi des tableaux, accrochés près de la cachette de leur leçon.
@@ -14,8 +14,12 @@ extends Node3D
 
 signal compteur_change(vus: int, total: int)
 
-## Distance (m, à plat) en dessous de laquelle « Regarder » apparaît.
-const PORTEE := 1.5
+## Distance (m, à plat) en dessous de laquelle « Regarder » apparaît (2 m : un objet caché par
+## une table ou posé en hauteur se regarde sans tourner la caméra ; retour de Damien sur l'iPad).
+const PORTEE := 2.0
+## Le halo vu à travers les meubles (repere_point.gdshader), doré pour les objets pas encore vus.
+const SHADER_HALO := preload("res://scripts/jeu/repere_point.gdshader")
+const COULEUR_HALO := Color(1.0, 0.84, 0.4, 0.85)
 ## Étoiles par scintillement autour d'un objet.
 const ETOILES_PAR_OBJET := 3
 const TEXTURE_ETOILE := preload("res://assets/kenney/particle-pack/star_06.png")
@@ -43,6 +47,8 @@ var vus := {}
 var fini := false
 
 var _scintillement: MultiMeshInstance3D
+## Un halo par objet, visible à travers les meubles et la joueuse tant qu'il n'est pas vu.
+var _halos: MultiMeshInstance3D
 ## Cachettes qui scintillent encore (le serveur de rendu sans écran des tests ne rend pas les données).
 var _allumees := {}
 
@@ -105,6 +111,7 @@ func _construire(tableaux_demo: bool) -> void:
 				"elements": par_cachette[c], "objet": objet})
 	_construire_objets()
 	_construire_scintillement()
+	_construire_halos()
 	_construire_tableaux(tableaux_demo)
 
 
@@ -182,6 +189,45 @@ func _construire_scintillement() -> void:
 	add_child(_scintillement)
 
 
+func _construire_halos() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var matiere := ShaderMaterial.new()
+	matiere.shader = SHADER_HALO
+	matiere.set_shader_parameter("taille_ecran", 0.04)
+	matiere.render_priority = 10
+	quad.material = matiere
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = quad
+	mm.instance_count = cachettes.size()
+	for k in cachettes.size():
+		mm.set_instance_transform(k, Transform3D(Basis(), cachettes[k]["centre"] + Vector3(0, float(cachettes[k]["hauteur"]) * 0.5 + 0.12, 0)))
+		mm.set_instance_color(k, COULEUR_HALO)
+	_halos = MultiMeshInstance3D.new()
+	_halos.name = "Halos"
+	_halos.multimesh = mm
+	_halos.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_halos)
+
+
+## Le halo de la cachette `k` est-il allumé (objet pas encore vu) ?
+func halo_allume(k: int) -> bool:
+	return _allumees.has(k)
+
+
+## Les cibles à toucher, pour la sélection en espace écran (principal.gd) :
+## [{ "type": "cachette" ou "tableau", "indice", "position" (repère de la pièce) }].
+func cibles() -> Array:
+	var resultat: Array = []
+	for k in cachettes.size():
+		resultat.append({"type": "cachette", "indice": k, "position": cachettes[k]["centre"]})
+	for k in tableaux.size():
+		resultat.append({"type": "tableau", "indice": k, "position": tableaux[k]["position"]})
+	return resultat
+
+
 ## Vrai si l'objet de la cachette `k` scintille encore (taille de ses étoiles > 0).
 func scintille(k: int) -> bool:
 	return _allumees.has(k)
@@ -189,6 +235,7 @@ func scintille(k: int) -> bool:
 
 func _eteindre(k: int) -> void:
 	_allumees.erase(k)
+	_halos.multimesh.set_instance_color(k, Color(COULEUR_HALO, 0.0))
 	var mm := _scintillement.multimesh
 	for e in ETOILES_PAR_OBJET:
 		var d := mm.get_instance_custom_data(k * ETOILES_PAR_OBJET + e)

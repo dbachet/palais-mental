@@ -21,8 +21,19 @@ const COUCHE_INTERACTIFS := 8
 ## Hauteur du centre des fenêtres et taille de leur ouverture (mesurées sur wall-window-shutters).
 const FENETRE_Y := 0.56
 const FENETRE_TAILLE := Vector2(0.32, 0.42)
-## Pictogramme du type de liste, comme dans « Mes listes » de l'app web (📖 au lieu de 🃏).
-const PICTOGRAMMES := {"revision": "📖", "mots": "✏️", "langue": "🌍"}
+## Pictogramme du type de liste (comme dans « Mes listes » de l'app web) : une icône dessinée
+## (Icones.PAR_TYPE : livre, crayon, globe) sur un Sprite3D, jamais un emoji (l'iPad ne les
+## affiche pas avec la police du jeu).
+const COULEUR_TEXTE := Color(0.36, 0.22, 0.36)
+## Taille de l'étiquette (pixel_size des Label3D) et largeur de l'icône, en « pixels » d'étiquette
+## pour une police de taille 1.
+const PIXEL_ETIQUETTE := 0.008
+const LARGEUR_PICTO := 0.9
+const ECART_PICTO := 18.0
+## Liste Ninja (étape 5) : la maison devient dorée et scintille doucement.
+const TEXTURE_ETOILE := preload("res://assets/kenney/particle-pack/star_06.png")
+const SHADER_SCINTILLEMENT := preload("res://scripts/jeu/scintillement.gdshader")
+const ETINCELLES := 12
 ## Nom au-dessus de la maison : taille de police, et largeur maximale (pixels de l'étiquette).
 const TAILLE_NOM := 80
 const TAILLE_NOM_MIN := 44
@@ -46,9 +57,12 @@ var nom_liste := ""
 var type_liste := ""
 
 var etiquette_nom: Label3D
-## Petit pictogramme du type de liste (📖, ✏️, 🌍), à gauche du nom. Un Label3D à part :
-## la couleur du nom (modulate) teinterait l'emoji.
-var etiquette_picto: Label3D
+## Petit pictogramme du type de liste (livre, crayon, globe), à gauche du nom.
+var picto: Sprite3D
+## Vrai quand la liste de la maison est Ninja : maison dorée, étincelles.
+var doree := false
+var etincelles: MultiMeshInstance3D
+var _matiere: ShaderMaterial
 var etiquette_numero: Label3D
 var porte: Area3D
 var _fermeture: Node3D
@@ -140,6 +154,8 @@ func construire() -> void:
 	matiere.set_shader_parameter("couleur_toit", couleur_toit)
 	matiere.set_shader_parameter("couleur_bois", couleur_bois)
 	matiere.set_shader_parameter("couleur_porte", couleur_porte)
+	matiere.set_shader_parameter("doree", 1.0 if doree else 0.0)
+	_matiere = matiere
 	var assembleur := Assembleur.new()
 	assembleur.garder_matiere("colormap", matiere)
 	_ajouter_murs(assembleur)
@@ -149,6 +165,7 @@ func construire() -> void:
 	add_child(corps)
 	_ajouter_fermeture()
 	_ajouter_etiquettes()
+	_ajouter_etincelles()
 	_ajouter_collisions()
 
 
@@ -294,12 +311,16 @@ func _ajouter_etiquettes() -> void:
 	etiquette_nom.name = "Nom"
 	etiquette_nom.position = Vector3(0.0, 3.0, demi_emprise().y + 1.5)
 	add_child(etiquette_nom)
-	etiquette_picto = _etiquette("", TAILLE_NOM, true)
-	etiquette_picto.name = "Pictogramme"
-	etiquette_picto.modulate = Color.WHITE
-	etiquette_picto.outline_size = 0
-	etiquette_picto.position = etiquette_nom.position
-	add_child(etiquette_picto)
+	picto = Sprite3D.new()
+	picto.name = "Pictogramme"
+	picto.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	picto.shaded = false
+	picto.modulate = COULEUR_TEXTE
+	picto.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	picto.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	picto.position = etiquette_nom.position
+	picto.visible = false
+	add_child(picto)
 	_mettre_a_jour_nom()
 
 
@@ -307,25 +328,68 @@ func _ajouter_etiquettes() -> void:
 ## pour tenir sur la largeur de la maison.
 func _mettre_a_jour_nom() -> void:
 	var police := ThemeDB.fallback_font
-	var picto: String = PICTOGRAMMES.get(type_liste, "")
+	var icone: String = Icones.PAR_TYPE.get(type_liste, "")
 	var texte := texte_affiche()
 	var taille := TAILLE_NOM
-	var largeur_picto := 0.0
-	if picto != "":
-		largeur_picto = police.get_string_size(picto, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x + 18.0
 	var largeur := police.get_string_size(texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x
+	var largeur_picto := taille * LARGEUR_PICTO + ECART_PICTO if icone != "" else 0.0
 	if largeur + largeur_picto > LARGEUR_NOM_MAX:
 		var facteur := LARGEUR_NOM_MAX / (largeur + largeur_picto)
 		taille = maxi(TAILLE_NOM_MIN, int(taille * facteur))
 		largeur *= float(taille) / TAILLE_NOM
-		largeur_picto *= float(taille) / TAILLE_NOM
+		largeur_picto = taille * LARGEUR_PICTO + ECART_PICTO if icone != "" else 0.0
+	# Le nom et l'icône forment un groupe centré : l'icône à gauche, puis le nom.
+	var total := largeur + largeur_picto
 	etiquette_nom.text = texte
 	etiquette_nom.font_size = taille
-	etiquette_nom.offset = Vector2(largeur_picto * 0.5, 0.0)
-	etiquette_picto.text = picto
-	etiquette_picto.font_size = taille
-	etiquette_picto.visible = picto != ""
-	etiquette_picto.offset = Vector2(-largeur * 0.5 - 9.0, 0.0)
+	etiquette_nom.offset = Vector2(total * 0.5 - largeur * 0.5, 0.0)
+	picto.visible = icone != ""
+	if icone != "":
+		var t := Icones.texture(icone)
+		picto.texture = t
+		var cote_monde := taille * LARGEUR_PICTO * PIXEL_ETIQUETTE
+		picto.pixel_size = cote_monde / float(t.get_width())
+		var centre_x := (-total * 0.5 + taille * LARGEUR_PICTO * 0.5) * PIXEL_ETIQUETTE
+		picto.offset = Vector2(centre_x / picto.pixel_size, 0.0)
+
+
+## Liste Ninja : la maison devient dorée (teinte et reflets du shader) et des étincelles dorées
+## scintillent doucement autour du toit. Faux : la maison reprend ses couleurs pastel.
+func definir_ninja(valeur: bool) -> void:
+	doree = valeur
+	if _matiere:
+		_matiere.set_shader_parameter("doree", 1.0 if valeur else 0.0)
+	if etincelles:
+		etincelles.visible = valeur
+
+
+func _ajouter_etincelles() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var matiere := ShaderMaterial.new()
+	matiere.shader = SHADER_SCINTILLEMENT
+	matiere.set_shader_parameter("etoile", TEXTURE_ETOILE)
+	matiere.set_shader_parameter("teinte", Color(1.0, 0.85, 0.4))
+	quad.material = matiere
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = ETINCELLES
+	var alea := RandomNumberGenerator.new()
+	alea.seed = 777 + numero
+	var demi := demi_emprise()
+	for e in ETINCELLES:
+		var angle := TAU * e / ETINCELLES + alea.randf() * 0.3
+		var p := Vector3(cos(angle) * (demi.x + 0.3), 2.2 + alea.randf() * 3.2, sin(angle) * (demi.y + 0.3))
+		mm.set_instance_transform(e, Transform3D(Basis(), p))
+		mm.set_instance_custom_data(e, Color(alea.randf(), 0.6 + alea.randf() * 0.35, 0.6 + alea.randf() * 0.5, 0.0))
+	etincelles = MultiMeshInstance3D.new()
+	etincelles.name = "Etincelles"
+	etincelles.multimesh = mm
+	etincelles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	etincelles.visible = doree
+	add_child(etincelles)
 
 
 func _etiquette(texte: String, taille: int, face_camera: bool) -> Label3D:

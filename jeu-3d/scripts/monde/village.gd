@@ -93,6 +93,8 @@ func _ready() -> void:
 	# Les listes des maisons 1 à 5 (autoload Listes) : tout de suite, puis à chaque mise à jour.
 	appliquer_listes()
 	Listes.listes_pretes.connect(appliquer_listes)
+	# Étape 5 : une liste devient Ninja -> sa maison devient dorée.
+	Listes.progression_changee.connect(func(_n: int) -> void: appliquer_listes())
 
 
 ## Chaque maison qui a une liste affiche son nom et son type ; les autres sont « bientôt ».
@@ -103,8 +105,10 @@ func appliquer_listes() -> void:
 		var liste = Listes.liste_de_maison(m.numero)
 		if liste == null:
 			m.afficher_liste("", "")
+			m.definir_ninja(false)
 		else:
 			m.afficher_liste(liste["nom"], liste["type"])
+			m.definir_ninja(Listes.est_ninja(m.numero))
 
 
 ## La maison numéro `numero` (null si absente).

@@ -49,6 +49,8 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 
 - **Se déplacer** : poser le pouce n'importe où sur la moitié gauche de l'écran, puis glisser. Pousser à fond fait courir.
 - **Tourner la caméra** : glisser un doigt sur la moitié droite. Elle revient derrière la joueuse après 2 s.
+- **Rapprocher ou éloigner la caméra** : pincer à deux doigts sur la moitié droite (molette sur ordinateur), seulement quand le monde n'est pas figé. Dehors de 2,5 à 7 m, dedans de 2 à 4,5 m ; les deux distances sont gardées dans la sauvegarde. Pendant un pincement, la caméra ne tourne pas.
+- **Toucher une cible** (porte, objet, repère, coffre, tableau) : le doigt choisit la cible la plus proche à l'écran (90 px à 1180 × 820), même cachée derrière un meuble ; à égalité, la plus proche de la joueuse. Le gros bouton (« Regarder », « Me rappeler », « Ouvrir le coffre ») apparaît à 2 m ou moins (à plat), même pour une cible posée en hauteur.
 - **Compteur de performances** : toucher l'écran avec 3 doigts (F3 sur ordinateur).
 - **Sur ordinateur** : Z Q S D ou les flèches (Maj pour courir) ; la souris imite un doigt.
 
@@ -56,11 +58,11 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 
 ## Jouer : Découvrir
 
-1. Devant une maison qui a une liste, « Entrer » ouvre un petit panneau : **Découvrir** (ouvert), **Se rappeler** et **Le coffre** (grisés, « bientôt » : étape 5), **Pas maintenant**. Une maison sans liste s'ouvre directement, sans objets.
+1. Devant une maison qui a une liste, « Entrer » ouvre un petit panneau : **Découvrir**, **Se rappeler**, **Me rappeler ceux-là** (seulement s'il y a des éléments « à revoir »), **Le coffre** (grisé, avec la raison, quand la liste ne s'y prête pas) et **Pas maintenant**. La ligne du haut donne la liste, son type et son niveau. Une maison sans liste s'ouvre directement, sans objets.
 2. Dans la pièce, chaque élément de la liste (question, leçon, mot) est caché sur sa cachette, sous la forme d'une gourmandise du Food Kit qui **scintille doucement**. Le compteur « Vus 3/12 » est en haut.
-3. Pour regarder : **toucher l'objet**, ou s'en approcher (moins de 1,5 m) et toucher **Regarder**. Le monde se fige (la joueuse ne bouge plus, le joystick disparaît) et la carte s'ouvre en plein écran :
+3. Pour regarder : **toucher l'objet** (un petit halo doré, visible à travers les meubles, montre les objets pas encore vus), ou s'en approcher (2 m ou moins) et toucher **Regarder**. Le monde se fige (la joueuse ne bouge plus, le joystick disparaît) et la carte s'ouvre en plein écran :
    - question : la question, puis « Réponse » et la réponse ;
-   - leçon : le titre, l'image (la toucher l'ouvre en grand ; un autre appui l'agrandit encore, on la fait glisser), puis le texte ;
+   - leçon : le titre, l'image (la toucher l'ouvre en grand : glisser un doigt la déplace sans qu'elle sorte de l'écran, pincer zoome de ×1 à ×4 entre les doigts, toucher deux fois bascule entre ×1 et ×2,5 ; **Fermer** reste toujours visible), puis le texte ;
    - mot : la voix dit le mot, puis il s'anime lettre par lettre (en rose, agrandi) ; **Rejouer** et le curseur **Rapide / Lent** (0,5 à 2 s par lettre, retenu d'une fois sur l'autre) ;
    - langue : le mot montré, dit dans sa langue, puis sa traduction animée et dite dans la langue à écrire.
    **Écouter** relit la carte phrase par phrase. **J'ai vu** ferme la carte et le monde repart.
@@ -70,10 +72,37 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 
 Pas de chronomètre, pas de son fort : un petit son doux à l'ouverture d'une carte et quand un objet est trouvé. Les boutons n'ont pas d'emoji (l'iPad ne les affiche pas avec la police du jeu) : leurs icônes viennent du Kenney Mobile Controls.
 
+## Jouer : Se rappeler
+
+Les règles sont celles de l'app web (`verdict()`, `finRappel()`, `createWordPattern()`), portées dans `scripts/jeu/regles_rappel.gd`.
+
+1. « Se rappeler » : les objets ont disparu ; chaque cachette porte un **repère doux** (un point rond qui respire, visible à travers les meubles, et un cercle au sol). Les éléments « à revoir » ont un repère **orange**. Le compteur « Fait 0/12 » est en haut.
+2. Toucher un repère, ou s'approcher (2 m ou moins) et toucher **Me rappeler** : le monde se fige et la carte s'ouvre. Elle demande de se rappeler, sans clavier :
+   - question : la question, **Voir la réponse**, puis **Je savais** ou **À revoir** ;
+   - leçon : un indice selon le niveau (niveau 1 : le titre et les 5 premiers mots ; niveau 2 : le titre seul ; Ninja : rien), **Voir le cours**, puis **Presque rien** (0), **Une partie** (½) ou **L'essentiel** (1) ;
+   - mot : la voix dit le mot, des **cases de lettres** montrent le mot avec un bloc de lettres à trouver (2 au niveau 1, une de plus par niveau ; aucune case au niveau Ninja). On l'épelle dans sa tête ou sur une feuille, puis **Voir le mot** l'anime lettre par lettre ;
+   - langue : la même chose, sur la traduction.
+   **Plus tard** ferme la carte sans rien noter. Un repère fait s'éteint et porte une coche.
+3. Les boîtes (0 jamais vue, 1 à revoir, 2 ça vient, 3 maîtrisée) changent tout de suite et sont écrites dans la sauvegarde : « Je savais » fait passer de 0 à 2, sinon +1 jusqu'à 3 ; moins d'un point remet en boîte 1.
+4. Une session, c'est la pièce : 12 cachettes au plus (une liste plus longue se fait en plusieurs paquets sur les mêmes cachettes). À la fin, un écran calme : le score (« 10,5 / 12 points »), **+5 étoiles**, le niveau, puis « À retravailler » avec ses éléments.
+   - Révision : 80 % des points sur toute la liste fait monter d'un niveau (jamais descendre). Toutes les boîtes à 3 : la liste devient **Ninja**.
+   - Mots et langue : 80 % de mots sus fait monter d'un niveau ; le dernier niveau est Ninja. Chaque mot su rapporte 1 + niveau étoiles, et une session sans faute (5 mots au moins) un bonus et un coffre rare.
+   - Niveau gagné : un **meuble** du Furniture Kit va dans le sac. Liste Ninja : la **maison devient dorée** sur la place, et un **coffre rare** donne 10 étoiles et une gourmandise rare du Food Kit.
+5. **Me rappeler ceux-là** (devant la porte) refait une session avec les seuls éléments « à revoir » ; elle ne change pas le niveau.
+
+## Le coffre
+
+« Le coffre » pose un coffre de bois et d'or dans la pièce (près d'un mur, loin de la porte et des meubles). Le toucher, ou s'en approcher et toucher **Ouvrir le coffre**, fige le monde et propose deux jeux, chacun seulement s'il est jouable (comme `playable()` de l'app web) :
+
+- **QCM** : la question et 4 bulles. Bonne réponse du premier coup : une étoile, et la boîte monte (2 au plus : le QCM ne rend jamais une carte « maîtrisée »). Une carte ratée revient une fois, un peu plus loin. Il faut au moins 4 réponses différentes.
+- **Paires** : relier chaque question à sa réponse, par manches de 5 au plus. Les boîtes ne changent pas. Il faut au moins 3 questions.
+
+10 cartes par partie, tirées au hasard en favorisant celles à revoir. Pas de chronomètre. Les listes de mots se révisent en se rappelant (le coffre est grisé et le dit). À la fin : les étoiles gagnées, « Encore une partie », « Changer de jeu » et les cartes à revoir.
+
 - **Voix** : la synthèse vocale de l'iPad (`DisplayServer.tts_speak`), une voix française, anglaise, espagnole ou allemande selon `Reglages.LANGUES` ; sans voix installée, rien n'est dit et tout marche quand même. Sur Linux, elle n'est essayée qu'avec `PALAIS_VOIX=1`.
-- **Sauvegarde** : `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 1, écriture atomique) garde les étoiles, le sac, les éléments déjà vus, l'objet de chaque élément et la vitesse des lettres. `user://progression_listes.json` (étape 3) garde, lui, les identifiants et cachettes des éléments.
+- **Sauvegarde** : un seul fichier, `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 2). Il garde les étoiles, le sac, les meubles, les éléments déjà vus, l'objet de chaque élément, les réglages (vitesse des lettres, distances de la caméra), et la progression des listes (identifiants, cachettes, boîtes, niveau, Ninja). Chaque changement est écrit tout de suite : d'abord dans `sauvegarde.json.tmp`, puis les copies tournent (`.1`, `.2`, `.3` : les trois états précédents) et le temporaire est renommé. Un fichier principal illisible (coupure, disque plein) est gardé à côté en `.illisible` et la copie `.1` est reprise (puis `.2`, `.3`). Une sauvegarde du schéma 1 est migrée, et l'ancien `user://progression_listes.json` (étape 3) y est repris puis renommé en `.migre`.
 - **Places des tableaux** : clé `tableaux` de chaque `donnees/maisons/maison_N.cfg` (6 par pièce).
-- **Captures** : `./outils/capture.sh decouvrir=1 vus=3` (objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). `./outils/budget.sh` mesure aussi les pièces en mode Découvrir.
+- **Captures** : `./outils/capture.sh decouvrir=1 vus=3` (objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). Étape 5 : `rappel=1` (repères), `carte=question|lecon|0` et `revele=1`, `resultats=1`, `a_revoir=1:3`, `coffre=1 jeu=qcm|paires coups=1`, `ninja=1` (maison dorée). `./outils/budget.sh` mesure aussi les pièces en mode Découvrir.
 
 ## Ajouter une liste (dans le jeu, sur l'iPad)
 
@@ -103,7 +132,7 @@ Les listes sont dans `user://listes/` (sur l'iPad : Fichiers › Sur l'iPad › 
 
 Le village est décrit dans `donnees/village.cfg` : place, chemins, les 6 maisons (nom, position, couleurs pastel, toit « pignon » ou « pointu »), arbres, buissons, rochers, fleurs, lanternes, bancs et clôtures. Le fichier est commenté ; on le modifie à la main, puis on relance `./outils/tests.sh` (les portes doivent rester atteignables depuis la place) et une capture.
 
-Une maison sans liste montre son nom, ses volets fermés et un panneau « Bientôt » ; une maison avec une liste montre le nom de la liste et son pictogramme (📖 révision, ✏️ mots, 🌍 langue) — `MaisonExterieure.afficher_liste()`, appelé par le village à chaque signal `Listes.listes_pretes`. La maison 6, « Ma maison », n'est jamais « bientôt ».
+Une maison sans liste montre son nom, ses volets fermés et un panneau « Bientôt » ; une maison avec une liste montre le nom de la liste et son pictogramme (livre pour une révision, crayon pour des mots, globe pour une langue : `Icones.texture()` sur un `Sprite3D`, sans emoji) — `MaisonExterieure.afficher_liste()`, appelé par le village à chaque signal `Listes.listes_pretes`. La maison 6, « Ma maison », n'est jamais « bientôt ».
 
 ### Ajouter une maison ou une cachette
 
@@ -124,9 +153,9 @@ L'intérieur de la maison N est dans `donnees/maisons/maison_N.cfg` (le format e
 | `donnees/` | `village.cfg` (le village), `maisons/maison_N.cfg` (les intérieurs et leurs cachettes), `reglages.gd` (les nombres de l'app web, avec leur source), `listes_exemple/` (les 3 listes du premier lancement) |
 | `scripts/listes/` | parseurs portés du JS (`format_revision.gd`, `format_mots.gd`, `format_langue.gd`, `texte_js.gd`), noms des listes d'exemple, stockage (`stockage_listes.gd`), identifiants et cachettes stables (`progression_listes.gd`) |
 | `scripts/autoload/listes.gd` | autoload `Listes` : les listes des maisons, `liste_de_maison(n)`, signal `listes_pretes` |
-| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) |
-| `scripts/jeu/` | mode Découvrir (`decouvrir.gd` : objets, scintillement, coches, tableaux), objets du Food Kit (`objets_a_trouver.gd`), shader du scintillement |
-| `scripts/autoload/sauvegarde.gd`, `voix.gd` | autoloads `Sauvegarde` (étoiles, sac, éléments vus) et `Voix` (synthèse vocale) |
+| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) ; étape 5 : carte de rappel et écran de fin (`carte_rappel.gd`), cases de lettres (`cases_lettres.gd`), jeux du coffre (`jeu_coffre.gd`), visionneuse d'image au doigt (`visionneuse_image.gd`) |
+| `scripts/jeu/` | mode Découvrir (`decouvrir.gd` : objets, scintillement, coches, tableaux), objets du Food Kit (`objets_a_trouver.gd`), shader du scintillement ; étape 5 : Se rappeler (`rappel.gd`, repères `repere_point.gdshader` et `repere_cercle.gdshader`), règles de l'app web (`regles_rappel.gd`), parties QCM et Paires (`partie_cartes.gd`), coffre (`coffre.gd`), meubles et objets rares (`recompenses.gd`) |
+| `scripts/autoload/sauvegarde.gd`, `voix.gd` | autoloads `Sauvegarde` (schéma 2 : étoiles, sac, meubles, éléments vus, progression des listes ; copies tournantes) et `Voix` (synthèse vocale) |
 | `scripts/monde/` | village (`village.gd`, `maison_exterieure.gd`, shader pastel), intérieurs (`interieur.gd`), fusion des maillages (`assembleur.gd`), grille de navigation des tests, bruits de pas, joueuse, caméra, joystick, compteur, actions du clavier |
 | `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli |
 | `tests/` | `lancer_tests.gd` et les fichiers `test_*.gd` ; `reference_js/` : copie du JS de l'app web, exécutée par node pour vérifier que les parseurs donnent exactement le même résultat |

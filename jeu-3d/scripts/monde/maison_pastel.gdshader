@@ -11,6 +11,9 @@ uniform vec3 couleur_murs : source_color = vec3(1.0);
 uniform vec3 couleur_toit : source_color = vec3(1.0, 0.6, 0.7);
 uniform vec3 couleur_bois : source_color = vec3(1.0, 0.95, 0.88);
 uniform vec3 couleur_porte : source_color = vec3(0.75, 0.5, 0.4);
+// Liste Ninja (étape 5) : 1 = la maison est dorée (teinte or qui garde le relief, reflets doux).
+uniform float doree = 0.0;
+const vec3 OR = vec3(1.0, 0.78, 0.3);
 // Cases repérées sur les pièces utilisées (wall, wall-door, wall-window-shutters, toits) :
 // (1, 2) murs de pierre ; (0, 3) et (1, 3) pentes des toits ; (4, 3) poutres, cadres et pignons ;
 // (5, 3) battant de la porte.
@@ -51,6 +54,11 @@ void fragment() {
 	} else if (cas == vec2(5.0, 3.0)) {
 		couleur = teinter(texel, REF_PORTE, couleur_porte);
 	}
-	ALBEDO = couleur;
-	ROUGHNESS = 0.85;
+	vec3 or_teinte = OR * clamp(luminosite(couleur) * 1.6 + 0.3, 0.45, 1.15);
+	ALBEDO = mix(couleur, or_teinte, doree);
+	// Peu métallique : un métal plein paraît brun sans reflets (rendu Mobile sans sonde) ; une
+	// légère émission garde l'or lumineux, même à l'ombre.
+	METALLIC = 0.2 * doree;
+	ROUGHNESS = mix(0.85, 0.45, doree);
+	EMISSION = or_teinte * 0.12 * doree;
 }

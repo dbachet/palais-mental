@@ -21,23 +21,38 @@ extends RefCounted
 ## voir le Journal de l'étape 3 dans PLAN.md.
 ##
 ## Les données sont sérialisables telles quelles (JSON) :
-## { version: 1, maisons: { "1": { type, prochain_id, elements: [{ id, cachette, boite, cle }] } } }
-## Pour l'instant dans user://progression_listes.json (écriture atomique : fichier temporaire
-## puis renommage) ; la sauvegarde complète de l'étape 5 les reprendra.
+## { version: 1, maisons: { "1": { type, prochain_id, niveau, ninja,
+##                                 elements: [{ id, cachette, boite, cle }] } } }
+## Étape 5 : `maisons` est la partie « listes » de la Sauvegarde (lier()) : un seul fichier,
+## user://sauvegarde.json, avec ses copies tournantes. Sans Sauvegarde liée (ancien mode, et
+## lecture de l'ancien fichier pour la migration), le fichier user://progression_listes.json.
+## Le niveau et Ninja de chaque liste sont aussi ici (ils suivent la liste, comme list.level et
+## list.ninja dans l'app web) : une liste remplacée par une liste d'un autre type repart de zéro.
 
 const VERSION := 1
 const CHEMIN_DEFAUT := "user://progression_listes.json"
 
 var chemin := CHEMIN_DEFAUT
 var donnees := {"version": VERSION, "maisons": {}}
+## La Sauvegarde qui garde ces données (null : le fichier `chemin`).
+var magasin: Node = null
 
 
 func _init(chemin_fichier := CHEMIN_DEFAUT) -> void:
 	chemin = chemin_fichier
 
 
-## Relit le fichier (absent ou illisible : progression vide).
+## Range la progression dans la Sauvegarde `sauvegarde` (sa partie « listes »).
+func lier(sauvegarde: Node) -> void:
+	magasin = sauvegarde
+	charger()
+
+
+## Relit le fichier (absent ou illisible : progression vide), ou la Sauvegarde liée.
 func charger() -> void:
+	if magasin:
+		donnees = {"version": VERSION, "maisons": magasin.donnees["listes"]}
+		return
 	donnees = {"version": VERSION, "maisons": {}}
 	if not FileAccess.file_exists(chemin):
 		return
@@ -51,12 +66,90 @@ func charger() -> void:
 			elements.append({"id": int(e.get("id", 0)), "cachette": int(e.get("cachette", 0)),
 					"boite": int(e.get("boite", 0)), "cle": e.get("cle", {})})
 		donnees["maisons"][cle] = {"type": str(m.get("type", "")), "prochain_id": int(m.get("prochain_id", 1)),
-				"elements": elements}
+				"niveau": int(m.get("niveau", 0)), "ninja": bool(m.get("ninja", false)), "elements": elements}
 
 
-## Écrit le fichier de façon atomique. Vrai si tout s'est bien passé.
+## Écrit tout de suite (la Sauvegarde liée, ou le fichier, de façon atomique). Vrai si tout va bien.
 func sauvegarder() -> bool:
+	if magasin:
+		return magasin.enregistrer()
 	return ecrire_atomique(chemin, JSON.stringify(donnees, "\t").to_utf8_buffer())
+
+
+# --- Niveaux, Ninja, boîtes (étape 5) ---------------------------------------------
+
+func _maison(maison: int) -> Dictionary:
+	return donnees["maisons"].get(str(maison), {})
+
+
+## Le niveau enregistré de la liste (0 au départ ; jamais de descente).
+func niveau(maison: int) -> int:
+	return int(_maison(maison).get("niveau", 0))
+
+
+func ninja(maison: int) -> bool:
+	return bool(_maison(maison).get("ninja", false))
+
+
+## Enregistre le niveau (sans jamais descendre) ; `ninja` vrai le rend définitif. Écrit tout de suite.
+func regler_niveau(maison: int, nouveau: int, devient_ninja := false) -> void:
+	var m := _maison(maison)
+	if m.is_empty():
+		return
+	m["niveau"] = maxi(int(m.get("niveau", 0)), nouveau)
+	if devient_ninja:
+		m["ninja"] = true
+	sauvegarder()
+
+
+## La boîte de l'élément `id` (0 s'il est inconnu).
+func boite(maison: int, id: int) -> int:
+	for e: Dictionary in _maison(maison).get("elements", []):
+		if int(e["id"]) == id:
+			return int(e["boite"])
+	return 0
+
+
+## setCardBox() : range l'élément `id` dans la boîte `nouvelle` et écrit tout de suite. Pour une
+## liste de révision, tous les éléments en boîte 3 rendent la liste Ninja (pour toujours) :
+## renvoie vrai si elle vient de le devenir.
+func regler_boite(maison: int, id: int, nouvelle: int) -> bool:
+	var m := _maison(maison)
+	var trouve := false
+	for e: Dictionary in m.get("elements", []):
+		if int(e["id"]) == id:
+			e["boite"] = clampi(nouvelle, 0, Reglages.BOITE_MAITRISEE)
+			trouve = true
+	if not trouve:
+		return false
+	var devenue := false
+	if m["type"] == "revision" and not bool(m.get("ninja", false)):
+		var boites: Array = m["elements"].map(func(e: Dictionary) -> int: return e["boite"])
+		if ReglesRappel.tous_maitrises(boites):
+			m["ninja"] = true
+			devenue = true
+	sauvegarder()
+	return devenue
+
+
+## Les identifiants des éléments « à revoir » (boîte 1), dans l'ordre de la liste.
+func a_revoir(maison: int) -> Array:
+	var ids: Array = []
+	for e: Dictionary in _maison(maison).get("elements", []):
+		if int(e["boite"]) == Reglages.BOITE_A_REVOIR:
+			ids.append(int(e["id"]))
+	return ids
+
+
+## La liste de la maison a été supprimée : son niveau et Ninja partent avec elle (les
+## identifiants, eux, ne reviennent jamais).
+func oublier_niveau(maison: int) -> void:
+	var m := _maison(maison)
+	if m.is_empty():
+		return
+	m["niveau"] = 0
+	m["ninja"] = false
+	sauvegarder()
 
 
 ## Éléments de la maison : [{ id, cachette, boite, cle }] dans l'ordre de la liste (vide si aucune).
@@ -68,7 +161,7 @@ func elements_de(maison: int) -> Array:
 ## aux nouveaux, range le tout. Renvoie les éléments, dans l'ordre de `items`.
 func mettre_a_jour(maison: int, type: String, items: Array) -> Array:
 	var cle := str(maison)
-	var avant: Dictionary = donnees["maisons"].get(cle, {"type": type, "prochain_id": 1, "elements": []})
+	var avant: Dictionary = donnees["maisons"].get(cle, {"type": type, "prochain_id": 1, "niveau": 0, "ninja": false, "elements": []})
 	# Une liste d'un autre type : rien à retrouver (mais les identifiants ne reviennent jamais).
 	var anciens: Array = avant["elements"] if avant["type"] == type else []
 	var correspondances := associer(anciens, items, type)
@@ -95,7 +188,10 @@ func mettre_a_jour(maison: int, type: String, items: Array) -> Array:
 		var item: Dictionary = (items[i] as Dictionary).duplicate()
 		item.erase("bloc")
 		elements.append({"id": ids[i], "cachette": places[ids[i]], "boite": boites.get(ids[i], 0), "cle": item})
-	donnees["maisons"][cle] = {"type": type, "prochain_id": prochain_id, "elements": elements}
+	# Le niveau suit la liste ; une liste d'un autre type repart du niveau 0.
+	var meme_type: bool = avant["type"] == type
+	donnees["maisons"][cle] = {"type": type, "prochain_id": prochain_id, "niveau": int(avant.get("niveau", 0)) if meme_type else 0,
+			"ninja": bool(avant.get("ninja", false)) if meme_type else false, "elements": elements}
 	return elements
 
 

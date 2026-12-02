@@ -24,6 +24,15 @@ extends SceneTree
 ##   tableau=0                           ouvre le tableau 0
 ##   bravo=1                             regarde toutes les cachettes : l'écran de fin s'ouvre
 ##   choix=2                             ouvre le choix devant la porte de la maison 2
+##   a_revoir=1:3                        met les 3 premiers éléments de la maison 1 en boîte 1 (« à revoir »)
+##   ninja=1                             la liste de la maison 1 devient Ninja (maison dorée)
+##   rappel=1                            entre dans la maison 1 en mode « Se rappeler »
+##   carte=question|lecon|<k>            ouvre la carte de rappel (première question, leçon, ou cachette k)
+##   revele=1                            révèle la carte de rappel ouverte
+##   resultats=1                         répond à toutes les cartes (« Je savais », une « À revoir ») : écran de fin
+##   coffre=1                            entre dans la maison 1 en mode « Le coffre » et ouvre le coffre
+##   jeu=qcm|paires                      commence ce jeu dans le coffre (graine fixe)
+##   coups=1                             QCM : une mauvaise bulle touchée ; Paires : une paire trouvée et une tuile choisie
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
 ## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
@@ -31,7 +40,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"distance": "", "tangage": "", "hauteur": "", "coiffure": "", "interface": "1", "joueuse": "1",
 		"pos": "", "rot": "", "entrer": "", "cachettes": "0", "parents": "",
 		"decouvrir": "", "demo_tableaux": "0", "vus": "0", "regarder": "", "anim": "", "zoom": "0", "tableau": "",
-		"bravo": "0", "choix": ""}
+		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
+		"resultats": "0", "coffre": "", "jeu": "", "coups": "0"}
 
 
 func _initialize() -> void:
@@ -46,13 +56,28 @@ func _capturer() -> void:
 	Interieur.reperes_visibles = _options["cachettes"] == "1"
 	# Sans type : l'autoload n'existe pas encore quand ce script est compilé.
 	var sauvegarde = root.get_node("Sauvegarde")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://capture_sauvegarde.json"))
+	for suffixe in ["", ".1", ".2", ".3", ".tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://capture_sauvegarde.json" + suffixe))
 	sauvegarde.utiliser("user://capture_sauvegarde.json")
 	var principal: Node = load("res://scenes/principal.tscn").instantiate()
 	root.add_child(principal)
 	await process_frame
 	principal.duree_fondu = 0.0
 	principal.tableaux_demo = _options["demo_tableaux"] == "1"
+	var listes = root.get_node("Listes")
+	if _options["a_revoir"] != "":
+		var nc: PackedStringArray = str(_options["a_revoir"]).split(":")
+		var elements: Array = listes.liste_de_maison(int(nc[0]))["elements"]
+		for e in elements.slice(0, int(nc[1])):
+			listes.regler_boite(int(nc[0]), int(e["id"]), 1)
+	if _options["ninja"] != "":
+		listes.regler_niveau(int(_options["ninja"]), 2, true)
+	if _options["rappel"] != "":
+		await principal.entrer(int(_options["rappel"]), "rappel")
+		await _rappel(principal)
+	if _options["coffre"] != "":
+		await principal.entrer(int(_options["coffre"]), "coffre")
+		await _coffre(principal)
 	if _options["entrer"] != "":
 		await principal.entrer(int(_options["entrer"]))
 	if _options["decouvrir"] != "":
@@ -145,4 +170,61 @@ func _decouvrir(principal: Node) -> void:
 			principal.carte.zoomer_image_lecon()
 	if _options["tableau"] != "":
 		principal.regarder_tableau(int(_options["tableau"]))
+	await process_frame
+
+
+## Les options du mode « Se rappeler » : une carte (révélée ou non), ou l'écran de fin.
+func _rappel(principal: Node) -> void:
+	var r = principal.rappel
+	if r == null:
+		return
+	if _options["resultats"] == "1":
+		var une_a_revoir := false
+		for k in r.cachettes.size():
+			while r.element_a_montrer(k) >= 0 and not r.finie:
+				principal.rappeler_cachette(k)
+				principal.carte_rappel.reveler()
+				var it: Dictionary = r.liste["items"][principal._element_rappel]
+				var pts := 1.0
+				if not une_a_revoir and it.get("kind") != "lecon":
+					pts = 0.0
+					une_a_revoir = true
+				principal.carte_rappel.donner_verdict(pts)
+				if r.finie:
+					break
+	var carte := str(_options["carte"])
+	if carte != "":
+		var k := -1
+		if carte.is_valid_int():
+			k = int(carte)
+		else:
+			for c in r.cachettes.size():
+				var it: Dictionary = r.liste["items"][r.cachettes[c]["elements"][0]]
+				var est_lecon: bool = it.get("kind") == "lecon"
+				if (carte == "lecon" and est_lecon and it.get("titre", "") != "") or (carte == "question" and not est_lecon):
+					k = c
+					break
+		if k >= 0:
+			principal.rappeler_cachette(k)
+			if _options["revele"] == "1":
+				principal.carte_rappel.reveler()
+	await process_frame
+
+
+## Les options du coffre : le choix du jeu, un QCM ou des paires.
+func _coffre(principal: Node) -> void:
+	principal.ouvrir_coffre()
+	var jeu = principal.jeu_coffre
+	jeu.delai = 0.0
+	if _options["jeu"] == "":
+		return
+	jeu.commencer(str(_options["jeu"]), 7)
+	if _options["coups"] == "1":
+		if _options["jeu"] == "qcm":
+			jeu.choisir((jeu.partie.indice_bonne() + 1) % 4)
+		else:
+			var ids: Array = jeu.partie.ids_manche()
+			jeu.toucher("q", int(ids[0]))
+			jeu.toucher("r", int(ids[0]))
+			jeu.toucher("q", int(ids[1]))
 	await process_frame

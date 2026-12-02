@@ -8,7 +8,11 @@ extends Node3D
 ##       └── Bras (SpringArm3D : la caméra s'approche au lieu de traverser le sol ou un mur)
 ##           └── Camera3D
 ##
-## Glisser un doigt sur la moitié droite de l'écran fait tourner la caméra.
+## Glisser un doigt sur la moitié droite de l'écran fait tourner la caméra. Pincer à deux doigts
+## dans cette même zone rapproche ou éloigne la caméra (zoom seulement : pas de rotation tant que
+## deux doigts sont posés ; le joystick, à gauche, n'est jamais concerné) ; la molette aussi.
+## Les bornes (dehors, dedans) sont réglées par la scène principale, qui mémorise la distance
+## (signal `distance_reglee`, à la fin du pincement). Monde figé : rien (nœud en pause).
 ## Après `delai_recentrage` secondes sans toucher la caméra, si la joueuse marche,
 ## la caméra revient doucement derrière elle.
 
@@ -29,6 +33,12 @@ extends Node3D
 @export_range(0.0, 1.0) var debut_zone := 0.5
 
 ## Lacet (rotation autour de la verticale) en radians. 0 : la caméra regarde vers -Z.
+## Bornes du zoom (mètres) ; la scène principale les change en entrant ou en sortant.
+var distance_min := 2.5
+var distance_max := 7.0
+## Émis quand un pincement (ou la molette) a fini de changer la distance.
+signal distance_reglee(distance: float)
+
 var lacet := 0.0
 ## Tangage en radians (négatif : on regarde vers le bas).
 var tangage := deg_to_rad(-22.0)
@@ -36,6 +46,10 @@ var camera: Camera3D
 var bras: SpringArm3D
 var _inclinaison: Node3D
 var _index_toucher := -1
+## Doigts posés dans la zone caméra : index -> position.
+var _doigts_zone := {}
+## Vrai pendant un pincement (et jusqu'à ce que tous les doigts soient levés).
+var _pincement := false
 var _temps_sans_toucher := 999.0
 
 
@@ -99,16 +113,56 @@ func tourner(delta_pixels: Vector2) -> void:
 	_appliquer_angles()
 
 
+## Change la distance, dans les bornes.
+func regler_distance(d: float) -> void:
+	distance = clampf(d, distance_min, distance_max)
+	_appliquer_angles()
+
+
 func _input(evenement: InputEvent) -> void:
 	if evenement is InputEventScreenTouch:
-		if evenement.pressed and _index_toucher == -1 \
-				and evenement.position.x >= get_viewport().get_visible_rect().size.x * debut_zone:
-			_index_toucher = evenement.index
-			_temps_sans_toucher = 0.0
+		var dans_zone: bool = evenement.position.x >= get_viewport().get_visible_rect().size.x * debut_zone
+		if evenement.pressed and dans_zone:
+			_doigts_zone[evenement.index] = evenement.position
+			if _doigts_zone.size() == 1 and not _pincement:
+				_index_toucher = evenement.index
+				_temps_sans_toucher = 0.0
+			elif _doigts_zone.size() == 2:
+				# Deux doigts : zoom seulement.
+				_pincement = true
+				_index_toucher = -1
+		elif not evenement.pressed and _doigts_zone.has(evenement.index):
+			_doigts_zone.erase(evenement.index)
+			if evenement.index == _index_toucher:
+				_index_toucher = -1
+			if _pincement and _doigts_zone.size() < 2:
+				distance_reglee.emit(distance)
+			if _doigts_zone.is_empty():
+				_pincement = false
 		elif not evenement.pressed and evenement.index == _index_toucher:
 			_index_toucher = -1
-	elif evenement is InputEventScreenDrag and evenement.index == _index_toucher:
-		tourner(evenement.relative)
+	elif evenement is InputEventScreenDrag:
+		if _doigts_zone.has(evenement.index):
+			var avant: Vector2 = _doigts_zone[evenement.index]
+			_doigts_zone[evenement.index] = evenement.position
+			if _doigts_zone.size() == 2:
+				var autre: Vector2 = _doigts_zone[_doigts_zone.keys().filter(func(i: int) -> bool: return i != evenement.index)[0]]
+				var ecart_avant := avant.distance_to(autre)
+				var ecart_apres: float = evenement.position.distance_to(autre)
+				if ecart_avant > 4.0 and ecart_apres > 4.0:
+					# Écarter les doigts rapproche la caméra.
+					regler_distance(distance * ecart_avant / ecart_apres)
+				_temps_sans_toucher = 0.0
+				return
+		if evenement.index == _index_toucher and not _pincement:
+			tourner(evenement.relative)
+	elif evenement is InputEventMouseButton and evenement.pressed and evenement.device != InputEvent.DEVICE_ID_EMULATION:
+		if evenement.button_index == MOUSE_BUTTON_WHEEL_UP:
+			regler_distance(distance * 0.9)
+			distance_reglee.emit(distance)
+		elif evenement.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			regler_distance(distance / 0.9)
+			distance_reglee.emit(distance)
 
 
 func _process(delta: float) -> void:

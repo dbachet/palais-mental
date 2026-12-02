@@ -32,10 +32,12 @@ var bouton_fermer: Button
 var bouton_ecouter: Button
 var bouton_rejouer: Button
 var curseur: HSlider
-## La vue de l'image en grand (leçon ou tableau), et son image.
+## La vue de l'image en grand (leçon ou tableau), et sa visionneuse (glisser, pincer, double-toucher).
 var vue_image: Control
-var image_grande: TextureRect
-var image_agrandie := false
+var image_grande: VisionneuseImage
+var image_agrandie: bool:
+	get:
+		return image_grande != null and image_grande.est_agrandie()
 ## Les textes de la carte (pour les tests) : étiquettes dans l'ordre.
 var textes: PackedStringArray = []
 
@@ -48,12 +50,9 @@ var _reglage: VBoxContainer
 var _lieu: Label
 var _etiquette_vitesse: Label
 var _titre_image: Label
-var _defile_image: ScrollContainer
-var _centre_image: CenterContainer
 var _son: AudioStreamPlayer
 var _lecture := Callable()
 var _fermer_avec_image := false
-var _appui_image := Vector2.INF
 var _attente_vitesse := 0
 var _image_lecon: Texture2D
 var _titre_lecon := ""
@@ -444,28 +443,23 @@ func _creer_vue_image() -> void:
 	pile.add_child(haut)
 	_titre_image = StyleJeu.texte("", 40)
 	_titre_image.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_titre_image.clip_text = true
+	_titre_image.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_titre_image.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	haut.add_child(_titre_image)
+	# Toujours visible, en haut à droite, au-dessus de l'image.
 	var fermer_image := StyleJeu.bouton("Fermer", 32, true, "cross")
 	fermer_image.name = "FermerImage"
 	fermer_image.pressed.connect(fermer_vue_image)
 	haut.add_child(fermer_image)
-	_defile_image = ScrollContainer.new()
-	_defile_image.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pile.add_child(_defile_image)
-	_centre_image = CenterContainer.new()
-	_defile_image.add_child(_centre_image)
-	image_grande = TextureRect.new()
+	image_grande = VisionneuseImage.new()
 	image_grande.name = "ImageGrande"
-	image_grande.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	image_grande.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	image_grande.mouse_filter = Control.MOUSE_FILTER_STOP
-	image_grande.gui_input.connect(_appui_sur_image)
-	_centre_image.add_child(image_grande)
-	var aide := StyleJeu.texte("Touche l'image pour l'agrandir.", 30, StyleJeu.TEXTE_DOUX)
+	image_grande.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pile.add_child(image_grande)
+	var aide := StyleJeu.texte("Glisse pour te déplacer, pince pour zoomer, touche deux fois pour agrandir.", 30, StyleJeu.TEXTE_DOUX)
 	aide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	aide.name = "Aide"
 	pile.add_child(aide)
-	_defile_image.resized.connect(_ajuster_image)
 
 
 ## `seule` : la vue est toute la carte (tableau) ; la fermer ferme la carte.
@@ -473,9 +467,7 @@ func _ouvrir_image(texture: Texture2D, titre: String, seule: bool) -> void:
 	image_grande.texture = texture
 	_titre_image.text = titre
 	_fermer_avec_image = seule
-	image_agrandie = false
 	vue_image.visible = true
-	_ajuster_image()
 
 
 ## L'image de la leçon ouverte, en grand (un appui sur l'image ; zoom() de js/revision.js).
@@ -490,37 +482,6 @@ func fermer_vue_image() -> void:
 		fermer()
 
 
-## Un appui sur l'image l'agrandit (×2, on la fait glisser), un autre la remet (zoom()).
+## Bascule ×1 / ×2,5 au centre (comme un double-toucher au milieu de l'image).
 func basculer_zoom() -> void:
-	image_agrandie = not image_agrandie
-	_ajuster_image()
-
-
-func _appui_sur_image(e: InputEvent) -> void:
-	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		if e.pressed:
-			_appui_image = e.global_position
-		elif _appui_image != Vector2.INF and e.global_position.distance_to(_appui_image) < 24.0:
-			_appui_image = Vector2.INF
-			basculer_zoom()
-
-
-func _ajuster_image() -> void:
-	var texture := image_grande.texture
-	if texture == null:
-		return
-	var place := _defile_image.size - Vector2(8, 8)
-	if place.x <= 0.0 or place.y <= 0.0:
-		place = Vector2(1100, 640)
-	var rapport := float(texture.get_width()) / maxf(1.0, float(texture.get_height()))
-	var taille := Vector2(place.x, place.x / rapport)
-	if taille.y > place.y:
-		taille = Vector2(place.y * rapport, place.y)
-	if image_agrandie:
-		taille *= 2.0
-	image_grande.custom_minimum_size = taille
-	_centre_image.custom_minimum_size = Vector2(maxf(taille.x, place.x), maxf(taille.y, place.y))
-	if image_agrandie:
-		# On commence au milieu de l'image agrandie.
-		_defile_image.set_deferred("scroll_horizontal", int((taille.x - place.x) * 0.5))
-		_defile_image.set_deferred("scroll_vertical", int((taille.y - place.y) * 0.5))
+	image_grande.basculer()

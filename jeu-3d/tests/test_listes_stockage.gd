@@ -4,6 +4,7 @@ extends "res://tests/cas_de_test.gd"
 ## Chaque test a son propre dossier sous user://tests_listes/ (les vraies listes ne sont pas touchées).
 
 const ListesScript := preload("res://scripts/autoload/listes.gd")
+const SauvegardeScript := preload("res://scripts/autoload/sauvegarde.gd")
 
 var _dossier := ""
 
@@ -20,6 +21,12 @@ func _listes(dossier_exemples := "res://donnees/listes_exemple/") -> Node:
 	listes.fichier_progression = _dossier + "progression.json"
 	listes.dossier_exemples = dossier_exemples
 	listes.dossier_import = _dossier + "import/"
+	# Sa propre sauvegarde (la progression y est rangée), dans le dossier du test.
+	var sauvegarde: Node = SauvegardeScript.new()
+	sauvegarde.demarrage_auto = false
+	add_child(sauvegarde)
+	sauvegarde.utiliser(_dossier + "sauvegarde.json")
+	listes.sauvegarde = sauvegarde
 	add_child(listes)
 	listes.demarrer()
 	return listes
@@ -273,7 +280,7 @@ func test_calcul_et_appui_long() -> void:
 		var m := village.maison(n)
 		verifier(m.est_bientot() == (liste == null), "maison %d : « bientôt » seulement sans liste" % n)
 		if liste != null:
-			verifier(m.etiquette_nom.text == liste["nom"] and m.etiquette_picto.text == MaisonExterieure.PICTOGRAMMES[liste["type"]],
+			verifier(m.etiquette_nom.text == liste["nom"] and m.picto.visible and m.picto.texture == Icones.texture(Icones.PAR_TYPE[liste["type"]]),
 					"maison %d : nom et pictogramme de la liste" % n)
 	var m1 := village.maison(1)
 	m1.afficher_liste("Une liste au nom vraiment très très long pour un panneau", "mots")

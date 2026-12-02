@@ -1,0 +1,363 @@
+class_name CarteRappel
+extends CarteDecouverte
+## La carte plein écran de « Se rappeler » (étape 5), ouverte quand le monde est figé. Même allure
+## que la carte de Découvrir (elle en hérite : texte, voix, image, lettres animées, vitesse), avec
+## les étapes de htmlRappel() de js/revision.js et de l'interrogation des mots de js/app.js, sans
+## clavier ni chronomètre :
+## - question : la question et « Écouter » ; « Voir la réponse » ; puis « À revoir » / « Je savais » ;
+## - leçon : l'indice du niveau (indice() : titre et 5 premiers mots, titre seul, rien en Ninja :
+##   « Qu'est-ce qui est rangé ici ? »), « Raconte ce que tu sais, à voix haute ou dans ta tête » ;
+##   « Voir le cours » ; puis « Presque rien » / « Une partie » / « L'essentiel » (0, ½, 1 point) ;
+## - mot : le mot est dit à voix haute (« Réécouter ») ; l'indice du niveau (cases avec des lettres
+##   montrées, puis seulement les cases, rien en Ninja) ; « Épelle-le dans ta tête ou sur une
+##   feuille » ; « Voir le mot » l'anime lettre par lettre ; puis « À revoir » / « Je savais » ;
+## - langue : le mot montré, dit dans sa langue ; l'indice de la traduction comme pour les mots ;
+##   « Voir la traduction » ; puis l'auto-évaluation.
+## Et l'écran de fin (resultats() de js/revision.js) : points, étoiles, niveau gagné, meuble offert,
+## coffre rare, « À retravailler ».
+
+## Elle s'est évaluée : `points` vaut 1, 0,5 ou 0.
+signal verdict_donne(points: float)
+## « Rejouer » sur l'écran de fin.
+signal rejouer_demande
+
+## Vrai quand la réponse (ou le cours, ou le mot) est montrée.
+var revele := false
+var bouton_reveler: Button
+var bouton_plus_tard: Button
+var bouton_rejouer_session: Button
+## Les boutons de verdict (2 ou 3), et les points de chacun.
+var boutons_verdict: Array[Button] = []
+var cases: CasesLettres
+## L'élément en cours : liste, indice, lieu, niveau, motif des lettres.
+var _liste: Dictionary = {}
+var _indice := -1
+var _nom_lieu := ""
+var _niveau := 0
+var _motif := {}
+var _rangee_verdict: HBoxContainer
+
+
+func _ready() -> void:
+	super._ready()
+	bouton_plus_tard = StyleJeu.bouton("Plus tard", 30)
+	bouton_plus_tard.name = "PlusTard"
+	bouton_plus_tard.pressed.connect(fermer)
+	_bas.add_child(bouton_plus_tard)
+	_bas.move_child(bouton_plus_tard, 0)
+	bouton_reveler = StyleJeu.bouton("Voir la réponse", 36, true, "search")
+	bouton_reveler.name = "Reveler"
+	bouton_reveler.custom_minimum_size.x = 340
+	bouton_reveler.pressed.connect(reveler)
+	_bas.add_child(bouton_reveler)
+	bouton_rejouer_session = StyleJeu.bouton("Rejouer", 32, false, "arrow_rotate")
+	bouton_rejouer_session.name = "RejouerSession"
+	bouton_rejouer_session.pressed.connect(func() -> void:
+		visible = false
+		type_carte = ""
+		rejouer_demande.emit())
+	_bas.add_child(bouton_rejouer_session)
+	_bas.move_child(bouton_rejouer_session, 0)
+	_rangee_verdict = HBoxContainer.new()
+	_rangee_verdict.name = "Verdict"
+	_rangee_verdict.alignment = BoxContainer.ALIGNMENT_CENTER
+	_rangee_verdict.add_theme_constant_override("separation", 24)
+	_bas.add_child(_rangee_verdict)
+
+
+func _preparer() -> void:
+	super._preparer()
+	revele = false
+	cases = null
+	bouton_ecouter.text = "Écouter"
+	bouton_fermer.visible = false
+	bouton_reveler.visible = false
+	bouton_plus_tard.visible = false
+	bouton_rejouer_session.visible = false
+	for b in boutons_verdict:
+		b.queue_free()
+	boutons_verdict.clear()
+
+
+# --- Ouvrir un élément ------------------------------------------------------------------
+
+## La carte de l'élément `i` de la liste `l`. `lieu` : nom de la cachette ; `niveau` : le niveau
+## de jeu de la liste (Listes.niveau()) ; `motif` : l'indice des lettres (SeRappeler.motif()).
+func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}) -> void:
+	_liste = l
+	_indice = i
+	_nom_lieu = lieu
+	_niveau = niveau
+	_motif = motif
+	_preparer()
+	_lieu.text = "Rangé %s" % lieu if lieu != "" else ""
+	var item: Dictionary = l["items"][i]
+	match str(l.get("type", "")):
+		"mots":
+			_avant_mot(str(item.get("mot", "")))
+		"langue":
+			_avant_langue(l, item)
+		_:
+			if item.get("kind") == "lecon":
+				_avant_lecon(item)
+			else:
+				_avant_question(item)
+	bouton_plus_tard.visible = true
+	bouton_reveler.visible = true
+	_montrer(SON_OUVERTURE)
+
+
+func _consigne(texte: String) -> Label:
+	var etiquette := _ajouter(StyleJeu.texte(texte, 30, StyleJeu.TEXTE_DOUX))
+	etiquette.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return etiquette
+
+
+func _avant_question(item: Dictionary) -> void:
+	type_carte = "question"
+	var q := str(item.get("q", ""))
+	var question := _ajouter(StyleJeu.texte(q, 44))
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_consigne("Dis ta réponse à voix haute, puis regarde.")
+	bouton_reveler.text = "Voir la réponse"
+	_lecture = func() -> void: Voix.lire(q)
+
+
+func _avant_lecon(item: Dictionary) -> void:
+	type_carte = "lecon"
+	var aide := ReglesRappel.indice_lecon(item, _niveau)
+	if aide["titre"] != "":
+		_ajouter(StyleJeu.titre(aide["titre"], 48))
+	if aide["debut"] != "":
+		var debut := _ajouter(StyleJeu.texte(aide["debut"], 36, StyleJeu.TEXTE_DOUX))
+		debut.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if aide["titre"] == "" and aide["debut"] == "":
+		# Ninja : aucun indice, l'objet qu'elle a choisi suffit.
+		_ajouter(StyleJeu.titre("Qu'est-ce qui est rangé ici ?", 44))
+	_consigne("Raconte ce que tu sais, à voix haute ou dans ta tête.")
+	bouton_reveler.text = "Voir le cours"
+	bouton_ecouter.visible = false
+
+
+## L'indice des lettres (cases), ou rien au niveau Ninja.
+func _ajouter_cases(mot: String) -> void:
+	if not _motif.get("cases", false):
+		return
+	cases = CasesLettres.new()
+	cases.name = "Cases"
+	cases.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_contenu.add_child(cases)
+	cases.preparer(mot, _motif.get("visibles", []))
+	textes.append(cases.texte())
+
+
+func _avant_mot(mot: String) -> void:
+	type_carte = "mot"
+	_ajouter(StyleJeu.titre("Écoute le mot.", 44))
+	_ajouter_cases(mot)
+	_consigne("Épelle-le dans ta tête ou sur une feuille.")
+	bouton_reveler.text = "Voir le mot"
+	bouton_ecouter.text = "Réécouter"
+	_lecture = func() -> void: Voix.dire(mot, "fr-FR")
+	Voix.dire(mot, "fr-FR")
+
+
+func _avant_langue(l: Dictionary, item: Dictionary) -> void:
+	type_carte = "langue"
+	var de := Reglages.LANGUES.get(str(l.get("langue_de", "en")), Reglages.LANGUES["fr"]) as Dictionary
+	var vers := Reglages.LANGUES.get(str(l.get("langue_vers", "fr")), Reglages.LANGUES["fr"]) as Dictionary
+	var montre := str(item.get("de", ""))
+	_ajouter(StyleJeu.titre(montre, 56))
+	var en := _ajouter(StyleJeu.texte("en %s :" % vers["nom"], 32, StyleJeu.TEXTE_DOUX))
+	en.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ajouter_cases(str(item.get("vers", "")))
+	_consigne("Dis la traduction dans ta tête, puis épelle-la.")
+	bouton_reveler.text = "Voir la traduction"
+	bouton_ecouter.text = "Réécouter"
+	_lecture = func() -> void: Voix.dire(montre, de["voix"])
+	Voix.dire(montre, de["voix"])
+
+
+# --- Révéler, puis s'évaluer --------------------------------------------------------------
+
+## reveler() : la réponse, le cours, le mot animé ou la traduction ; puis les boutons de verdict.
+func reveler() -> void:
+	if not visible or revele or _indice < 0:
+		return
+	var item: Dictionary = _liste["items"][_indice]
+	_preparer()
+	revele = true
+	_lieu.text = "Rangé %s" % _nom_lieu if _nom_lieu != "" else ""
+	var lecon := false
+	match str(_liste.get("type", "")):
+		"mots":
+			_carte_mot(str(item.get("mot", "")))
+		"langue":
+			_carte_langue(_liste, item)
+		_:
+			if item.get("kind") == "lecon":
+				_carte_lecon(_liste, item)
+				lecon = true
+			else:
+				_carte_question(item)
+	if lecon:
+		_consigne("Qu'est-ce que tu savais ?")
+		_bouton_verdict("Presque rien", 0.0, Color(1.0, 0.9, 0.82), Color(0.95, 0.6, 0.35))
+		_bouton_verdict("Une partie", 0.5, Color(1.0, 0.96, 0.84), Color(0.92, 0.76, 0.35))
+		_bouton_verdict("L'essentiel", 1.0, Color(0.88, 0.97, 0.88), Color(0.4, 0.72, 0.45))
+	else:
+		_bouton_verdict("À revoir", 0.0, Color(1.0, 0.9, 0.82), Color(0.95, 0.6, 0.35), "arrow_rotate")
+		_bouton_verdict("Je savais", 1.0, Color(0.88, 0.97, 0.88), Color(0.4, 0.72, 0.45), "checkmark")
+
+
+func _bouton_verdict(texte: String, points: float, fond: Color, bord: Color, icone := "") -> void:
+	var b := StyleJeu.bouton(texte, 34, false, icone)
+	b.name = "Verdict%d" % boutons_verdict.size()
+	b.custom_minimum_size.x = 250
+	for etat in ["normal", "hover", "focus"]:
+		var style := (b.get_theme_stylebox(etat) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		style.bg_color = fond
+		style.border_color = bord
+		b.add_theme_stylebox_override(etat, style)
+	b.pressed.connect(func() -> void: donner_verdict(points))
+	b.set_meta("points", points)
+	_rangee_verdict.add_child(b)
+	boutons_verdict.append(b)
+
+
+## verdict() : elle a donné ses points ; la carte se ferme (la scène principale range la boîte).
+func donner_verdict(points: float) -> void:
+	if not visible or not revele:
+		return
+	Voix.arreter()
+	if animation:
+		animation.arreter()
+	visible = false
+	type_carte = ""
+	verdict_donne.emit(points)
+
+
+## Le bouton de verdict qui donne `points` (tests).
+func bouton_pour(points: float) -> Button:
+	for b in boutons_verdict:
+		if is_equal_approx(float(b.get_meta("points")), points):
+			return b
+	return null
+
+
+# --- Fin de la session -------------------------------------------------------------------
+
+## L'écran de fin (resultats()) : `r` vient de SeRappeler.terminer().
+func ouvrir_resultats(r: Dictionary, nom_liste: String) -> void:
+	_preparer()
+	type_carte = "resultats"
+	bouton_ecouter.visible = false
+	bouton_fermer.visible = true
+	bouton_fermer.text = "Continuer"
+	bouton_fermer.icon = null
+	bouton_rejouer_session.visible = true
+	_lieu.text = nom_liste
+	var parfait: bool = r.get("parfait", false)
+	_ajouter(StyleJeu.titre("Parfait !" if parfait else "Bien joué !", 56))
+	# Le score et son unité sur une ligne : « 11 / 12 points ».
+	var ligne_score := HBoxContainer.new()
+	ligne_score.alignment = BoxContainer.ALIGNMENT_CENTER
+	ligne_score.add_theme_constant_override("separation", 14)
+	var score := StyleJeu.titre("%s / %d" % [ReglesRappel.points_texte(r["points"]), r["total"]], 52)
+	score.add_theme_color_override("font_color", StyleJeu.TEXTE)
+	score.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	score.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ligne_score.add_child(score)
+	textes.append(score.text)
+	var unite := ("point" if float(r["points"]) <= 1.0 else "points") if r["type"] == "revision" \
+			else ("mot su" if float(r["points"]) <= 1.0 else "mots sus")
+	var sous := StyleJeu.texte(unite, 32, StyleJeu.TEXTE_DOUX)
+	sous.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sous.size_flags_vertical = Control.SIZE_SHRINK_END
+	sous.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ligne_score.add_child(sous)
+	textes.append(sous.text)
+	_contenu.add_child(ligne_score)
+	var rangee := HBoxContainer.new()
+	rangee.alignment = BoxContainer.ALIGNMENT_CENTER
+	rangee.add_theme_constant_override("separation", 14)
+	rangee.add_child(StyleJeu.image_icone("star", 56, OR))
+	var gain := StyleJeu.texte("+%d étoiles gagnées" % int(r["etoiles"]), 40, Color(0.78, 0.5, 0.05))
+	gain.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	gain.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rangee.add_child(gain)
+	textes.append(gain.text)
+	_contenu.add_child(rangee)
+	if str(r.get("ligne_niveau", "")) != "":
+		_encadre_niveau(r)
+	if not r.get("monte", false) and not (r.get("coffre", {}) as Dictionary).is_empty():
+		# Mots sans faute : un coffre rare, sans niveau gagné.
+		var boite_coffre := _encadre(Color(1.0, 0.95, 0.78), OR)
+		_ligne_coffre(boite_coffre.get_child(0), r["coffre"])
+	if not r["a_retravailler"].is_empty():
+		var boite := _encadre(Color(1.0, 0.94, 0.88), Color(0.95, 0.66, 0.4))
+		var dedans: VBoxContainer = boite.get_child(0)
+		var titre := StyleJeu.texte("À retravailler (%d)" % r["a_retravailler"].size(), 34, Color(0.7, 0.36, 0.1))
+		dedans.add_child(titre)
+		textes.append(titre.text)
+		for e: Dictionary in r["a_retravailler"]:
+			var ligne := StyleJeu.texte(e["titre"], 32)
+			dedans.add_child(ligne)
+			textes.append(ligne.text)
+			if e["detail"] != "":
+				var detail := StyleJeu.texte(e["detail"], 30, StyleJeu.TEXTE_DOUX)
+				dedans.add_child(detail)
+				textes.append(detail.text)
+		var aide := StyleJeu.texte("Leurs repères sont orange dans la maison.", 30, StyleJeu.TEXTE_DOUX)
+		dedans.add_child(aide)
+		textes.append(aide.text)
+	else:
+		var tout := _ajouter(StyleJeu.titre("Tout est là !", 40))
+		tout.add_theme_color_override("font_color", StyleJeu.VERT)
+	_montrer(SON_BRAVO)
+
+
+func _encadre(fond: Color, bord: Color) -> PanelContainer:
+	var boite := PanelContainer.new()
+	boite.add_theme_stylebox_override("panel", StyleJeu.encadre(fond, bord))
+	var dedans := VBoxContainer.new()
+	dedans.add_theme_constant_override("separation", 10)
+	boite.add_child(dedans)
+	_contenu.add_child(boite)
+	return boite
+
+
+func _encadre_niveau(r: Dictionary) -> void:
+	var monte: bool = r.get("monte", false)
+	if not monte:
+		var calme := _ajouter(StyleJeu.texte(r["ligne_niveau"], 32, StyleJeu.TEXTE_DOUX))
+		calme.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		return
+	var boite := _encadre(Color(1.0, 0.95, 0.78), OR)
+	var dedans: VBoxContainer = boite.get_child(0)
+	dedans.alignment = BoxContainer.ALIGNMENT_CENTER
+	var titre := StyleJeu.titre(r["ligne_niveau"], 46)
+	titre.add_theme_color_override("font_color", Color(0.62, 0.38, 0.02))
+	dedans.add_child(titre)
+	textes.append(titre.text)
+	if str(r.get("sous_titre", "")) != "":
+		var sous := StyleJeu.titre(r["sous_titre"], 32)
+		sous.add_theme_color_override("font_color", StyleJeu.TEXTE_DOUX)
+		dedans.add_child(sous)
+		textes.append(sous.text)
+	if str(r.get("meuble", "")) != "":
+		var meuble := StyleJeu.titre("Nouveau meuble : %s, rangé dans ton sac" % Recompenses.nom_meuble(r["meuble"]), 32)
+		dedans.add_child(meuble)
+		textes.append(meuble.text)
+	if r.get("ninja", false):
+		var dore := StyleJeu.titre("Ta maison devient dorée !", 32)
+		dedans.add_child(dore)
+		textes.append(dore.text)
+	if not (r.get("coffre", {}) as Dictionary).is_empty():
+		_ligne_coffre(dedans, r["coffre"])
+
+
+func _ligne_coffre(dedans: VBoxContainer, c: Dictionary) -> void:
+	var coffre := StyleJeu.titre("Coffre rare : +%d étoiles et %s, dans ton sac" % [c["etoiles"], ObjetsATrouver.NOMS.get(c["objet"], c["objet"])], 32)
+	dedans.add_child(coffre)
+	textes.append(coffre.text)

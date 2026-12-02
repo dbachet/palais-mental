@@ -26,8 +26,9 @@ func _rediriger() -> void:
 	Listes.racine_listes = _dossier + "listes/"
 	Listes.fichier_progression = _dossier + "progression.json"
 	Listes.dossier_import = _dossier + "import/"
-	Listes.demarrer()
+	# La Sauvegarde d'abord : Listes y range sa progression (et se relance quand elle est relue).
 	Sauvegarde.utiliser(_dossier + "sauvegarde.json")
+	Listes.demarrer()
 
 
 func _remettre() -> void:
@@ -35,8 +36,8 @@ func _remettre() -> void:
 	Listes.racine_listes = "user://listes/"
 	Listes.fichier_progression = ProgressionListes.CHEMIN_DEFAUT
 	Listes.dossier_import = Listes.DOSSIER_IMPORT
-	Listes.demarrer()
 	Sauvegarde.utiliser(Sauvegarde.CHEMIN_DEFAUT)
+	Listes.demarrer()
 
 
 ## Attend `n` images (de physique et d'affichage : plusieurs pas de physique peuvent tenir dans
@@ -99,9 +100,9 @@ func test_partie_decouvrir_maison_1() -> void:
 	principal.bouton_action.pressed.emit()
 	var choix: ChoixPorte = principal.choix_porte
 	verifier(choix.est_ouvert() and get_tree().paused, "le choix s'ouvre, monde figé")
-	verifier(not choix.bouton_decouvrir.disabled and choix.bouton_rappel.disabled and choix.bouton_coffre.disabled,
-			"Découvrir ouvert, Se rappeler et Le coffre grisés")
-	verifier(choix.bouton_rappel.text.contains("bientôt") and choix.bouton_coffre.text.contains("bientôt"), "« bientôt »")
+	verifier(not choix.bouton_decouvrir.disabled and not choix.bouton_rappel.disabled and not choix.bouton_coffre.disabled,
+			"les trois façons de jouer sont ouvertes")
+	verifier(not choix.bouton_revoir.visible, "rien à revoir : pas de « Me rappeler ceux-là »")
 	choix.bouton_decouvrir.pressed.emit()
 	await _attendre(3)
 	verifier(principal.maison_actuelle == 1 and not get_tree().paused, "dans la maison 1, le monde tourne")
@@ -278,7 +279,7 @@ func test_cartes_de_chaque_type() -> void:
 				carte.zoomer_image_lecon()
 				verifier(carte.vue_image.visible and not carte.image_agrandie, "un appui : l'image en grand")
 				carte.basculer_zoom()
-				verifier(carte.image_agrandie and carte.image_grande.custom_minimum_size.x > 1500.0, "un autre : agrandie")
+				verifier(carte.image_agrandie and carte.image_grande.zoom > 2.0, "un autre : agrandie")
 				carte.fermer_vue_image()
 				verifier(carte.est_ouverte() and not carte.vue_image.visible, "fermer l'image laisse la carte")
 		else:
@@ -425,7 +426,7 @@ func test_sauvegarde_relue_apres_redemarrage() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(s.etoiles() == 0 and s.donnees["schema"] == 1, "sauvegarde neuve : schéma 1, 0 étoile")
+	verifier(s.etoiles() == 0 and s.donnees["schema"] == 2, "sauvegarde neuve : schéma 2, 0 étoile")
 	s.ajouter_etoiles(3)
 	s.ajouter_au_sac("cupcake")
 	s.ajouter_au_sac("cupcake")
@@ -450,12 +451,14 @@ func test_sauvegarde_relue_apres_redemarrage() -> void:
 	for id in objets:
 		dans_la_maison[objets[id]] = true
 	verifier(dans_la_maison.size() == 3, "3 éléments, 3 objets différents")
-	# Un fichier abîmé ne fait pas planter : sauvegarde vide, l'ancien fichier est gardé à côté.
+	# Un fichier abîmé ne fait pas planter : la copie .1 est reprise, l'abîmé est gardé à côté
+	# (le détail est dans tests/test_sauvegarde.gd).
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string("{ abîmé")
 	f.close()
 	relue.charger()
-	verifier(relue.etoiles() == 0 and FileAccess.file_exists(chemin + ".illisible"), "fichier abîmé : on repart de zéro, copie gardée")
+	verifier(relue.etoiles() == 3 and relue.origine == "copie 1" and FileAccess.file_exists(chemin + ".illisible"),
+			"fichier abîmé : copie .1 reprise, l'abîmé gardé (%d, %s)" % [relue.etoiles(), relue.origine])
 	s.free()
 	relue.free()
 

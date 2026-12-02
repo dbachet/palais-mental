@@ -10,6 +10,14 @@ extends RefCounted
 const SEUIL_PASSAGE_NIVEAU := 0.8
 ## ECONOMIE.etoilesApprentissage : fin d'une visite du lieu (« Découvrir »).
 const ETOILES_APPRENTISSAGE := 3
+## ECONOMIE.etoilesParBonneReponse : listes de mots et de langue, par mot su (« Je savais »),
+## plus le niveau de la liste (starsPerWord('progressive', niveau) de js/app.js).
+const ETOILES_PAR_BONNE_REPONSE := 1
+## ECONOMIE.bonusSansFaute : session sans faute d'au moins 5 éléments (mots ; QCM et paires).
+const BONUS_SANS_FAUTE := 5
+## Session sans faute : il faut au moins ce nombre d'éléments (« total >= 5 » dans
+## finishInterrogationLevel() de js/app.js et finish() de js/jeux-cartes.js).
+const MIN_SANS_FAUTE := 5
 
 # --- CARTES (data/lieux.js) ----------------------------------------------------
 
@@ -33,6 +41,12 @@ const PAIRES_PAR_MANCHE := 5
 const REPONSES_MIN_QCM := 4
 ## CARTES.cartesMinPaires.
 const CARTES_MIN_PAIRES := 3
+## Boîtes des éléments (commentaire de js/revision.js) : 0 jamais vu, 1 à retravailler, 2 ça vient,
+## 3 maîtrisé.
+const BOITE_JAMAIS_VUE := 0
+const BOITE_A_REVOIR := 1
+const BOITE_CA_VIENT := 2
+const BOITE_MAITRISEE := 3
 
 # --- REVISION (data/lieux.js) --------------------------------------------------
 
@@ -40,15 +54,31 @@ const CARTES_MIN_PAIRES := 3
 const MOTS_INDICE := 5
 ## REVISION.motsIndiceSansTitre : niveau 2, leçon sans titre, ses 2 premiers mots.
 const MOTS_INDICE_SANS_TITRE := 2
+## NOMS_NIVEAUX de js/revision.js : niveaux 0, 1, puis 2 = Ninja.
+const NOMS_NIVEAUX_REVISION := ["Niveau 1", "Niveau 2", "Ninja"]
+
+# --- Listes de mots et de langue (js/app.js) -------------------------------------
+
+## createWordPattern() : au niveau 0, 2 lettres à trouver, puis une de plus par niveau.
+const LETTRES_A_TROUVER_DEPART := 2
+## LEVEL_NAMES de js/app.js (le dernier niveau d'une liste s'appelle « Ninja »).
+const NOMS_NIVEAUX_MOTS := ["Facile", "Moyen", "Difficile", "Expert", "Maître"]
+
+# --- Récompenses du jeu 3D (PLAN §3 ; pas d'équivalent exact dans l'app web) -------
+
+## Coffre rare (liste devenue Ninja, mots sans faute) : pour l'instant des étoiles et un objet rare
+## du Food Kit dans le sac (l'app web tire un sticker ou un meuble, js/app.js grantChest('rare')).
+const ETOILES_COFFRE_RARE := 10
 
 # --- LANGUES (data/lieux.js) ---------------------------------------------------
 ## Langues des listes de langue (et des noms de fichiers « N-Nom.langue-xx-yy.txt » des exemples).
 ## voix : langue de la synthèse vocale. Ajouter une langue = ajouter une ligne (ici et dans l'app web).
+## Les drapeaux de l'app web (emoji) ne sont pas repris : l'iPad ne les affiche pas avec la police du jeu.
 const LANGUES := {
-	"fr": {"nom": "français", "drapeau": "🇫🇷", "voix": "fr-FR"},
-	"en": {"nom": "anglais", "drapeau": "🇬🇧", "voix": "en-GB"},
-	"es": {"nom": "espagnol", "drapeau": "🇪🇸", "voix": "es-ES"},
-	"de": {"nom": "allemand", "drapeau": "🇩🇪", "voix": "de-DE"},
+	"fr": {"nom": "français", "voix": "fr-FR"},
+	"en": {"nom": "anglais", "voix": "en-GB"},
+	"es": {"nom": "espagnol", "voix": "es-ES"},
+	"de": {"nom": "allemand", "voix": "de-DE"},
 }
 
 # --- IMAGES (data/lieux.js) ----------------------------------------------------

@@ -48,11 +48,11 @@ static func inverser(texte: String) -> String:
 	return "\n".join(lignes)
 
 
-## Phrase au-dessus de la zone de saisie (renderLangLabel()).
+## Phrase au-dessus de la zone de saisie (renderLangLabel(), sans les drapeaux : pas d'emoji sur l'iPad).
 static func consigne(langue_de: String, langue_vers: String) -> String:
 	var de: Dictionary = Reglages.LANGUES.get(langue_de, Reglages.LANGUES["fr"])
 	var vers: Dictionary = Reglages.LANGUES.get(langue_vers, Reglages.LANGUES["fr"])
-	return "Une ligne par mot : %s mot en %s = %s mot en %s" % [de["drapeau"], de["nom"], vers["drapeau"], vers["nom"]]
+	return "Une ligne par mot : mot en %s = mot en %s" % [de["nom"], vers["nom"]]
 
 
 ## `translationsOf(pairs)` : { traduction: mot de départ }.

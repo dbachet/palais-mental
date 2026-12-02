@@ -416,6 +416,70 @@ func _construire_collisions_murs() -> void:
 		_collisions.add_child(noeud)
 
 
+# --- Place du coffre (étape 5) ------------------------------------------------------
+
+## Où poser le coffre : { "position": Vector3 (sol), "angle": radians (il regarde le centre) }.
+## Une place libre près d'un mur (à 0,45 m), à au moins 0,5 m de tout meuble, 1,4 m de la porte,
+## 1 m de l'entrée et 0,7 m de toute cachette, atteignable à pied ; la plus proche des 2 m de
+## l'entrée (elle le voit en entrant). Le fichier de la maison peut imposer `coffre=Vector2(x, z)`.
+func place_coffre() -> Dictionary:
+	var section := pieces[0] if not pieces.is_empty() else "rez"
+	if _cfg.has_section_key(section, "coffre"):
+		var p: Vector2 = _cfg.get_value(section, "coffre")
+		return {"position": Vector3(p.x, 0, p.y), "angle": atan2(-p.x, -p.y)}
+	var demi := Vector2(taille.x, taille.z) * 0.5
+	var grille := GrilleNavigation.new(Rect2(-demi, demi * 2.0), obstacles, 0.28, 0.25)
+	var entree := Vector2(point_entree.x, point_entree.z)
+	var porte_sol := Vector2(point_porte.x, point_porte.z)
+	var meilleure := {}
+	var meilleur_score := INF
+	var recul := 0.45
+	var pas := 0.25
+	var candidats: Array[Vector2] = []
+	var x := -demi.x + recul
+	while x <= demi.x - recul + 0.001:
+		candidats.append(Vector2(x, -demi.y + recul))
+		candidats.append(Vector2(x, demi.y - recul))
+		x += pas
+	var z := -demi.y + recul
+	while z <= demi.y - recul + 0.001:
+		candidats.append(Vector2(-demi.x + recul, z))
+		candidats.append(Vector2(demi.x - recul, z))
+		z += pas
+	for c in candidats:
+		if c.distance_to(porte_sol) < 1.4 or c.distance_to(entree) < 1.0:
+			continue
+		var libre := true
+		for o in obstacles:
+			if GrilleNavigation.dans_obstacle(o, c, 0.5):
+				libre = false
+				break
+		for cachette in cachettes:
+			var pc: Vector3 = cachette["position"]
+			if c.distance_to(Vector2(pc.x, pc.z)) < 0.7:
+				libre = false
+				break
+		if not libre:
+			continue
+		# Atteignable : une case libre tout près, reliée à l'entrée.
+		var accessible := false
+		for d in [Vector2(0, 0.6), Vector2(0, -0.6), Vector2(0.6, 0), Vector2(-0.6, 0)]:
+			var q: Vector2 = c + d
+			if grille.est_libre(q) and not grille.chemin(entree, q).is_empty():
+				accessible = true
+				break
+		if not accessible:
+			continue
+		var score := absf(c.distance_to(entree) - 2.0)
+		if score < meilleur_score:
+			meilleur_score = score
+			meilleure = {"position": Vector3(c.x, 0, c.y), "angle": atan2(-c.x, -c.y)}
+	if meilleure.is_empty():
+		push_warning("Maison %d : pas de place libre pour le coffre, il va au centre." % numero)
+		meilleure = {"position": Vector3.ZERO, "angle": 0.0}
+	return meilleure
+
+
 ## Vrai si `p` (repère de la pièce) est dans la pièce, à au moins `marge` des murs.
 func dans_la_piece(p: Vector3, marge := 0.0) -> bool:
 	return absf(p.x) <= taille.x * 0.5 - marge and absf(p.z) <= taille.z * 0.5 - marge \

@@ -19,10 +19,11 @@ boot_splash/show_image=false
 
 [autoload]
 
-; Les listes des maisons : cache, téléchargement depuis GitHub, listes d'exemple (PLAN §5).
-Listes="*res://scripts/autoload/listes.gd"
-; Étape 4 : ce que la joueuse a gagné (étoiles, sac, éléments vus), et la voix du système.
+; Étape 4 et 5 : la sauvegarde (étoiles, sac, éléments vus, progression des listes), chargée en
+; premier : l'autoload Listes y range la progression de ses éléments.
 Sauvegarde="*res://scripts/autoload/sauvegarde.gd"
+; Les listes des maisons : saisies dans l'espace parents, listes d'exemple (PLAN §5).
+Listes="*res://scripts/autoload/listes.gd"
 Voix="*res://scripts/autoload/voix.gd"
 
 [audio]

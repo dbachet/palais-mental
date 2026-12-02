@@ -11,14 +11,18 @@ extends Node
 ## - Chaque élément reçoit un identifiant stable et une cachette (ProgressionListes) : corriger
 ##   une liste ne fait rien perdre.
 ## - À chaque changement, le signal `listes_pretes` est émis (le village met ses panneaux à jour).
+## - Étape 5 : la progression (identifiants, cachettes, boîtes, niveau, Ninja) est rangée dans la
+##   Sauvegarde (un seul fichier, copies tournantes) ; l'ancien user://progression_listes.json est
+##   repris une fois (migration), puis renommé en .migre. Chaque changement de boîte ou de niveau
+##   est écrit tout de suite et émet `progression_changee` (la maison dorée suit Ninja).
 
 signal listes_pretes
+signal progression_changee(maison: int)
 
 const DOSSIER_EXEMPLES := "res://donnees/listes_exemple/"
 const ORIGINE_EXEMPLE := "exemple"
 const ORIGINE_PARENTS := "parents"
 const NOMS_TYPES := {"revision": "révision", "mots": "mots", "langue": "langue"}
-const PICTOGRAMMES := {"revision": "📖", "mots": "✏️", "langue": "🌍"}
 ## Dossier où les parents déposent des images depuis l'app Fichiers de l'iPad
 ## (Sur l'iPad > Palais mental > images_a_importer) : Godot 4.7 n'a pas de sélecteur de
 ## fichiers natif sur iOS.
@@ -31,6 +35,8 @@ var fichier_progression := ProgressionListes.CHEMIN_DEFAUT
 var dossier_exemples := DOSSIER_EXEMPLES
 var dossier_import := DOSSIER_IMPORT
 
+## La Sauvegarde où ranger la progression (null : l'autoload « Sauvegarde »). Les tests en donnent une.
+var sauvegarde: Node = null
 var stockage: StockageListes
 var progression: ProgressionListes
 ## Vrai après le premier chargement.
@@ -49,7 +55,14 @@ func _ready() -> void:
 func demarrer() -> void:
 	stockage = StockageListes.new(racine_listes)
 	progression = ProgressionListes.new(fichier_progression)
-	progression.charger()
+	var s := _sauvegarde()
+	if s:
+		_migrer_progression(s)
+		progression.lier(s)
+		if not s.rechargee.is_connected(_sauvegarde_relue):
+			s.rechargee.connect(_sauvegarde_relue)
+	else:
+		progression.charger()
 	if not stockage.est_initialise():
 		installer_exemples()
 	DirAccess.make_dir_recursive_absolute(dossier_import)
@@ -57,6 +70,32 @@ func demarrer() -> void:
 	pretes = true
 	print("Listes : %s" % resume())
 	listes_pretes.emit.call_deferred()
+
+
+func _sauvegarde() -> Node:
+	if sauvegarde:
+		return sauvegarde
+	return get_node_or_null("/root/Sauvegarde")
+
+
+## Schéma 1 -> 2 : la progression de l'étape 3 (user://progression_listes.json) passe dans la
+## Sauvegarde, une seule fois ; l'ancien fichier est gardé en .migre.
+func _migrer_progression(s: Node) -> void:
+	if not s.donnees["listes"].is_empty() or not FileAccess.file_exists(fichier_progression):
+		return
+	var ancienne := ProgressionListes.new(fichier_progression)
+	ancienne.charger()
+	s.donnees["listes"] = s.listes_propres(ancienne.donnees["maisons"])
+	if s.enregistrer():
+		DirAccess.rename_absolute(fichier_progression, fichier_progression + ".migre")
+		print("Listes : progression reprise de %s dans la sauvegarde" % fichier_progression)
+
+
+## La Sauvegarde a été relue (autre fichier, copie de secours) : on s'y raccroche.
+func _sauvegarde_relue() -> void:
+	if stockage == null:
+		return
+	demarrer()
 
 
 # --- Lire --------------------------------------------------------------------------
@@ -89,6 +128,80 @@ func resume() -> String:
 		if l != null:
 			morceaux.append("maison %d « %s » (%d éléments, %s, %d image(s))" % [n, l["nom"], l["items"].size(), l["origine"], l["images"].size()])
 	return ", ".join(morceaux) if not morceaux.is_empty() else "aucune liste"
+
+
+# --- Progression : niveaux, Ninja, boîtes (étape 5) -----------------------------------
+
+## Les mots à écrire d'une liste de mots ou de langue (les traductions, comme list.words du web).
+static func mots_a_ecrire(l: Dictionary) -> Array:
+	var mots: Array = []
+	for it: Dictionary in l.get("items", []):
+		mots.append(str(it.get("vers", "")) if l.get("type") == "langue" else str(it.get("mot", "")))
+	return mots
+
+
+## Le niveau Ninja d'une liste de mots ou de langue (getListMaxLevel()) ; 2 pour une révision.
+func niveau_max(n: int) -> int:
+	var l = _listes.get(n)
+	if l == null:
+		return 0
+	if l["type"] == "revision":
+		return ReglesRappel.NINJA_REVISION
+	return ReglesRappel.niveau_max_mots(mots_a_ecrire(l))
+
+
+## Le niveau de jeu de la liste : révision 0, 1 ou 2 (niveau()), mots 0 à niveau_max (getListLevel()).
+func niveau(n: int) -> int:
+	var l = _listes.get(n)
+	if l == null:
+		return 0
+	if l["type"] == "revision":
+		return ReglesRappel.niveau_revision(progression.niveau(n), progression.ninja(n))
+	return ReglesRappel.niveau_mots(progression.niveau(n), niveau_max(n))
+
+
+## isListNinja() : révision, le drapeau Ninja ; mots et langue, le niveau maximum atteint.
+func est_ninja(n: int) -> bool:
+	var l = _listes.get(n)
+	if l == null:
+		return false
+	if l["type"] == "revision":
+		return progression.ninja(n)
+	return progression.niveau(n) >= niveau_max(n)
+
+
+## Le nom du niveau (« Niveau 1 », « Moyen », « Ninja »…).
+func nom_niveau(n: int) -> String:
+	var l = _listes.get(n)
+	if l == null:
+		return ""
+	if l["type"] == "revision":
+		return ReglesRappel.nom_niveau_revision(niveau(n))
+	return ReglesRappel.nom_niveau_mots(niveau(n), niveau_max(n))
+
+
+## Enregistre un nouveau niveau (jamais de descente) ; écrit tout de suite.
+func regler_niveau(n: int, nouveau: int, devient_ninja := false) -> void:
+	progression.regler_niveau(n, nouveau, devient_ninja)
+	progression_changee.emit(n)
+
+
+## Range l'élément `id` de la maison `n` dans une boîte ; vrai si la liste devient Ninja.
+func regler_boite(n: int, id: int, boite: int) -> bool:
+	var devenue := progression.regler_boite(n, id, boite)
+	progression_changee.emit(n)
+	return devenue
+
+
+func boite(n: int, id: int) -> int:
+	return progression.boite(n, id)
+
+
+## Les identifiants des éléments « à revoir » (boîte 1) de la maison `n`.
+func a_revoir(n: int) -> Array:
+	if _listes.get(n) == null:
+		return []
+	return progression.a_revoir(n)
 
 
 # --- Écrire ------------------------------------------------------------------------
@@ -132,6 +245,7 @@ func enregistrer_liste(n: int, liste: Dictionary) -> Array:
 
 func supprimer_liste(n: int) -> void:
 	stockage.supprimer(n)
+	progression.oublier_niveau(n)
 	_recalculer()
 	listes_pretes.emit()
 

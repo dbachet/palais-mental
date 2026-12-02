@@ -1,0 +1,52 @@
+; Réglages du projet « Palais mental 3D » (Godot 4.7.2).
+; Fichier texte écrit à la main : ne jamais l'ouvrir dans l'éditeur.
+; Les choix suivent le budget de performances de PLAN.md §7.
+
+config_version=5
+
+[application]
+
+config/name="Palais mental 3D"
+config/description="Le palais mental en 3D, pour iPad."
+config/version="0.1.0"
+run/main_scene="res://scenes/principal.tscn"
+; 60 images/s au plus (PLAN §7)
+run/max_fps=60
+config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://assets/icone/icone.png"
+boot_splash/bg_color=Color(0.98, 0.95, 0.9, 1)
+boot_splash/show_image=false
+
+[display]
+
+; Taille de base de l'interface : l'iPad 11 pouces (2360 x 1640) divisé par 2.
+window/size/viewport_width=1180
+window/size/viewport_height=820
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+; Paysage, dans les deux sens (bouton à gauche ou à droite).
+window/handheld/orientation=4
+
+[input_devices]
+
+; Sur ordinateur, la souris imite un doigt : on peut essayer le joystick.
+pointing/emulate_touch_from_mouse=true
+
+[physics]
+
+; Physique fixe à 60 pas par seconde, avec interpolation pour l'affichage.
+common/physics_ticks_per_second=60
+common/physics_interpolation=true
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+; Résolution 3D à 80 % ; l'interface reste en pleine résolution.
+scaling_3d/scale=0.8
+anti_aliasing/quality/screen_space_aa=1
+anti_aliasing/quality/msaa_3d=0
+; Ombre du soleil : une carte de 2048 px (la cascade et la distance sont réglées sur la lumière).
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=2048

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Capture d'écran de la scène principale sans vrai écran (xvfb) ni GPU.
+# Le rendu passe par « Compatibility » (OpenGL logiciel) : les couleurs et la mise en page
+# sont fidèles, mais pas les ombres ni la lumière exactes du rendu Mobile de l'iPad.
+#
+# Utilisation :
+#   ./outils/capture.sh                                    -> build/captures/village.png
+#   ./outils/capture.sh sortie=build/captures/marche.png marche=1 perfs=1 lacet=40 images=120
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./outils/godot.sh
+
+if [ ! -d .godot ]; then
+	"$GODOT" --headless --import >/dev/null 2>&1 || true
+fi
+
+xvfb-run -a -s "-screen 0 1280x900x24" \
+	"$GODOT" --path . --rendering-method gl_compatibility --resolution 1180x820 \
+	--audio-driver Dummy -s res://outils/capture.gd -- "$@"

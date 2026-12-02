@@ -26,6 +26,8 @@ fi
 SORTIE="build/ios"
 JOURNAL="build/journaux/export_ios.log"
 mkdir -p "$SORTIE" "$(dirname "$JOURNAL")"
+# build/ ne doit jamais être scanné ni importé par Godot (sinon l'export iOS emballe ses propres sorties).
+touch build/.gdignore
 
 # Injecte le Team ID le temps de l'export, puis remet le fichier d'origine quoi qu'il arrive.
 SAUVEGARDE="$(mktemp)"

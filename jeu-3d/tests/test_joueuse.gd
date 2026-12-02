@@ -36,7 +36,7 @@ func test_direction_relative_a_la_camera() -> void:
 			var droite := Basis(Vector3.UP, deg_to_rad(lacet_deg)) * Vector3.RIGHT
 			var attendu := (droite * entree.x - avant * entree.y).normalized()
 			var nom := "lacet %d°, entrée %s" % [lacet_deg, entree]
-			verifier(deplacement.length() > 1.5, "%s : elle avance (%.2f m)" % [nom, deplacement.length()])
+			verifier(deplacement.length() > 0.5, "%s : elle avance (%.2f m)" % [nom, deplacement.length()])
 			verifier(deplacement.normalized().dot(attendu) > 0.99, "%s : bonne direction" % nom)
 			var regard := _joueuse.global_basis.z  # avant du modèle : +Z local
 			verifier(regard.dot(attendu) > 0.95, "%s : elle regarde où elle va" % nom)
@@ -86,9 +86,19 @@ func test_ne_sort_pas_des_bords() -> void:
 			verifier(absf(p.z) > 28.5, "%s : arrive bien contre le bord en z (%s)" % [nom, p])
 
 
-func test_modele_glb_absent_sans_erreur() -> void:
-	# Le chargement d'un GLB inexistant doit seulement avertir et garder le chibi.
-	var modele := ModelePersonnage.new()
-	add_child(modele)
-	verifier(not modele.charger_glb("res://assets/inexistant.glb"), "renvoie faux")
-	verifier(modele.get_node_or_null("Chibi") != null, "le chibi temporaire reste affiché")
+func test_animation_suit_la_vitesse() -> void:
+	# Par la scène complète : la vitesse de la joueuse choisit l'animation du personnage.
+	await _preparer()
+	var modele: ModelePersonnage = _joueuse.get_node("Modele")
+	if not verifier(modele.personnage != null, "le personnage Quaternius est chargé dans la scène"):
+		return
+	_replacer()
+	_joueuse.entree_simulee = Vector2(0, -0.6)
+	await simuler(_joueuse, 1.0)
+	verifier(modele.personnage.animation_jouee() == "Walk", "marche : animation Walk (%s)" % modele.personnage.animation_jouee())
+	_joueuse.entree_simulee = Vector2(0, -1)
+	await simuler(_joueuse, 1.0)
+	verifier(modele.personnage.animation_jouee() == "Jog_Fwd", "course : animation Jog_Fwd (%s)" % modele.personnage.animation_jouee())
+	_joueuse.entree_simulee = Vector2.ZERO
+	await simuler(_joueuse, 1.0)
+	verifier(modele.personnage.animation_jouee() == "Idle", "arrêt : animation Idle (%s)" % modele.personnage.animation_jouee())

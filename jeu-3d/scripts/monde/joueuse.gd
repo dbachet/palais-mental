@@ -7,8 +7,11 @@ extends CharacterBody3D
 ## Si ce nœud a une méthode `definir_vitesse(vitesse: float)`, elle est appelée à chaque pas
 ## de physique avec la vitesse horizontale en m/s : le modèle choisit repos, marche ou course.
 
-@export var vitesse_marche := 3.0
-@export var vitesse_course := 5.0
+## Vitesses accordées aux animations de la fille chibi (~1,1 m) pour que ses pieds ne glissent
+## pas : la marche UAL1 jouée environ 1,8 fois plus vite (petits pas rapides d'enfant), le petit
+## trot (Jog_Fwd) à son rythme. Voir PersonnageQuaternius.VITESSE_ANIMATION.
+@export var vitesse_marche := 0.95
+@export var vitesse_course := 3.0
 ## Au-delà de cette force du joystick (0 à 1), elle court.
 @export_range(0.0, 1.0) var seuil_course := 0.92
 ## Vitesse de rotation vers la direction voulue (plus grand = plus vif).
@@ -37,10 +40,10 @@ func _ready() -> void:
 		var forme := CollisionShape3D.new()
 		forme.name = "Forme"
 		var capsule := CapsuleShape3D.new()
-		capsule.radius = 0.3
-		capsule.height = 1.3
+		capsule.radius = 0.25
+		capsule.height = 1.1
 		forme.shape = capsule
-		forme.position.y = 0.65
+		forme.position.y = 0.55
 		add_child(forme)
 	floor_snap_length = 0.3
 	floor_max_angle = deg_to_rad(50.0)

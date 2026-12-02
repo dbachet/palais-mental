@@ -12,7 +12,13 @@ Tout se fait en ligne de commande, depuis le dossier `jeu-3d/`. On n'ouvre jamai
 ./outils/capture.sh   # capture d'écran dans build/captures/village.png (Linux, avec xvfb)
 ```
 
-`capture.sh` accepte des options, par exemple `./outils/capture.sh sortie=build/captures/marche.png marche=1 perfs=1 lacet=40`.
+`capture.sh` accepte des options, par exemple `./outils/capture.sh sortie=build/captures/marche.png marche=1 perfs=1 lacet=40` (la liste est en tête de `outils/capture.gd`).
+
+Si les assets Quaternius changent, refaire les ressources dérivées (tête découpée, bras en deux surfaces, animations, texture claire de la tenue), puis relancer les tests :
+
+```bash
+source ./outils/godot.sh && "$GODOT" --headless --path . -s res://outils/preparer_personnage.gd
+```
 
 ## Installer sur l'iPad (sur le Mac)
 
@@ -38,7 +44,8 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 |---|---|
 | `scenes/` | `principal.tscn`, petite scène écrite à la main |
 | `scripts/monde/` | village vide, joueuse, caméra, joystick, compteur, actions du clavier |
-| `scripts/perso/` | modèle de la joueuse : chibi temporaire, et chargement futur d'un GLB Quaternius |
+| `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli |
 | `tests/` | `lancer_tests.gd` et les fichiers `test_*.gd` |
 | `outils/` | scripts shell, capture, icône (`icone.py`) |
 | `assets/icone/` | icône 1024 px générée par `outils/icone.py` |
+| `assets/quaternius/` | corps, tenue Peasant, coiffures et animations Quaternius (CC0) ; `genere/` : ressources dérivées. Détail dans [ASSETS.md](ASSETS.md) |

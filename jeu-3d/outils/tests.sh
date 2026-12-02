@@ -11,6 +11,8 @@ cd "$(dirname "$0")/.."
 GODOT_SANS_IOS=1 source ./outils/godot.sh
 JOURNAUX="build/journaux"
 mkdir -p "$JOURNAUX"
+# build/ ne doit jamais être scanné ni importé par Godot (sinon l'export iOS emballe ses propres sorties).
+touch build/.gdignore
 
 verifier_journal() { # fichier étape
 	if grep -nE "ERROR" "$1" >/dev/null; then

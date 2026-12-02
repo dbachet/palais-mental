@@ -3,30 +3,20 @@ extends Node3D
 ## Le modèle visuel de la joueuse (le nœud « Modele » de Joueuse).
 ##
 ## Deux modes :
-## 1. Par défaut, une fille chibi temporaire en formes simples (grosse tête, petit corps,
-##    couleurs pastel), animée par code : balancement de marche et respiration au repos.
-## 2. `charger_glb(chemin)` : un personnage Quaternius importé (GLB). On joue ses animations
-##    de repos, marche et course (noms réglables dans `noms_animations`) et on applique l'effet
-##    chibi en agrandissant l'os de la tête. Code prêt mais pas encore essayé sur un vrai asset.
+## 1. Par défaut, la fille chibi Quaternius animée (PersonnageQuaternius : corps, tenue,
+##    cheveux et animations des packs CC0, tête × 1,35 et jambes raccourcies).
+## 2. Repli, si une ressource manque : une fille chibi temporaire en formes simples (grosse
+##    tête, petit corps, couleurs pastel), animée par code. Un avertissement est affiché,
+##    jamais une erreur.
 ##
 ## Interface utilisée par Joueuse : `definir_vitesse(vitesse_m_s: float)`.
 ## Le modèle regarde vers +Z local.
 
-## Nom de l'os de la tête dans le squelette du GLB.
-@export var nom_os_tete := "Head"
-## Agrandissement de la tête (effet chibi).
-@export var echelle_tete := 1.35
-## Nom cherché pour chaque état. La recherche accepte le nom exact, puis sans tenir compte
-## des majuscules, puis un nom qui le contient (« walk » trouve « Walk_Loop »).
-@export var noms_animations := {"repos": "idle", "marche": "walk", "course": "run"}
-## Rotation ajoutée au GLB si son avant n'est pas +Z (en degrés).
-@export var correction_lacet_deg := 0.0
-## Vitesses (m/s) qui séparent repos, marche et course.
-@export var seuil_marche := 0.2
-@export var seuil_course := 4.0
-## Vitesses auxquelles les animations du GLB ont été faites (pour régler leur rythme).
-@export var vitesse_nominale_marche := 3.0
-@export var vitesse_nominale_course := 5.0
+## Essayer le personnage Quaternius (faux : toujours le chibi en formes simples).
+@export var utiliser_quaternius := true
+## Vitesses (m/s) qui séparent repos, marche et course (mode formes simples).
+@export var seuil_marche := 0.15
+@export var seuil_course := 1.9
 
 const PEAU := Color(1.0, 0.87, 0.78)
 const CHEVEUX := Color(0.66, 0.45, 0.36)
@@ -37,6 +27,8 @@ const NOEUD := Color(0.55, 0.82, 0.92)
 const YEUX := Color(0.22, 0.17, 0.25)
 const JOUES := Color(1.0, 0.62, 0.68)
 
+## Le personnage Quaternius, s'il a pu être assemblé.
+var personnage: PersonnageQuaternius
 var _vitesse := 0.0
 var _etat := "repos"
 var _phase := 0.0
@@ -48,144 +40,58 @@ var _corps: Node3D
 var _tete: Node3D
 var _jambes: Array[Node3D] = []
 var _bras: Array[Node3D] = []
-# Mode GLB
-var _instance_glb: Node3D
-var _lecteur: AnimationPlayer
-var _squelette: Skeleton3D
-var _index_os_tete := -1
 
 
 func _ready() -> void:
-	if _instance_glb == null and _chibi == null:
-		_construire_chibi()
+	if personnage == null and _chibi == null:
+		if not (utiliser_quaternius and charger_quaternius()):
+			_construire_chibi()
+
+
+## Assemble le personnage Quaternius. Renvoie faux (avec un avertissement) en cas de problème ;
+## le chibi en formes simples reste alors affiché. `reglages` (facultatif) remplace des
+## propriétés de PersonnageQuaternius avant l'assemblage (par ex. {"coiffure": "longs"}).
+func charger_quaternius(reglages := {}) -> bool:
+	var nouveau := PersonnageQuaternius.new()
+	nouveau.name = "Quaternius"
+	for cle in reglages:
+		nouveau.set(cle, reglages[cle])
+	if not nouveau.assembler():
+		nouveau.free()
+		push_warning("Personnage Quaternius indisponible : la joueuse temporaire en formes simples est utilisée.")
+		return false
+	if personnage:
+		personnage.queue_free()
+	if _chibi:
+		_chibi.queue_free()
+		_chibi = null
+	personnage = nouveau
+	add_child(personnage)
+	return true
 
 
 ## Reçoit la vitesse horizontale de la joueuse (m/s) et choisit l'état.
 func definir_vitesse(vitesse: float) -> void:
 	_vitesse = vitesse
-	var etat := "repos"
+	if personnage:
+		personnage.definir_vitesse(vitesse)
+		_etat = personnage.etat()
+		return
+	var etat_voulu := "repos"
 	if vitesse >= seuil_course:
-		etat = "course"
+		etat_voulu = "course"
 	elif vitesse >= seuil_marche:
-		etat = "marche"
-	if _lecteur:
-		_jouer_glb(etat)
-	_etat = etat
+		etat_voulu = "marche"
+	_etat = etat_voulu
 
 
 func etat() -> String:
 	return _etat
 
 
-# ---------------------------------------------------------------------------
-# Mode GLB (Quaternius)
-# ---------------------------------------------------------------------------
-
-## Charge un personnage GLB importé. Renvoie faux (avec un avertissement) en cas de problème ;
-## le chibi temporaire reste alors affiché.
-func charger_glb(chemin: String) -> bool:
-	if not ResourceLoader.exists(chemin):
-		push_warning("Modèle introuvable : %s" % chemin)
-		return false
-	var scene := load(chemin) as PackedScene
-	if scene == null:
-		push_warning("Ce fichier n'est pas une scène importée : %s" % chemin)
-		return false
-	var instance := scene.instantiate() as Node3D
-	if instance == null:
-		push_warning("La racine du modèle n'est pas un Node3D : %s" % chemin)
-		return false
-	if _instance_glb:
-		_instance_glb.queue_free()
-	if _chibi:
-		_chibi.queue_free()
-		_chibi = null
-	_instance_glb = instance
-	_instance_glb.rotation.y = deg_to_rad(correction_lacet_deg)
-	add_child(_instance_glb)
-	_lecteur = _chercher(_instance_glb, "AnimationPlayer") as AnimationPlayer
-	_squelette = _chercher(_instance_glb, "Skeleton3D") as Skeleton3D
-	if _lecteur == null:
-		push_warning("Pas d'AnimationPlayer dans %s : le personnage restera immobile." % chemin)
-	else:
-		for etat_anim: String in noms_animations:
-			var nom := trouver_animation(noms_animations[etat_anim])
-			if nom == "":
-				push_warning("Animation « %s » (%s) absente de %s." % [noms_animations[etat_anim], etat_anim, chemin])
-			else:
-				_lecteur.get_animation(nom).loop_mode = Animation.LOOP_LINEAR
-		# L'animation réécrit la pose à chaque image : on réapplique la tête juste après.
-		_lecteur.mixer_applied.connect(_appliquer_echelle_tete)
-		_jouer_glb("repos")
-	appliquer_chibi()
-	return true
-
-
-## Effet chibi sur le squelette : agrandit l'os de la tête (sans erreur s'il manque).
-func appliquer_chibi() -> void:
-	_index_os_tete = -1
-	if _squelette == null:
-		push_warning("Pas de Skeleton3D : effet chibi impossible.")
-		return
-	_index_os_tete = _squelette.find_bone(nom_os_tete)
-	if _index_os_tete == -1:
-		push_warning("Os « %s » introuvable : effet chibi ignoré. Os disponibles : %s" % [
-				nom_os_tete, ", ".join(_noms_os())])
-		return
-	_appliquer_echelle_tete()
-
-
-## Nom réel de l'animation correspondant à `voulu` dans le lecteur, ou "" si aucune.
-func trouver_animation(voulu: String) -> String:
-	if _lecteur == null:
-		return ""
-	var liste := _lecteur.get_animation_list()
-	if voulu in liste:
-		return voulu
-	for nom in liste:
-		if nom.to_lower() == voulu.to_lower():
-			return nom
-	for nom in liste:
-		if nom.to_lower().contains(voulu.to_lower()):
-			return nom
-	return ""
-
-
-func _jouer_glb(etat_anim: String) -> void:
-	var nom := trouver_animation(noms_animations.get(etat_anim, ""))
-	if nom == "":
-		return
-	if _lecteur.current_animation != nom:
-		_lecteur.play(nom, 0.2)
-	match etat_anim:
-		"marche":
-			_lecteur.speed_scale = clampf(_vitesse / vitesse_nominale_marche, 0.5, 1.5)
-		"course":
-			_lecteur.speed_scale = clampf(_vitesse / vitesse_nominale_course, 0.7, 1.4)
-		_:
-			_lecteur.speed_scale = 1.0
-
-
-func _appliquer_echelle_tete() -> void:
-	if _squelette and _index_os_tete != -1:
-		_squelette.set_bone_pose_scale(_index_os_tete, Vector3.ONE * echelle_tete)
-
-
-func _noms_os() -> PackedStringArray:
-	var noms := PackedStringArray()
-	for i in _squelette.get_bone_count():
-		noms.append(_squelette.get_bone_name(i))
-	return noms
-
-
-func _chercher(racine: Node, classe: String) -> Node:
-	if racine.is_class(classe):
-		return racine
-	for enfant in racine.get_children():
-		var trouve := _chercher(enfant, classe)
-		if trouve:
-			return trouve
-	return null
+## Teinte d'une partie du personnage (sans effet sur le chibi en formes simples).
+func definir_couleur(partie: String, couleur: Color) -> bool:
+	return personnage.definir_couleur(partie, couleur) if personnage else false
 
 
 # ---------------------------------------------------------------------------

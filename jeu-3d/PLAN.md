@@ -23,7 +23,8 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 8 | Finitions, performances mesurées, réinstallation hebdomadaire | à faire |
 
 Écarts au plan (chaque étape note ici ses écarts) :
-- 2 déc. 2026, assets : les 13 packs ont été téléchargés sur le Mac (tous CC0), avec l'inventaire dans `jeu-3d/_telechargements/INVENTAIRE.md` sur le Mac et une copie dans les fichiers du projet (`jeu-3d/sources/`). Les packs Quaternius sont la version gratuite [Standard] d'itch.io (leur site ne passe plus par Google Drive). Cette version n'a qu'**un corps féminin** (`Superhero_Female_FullBody`) et **2 tenues féminines** complètes (Peasant, Ranger), plus 20 pièces séparées et 5 coiffures. Le tout partage un squelette de 65 os (nommage UE5), avec l'os de la tête `Head`. Pour compenser : variantes de couleur (textures BaseColor du pack et teinte du matériau), mélange des pièces, et accessoires construits par code. La tête vient du corps de base ; ses parties sous le cou sont masquées par un shader quand une tenue est portée. Animations : `UAL1_Standard.glb` (Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Interact, PickUp_Table, Dance_Loop, Sitting_*).
+- 2 déc. 2026, assets : les 13 packs ont été téléchargés sur le Mac (tous CC0), avec l'inventaire dans `jeu-3d/_telechargements/INVENTAIRE.md` sur le Mac et une copie dans les fichiers du projet (`jeu-3d/sources/`). Les packs Quaternius sont la version gratuite [Standard] d'itch.io (leur site ne passe plus par Google Drive). Cette version n'a qu'**un corps féminin** (`Superhero_Female_FullBody`) et **2 tenues féminines** complètes (Peasant, Ranger), plus 20 pièces séparées et 5 coiffures. Le tout partage un squelette de 65 os (nommage UE5), avec l'os de la tête `Head`. Pour compenser : variantes de couleur (textures BaseColor du pack et teinte du matériau), mélange des pièces, et accessoires construits par code. La tête vient du corps de base, découpée une fois par les poids d'os (`Head` et `neck_01`), avec `outils/preparer_personnage.gd`. Animations : `UAL1_Standard.glb` (Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance), copiées dans `assets/quaternius/genere/animations.res`.
+- 2 déc. 2026, étape 1 : pour que les pieds ne glissent pas à la taille enfant (1,10 m), la marche est à 0,95 m/s et la course à 3 m/s (au lieu de 3 et 5). Le visage Quaternius est réaliste, avec une expression neutre : l'effet kawaii est **reporté à l'étape 6**, avec une tête plus grosse (×1,5), de grands yeux et des joues roses par Decal. La peau ne peut que foncer, car le pack n'a que la texture Dark ; une peau plus claire demandera une texture éclaircie à l'étape 6.
 
 ---
 
@@ -323,3 +324,18 @@ cd jeu-3d
 ```
 
 Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / Écarts), puis reprendre. Les faits durables sur le projet sont aussi dans la mémoire du projet (`jeu-3d`).
+
+---
+
+## Journal des étapes
+
+### Étape 1
+- **Fait (cloud)** :
+  - Godot 4.7.2 ; `outils/` (godot, tests, capture, export iOS, installation sur l'iPad, préparation du personnage) ;
+  - le village vide (60 × 60 m, clôture, arbres, fontaine en primitives) ;
+  - le joystick multitouch, la caméra 3e personne et le compteur à 3 doigts (et F3) ;
+  - la fille Quaternius chibi animée : repos, marche, course ;
+  - 19 tests verts et le projet Xcode exporté.
+  - Coût du personnage : 16 appels de dessin et environ 27 000 primitives.
+- **Reste** : l'installation sur l'iPad par Damien et le relevé des images/s.
+- **Écarts** : voir l'État ci-dessus.

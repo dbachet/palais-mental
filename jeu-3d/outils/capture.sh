@@ -9,6 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ./outils/godot.sh
+# build/ ne doit jamais être scanné ni importé par Godot.
+mkdir -p build && touch build/.gdignore
 
 if [ ! -d .godot ]; then
 	"$GODOT" --headless --import >/dev/null 2>&1 || true

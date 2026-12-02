@@ -54,6 +54,11 @@ var miroir := Vector3.INF
 var porte: Area3D
 ## Les pièces prévues par le fichier (seule la première est construite pour l'instant).
 var pieces: PackedStringArray = []
+## Les fenêtres : [{"mur": String, "decalage": float}].
+var fenetres: Array[Dictionary] = []
+## Les places des tableaux (étape 4) : {"mur", "decalage", "hauteur", "position" (centre, sur le mur),
+## "base" (repère du mur : x le long du mur, z vers l'intérieur de la pièce)}.
+var emplacements_tableaux: Array[Dictionary] = []
 
 var _cfg := ConfigFile.new()
 var _collisions: StaticBody3D
@@ -100,6 +105,7 @@ func _construire_piece(section: String) -> void:
 	_construire_cachettes(section)
 	_construire_miroir(section)
 	_construire_collisions_murs()
+	_lire_tableaux(section)
 
 
 # --- Lumière et ambiance -------------------------------------------------------
@@ -167,6 +173,7 @@ func _construire_coque(section: String) -> void:
 		var p3 := base * Vector3(-demi_long - 0.15, h, -recul - 0.15)
 		a.ajouter_quad(p0, p1, p2, p3, mur.darkened(0.15))
 	for fenetre: Array in _cfg.get_value(section, "fenetres", []):
+		fenetres.append({"mur": str(fenetre[0]), "decalage": float(fenetre[1])})
 		_fenetre(a, str(fenetre[0]), float(fenetre[1]))
 	_porte(a, _cfg.get_value(section, "porte", Color(0.95, 0.6, 0.7)))
 	var mi := a.instance("Coque")
@@ -181,6 +188,7 @@ func _mur(a: Assembleur, base: Basis, demi_long: float, recul: float, y0: float,
 
 
 ## Repère d'un mur : « nord » (-Z), « est » (+X), « sud » (+Z, la porte), « ouest » (-X).
+## Dans ce repère, x suit le mur, y monte, et le mur est en z = -recul (z vers l'intérieur de la pièce).
 func _base_mur(cote: String) -> Basis:
 	match cote:
 		"est":
@@ -190,6 +198,10 @@ func _base_mur(cote: String) -> Basis:
 		"ouest":
 			return Basis(Vector3.UP, PI * 0.5)
 	return Basis()
+
+
+func base_mur(cote: String) -> Basis:
+	return _base_mur(cote)
 
 
 func _recul_mur(cote: String) -> float:
@@ -367,6 +379,18 @@ func _construire_miroir(section: String) -> void:
 	noeud.rotation.y = angle
 	_collisions.add_child(noeud)
 	obstacles.append({"type": "boite", "centre": p, "demi": Vector2(0.48, 0.2), "angle": angle})
+
+
+# --- Places des tableaux (étape 4) -----------------------------------------------
+
+func _lire_tableaux(section: String) -> void:
+	for t: Dictionary in _cfg.get_value(section, "tableaux", []):
+		var cote := str(t.get("mur", "nord"))
+		var base := _base_mur(cote)
+		var hauteur := float(t.get("hauteur", 1.6))
+		var decalage := float(t.get("decalage", 0.0))
+		emplacements_tableaux.append({"mur": cote, "decalage": decalage, "hauteur": hauteur, "base": base,
+				"position": base * Vector3(decalage, hauteur, -_recul_mur(cote))})
 
 
 # --- Collisions des murs --------------------------------------------------------

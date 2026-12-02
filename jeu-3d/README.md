@@ -28,6 +28,14 @@ source ./outils/godot.sh && "$GODOT" --headless --path . -s res://outils/prepare
 
 ## Installer sur l'iPad (sur le Mac)
 
+Une seule fois (puis à chaque changement de version de Godot ou du plugin), compiler le plugin de la photothèque :
+
+```bash
+./outils/compiler_plugin_ios.sh   # sources de Godot 4.7.2 dans .outils/, puis ios/plugins/selecteur_photos/
+```
+
+Il faut Xcode complet. Sans ce plugin, tout marche aussi, mais les photos passent par l'app Fichiers. Ensuite :
+
 ```bash
 TEAM_ID=ABCDE12345 ./outils/exporter_ios.sh    # projet Xcode dans build/ios/
 TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lance sur l'iPad branché
@@ -44,29 +52,50 @@ TEAM_ID=ABCDE12345 ./outils/installer_ipad.sh  # compile, signe, installe et lan
 - **Compteur de performances** : toucher l'écran avec 3 doigts (F3 sur ordinateur).
 - **Sur ordinateur** : Z Q S D ou les flèches (Maj pour courir) ; la souris imite un doigt.
 
-- **Entrer dans une maison** : s'approcher de sa porte, puis toucher le gros bouton « 🚪 Entrer » (ou toucher la porte elle-même). Pour ressortir : « Sortir » en haut à droite, ou la porte de la pièce.
+- **Entrer dans une maison** : s'approcher de sa porte, puis toucher le gros bouton « Entrer » (ou toucher la porte elle-même). Pour ressortir : « Sortir » en haut à droite, ou la porte de la pièce.
+
+## Jouer : Découvrir
+
+1. Devant une maison qui a une liste, « Entrer » ouvre un petit panneau : **Découvrir** (ouvert), **Se rappeler** et **Le coffre** (grisés, « bientôt » : étape 5), **Pas maintenant**. Une maison sans liste s'ouvre directement, sans objets.
+2. Dans la pièce, chaque élément de la liste (question, leçon, mot) est caché sur sa cachette, sous la forme d'une gourmandise du Food Kit qui **scintille doucement**. Le compteur « Vus 3/12 » est en haut.
+3. Pour regarder : **toucher l'objet**, ou s'en approcher (moins de 1,5 m) et toucher **Regarder**. Le monde se fige (la joueuse ne bouge plus, le joystick disparaît) et la carte s'ouvre en plein écran :
+   - question : la question, puis « Réponse » et la réponse ;
+   - leçon : le titre, l'image (la toucher l'ouvre en grand ; un autre appui l'agrandit encore, on la fait glisser), puis le texte ;
+   - mot : la voix dit le mot, puis il s'anime lettre par lettre (en rose, agrandi) ; **Rejouer** et le curseur **Rapide / Lent** (0,5 à 2 s par lettre, retenu d'une fois sur l'autre) ;
+   - langue : le mot montré, dit dans sa langue, puis sa traduction animée et dite dans la langue à écrire.
+   **Écouter** relit la carte phrase par phrase. **J'ai vu** ferme la carte et le monde repart.
+4. Un objet vu porte une petite coche verte et ne scintille plus. La première fois qu'un objet est trouvé, il va dans le **sac** (il servira à meubler sa maison).
+5. Les images des leçons sont aussi des **tableaux** accrochés au mur, près de la cachette de leur leçon : près d'un tableau, **Regarder le tableau** (ou le toucher) le montre en grand.
+6. Quand tout est vu : « Bravo ! Tu as vu 12 objets » et **3 étoiles** (une fois par visite, comme l'app web). On peut continuer à se promener et revoir les objets.
+
+Pas de chronomètre, pas de son fort : un petit son doux à l'ouverture d'une carte et quand un objet est trouvé. Les boutons n'ont pas d'emoji (l'iPad ne les affiche pas avec la police du jeu) : leurs icônes viennent du Kenney Mobile Controls.
+
+- **Voix** : la synthèse vocale de l'iPad (`DisplayServer.tts_speak`), une voix française, anglaise, espagnole ou allemande selon `Reglages.LANGUES` ; sans voix installée, rien n'est dit et tout marche quand même. Sur Linux, elle n'est essayée qu'avec `PALAIS_VOIX=1`.
+- **Sauvegarde** : `user://sauvegarde.json` (autoload `Sauvegarde`, schéma 1, écriture atomique) garde les étoiles, le sac, les éléments déjà vus, l'objet de chaque élément et la vitesse des lettres. `user://progression_listes.json` (étape 3) garde, lui, les identifiants et cachettes des éléments.
+- **Places des tableaux** : clé `tableaux` de chaque `donnees/maisons/maison_N.cfg` (6 par pièce).
+- **Captures** : `./outils/capture.sh decouvrir=1 vus=3` (objets, 3 déjà vus), `regarder=0` (carte de la cachette 0), `anim=2.5` (lettres animées), `zoom=1`, `tableau=0`, `bravo=1`, `choix=1`, `demo_tableaux=1` (6 tableaux, pour le budget). `./outils/budget.sh` mesure aussi les pièces en mode Découvrir.
 
 ## Ajouter une liste (dans le jeu, sur l'iPad)
 
 Les listes se saisissent dans le jeu, comme dans l'app web, avec la même syntaxe : on peut copier-coller le texte d'une liste de l'app web. Le jeu ne va jamais sur internet. Au premier lancement, trois listes d'exemple sont installées (maison 1 « Les volcans », maison 2 « Mots invariables », maison 3 « Anglais animaux ») ; on peut les modifier ou les supprimer, elles ne reviennent pas.
 
-1. Garder le doigt **2 secondes** sur le petit ⚙ en bas à droite de l'écran.
+1. Garder le doigt **2 secondes** sur le petit rouage en bas à droite de l'écran.
 2. Résoudre le calcul avec le pavé numérique (c'est le parent qui tape), puis **OK**.
 3. Toucher **Créer la liste** (ou **Modifier la liste**) à côté de la maison voulue (1 à 5).
-4. Choisir le type, donner un nom, écrire ou coller le texte :
-   - **✏️ Mots** : un mot par ligne, ou des mots séparés par des virgules (`beaucoup, toujours, parfois`).
-   - **🌍 Langue** : choisir la langue montrée et la langue à écrire (⇄ les échange, et inverse les lignes), puis une ligne par mot : `cat = le chat`.
-   - **📖 Révision** : des blocs séparés par une ligne vide. `# Titre` puis quelques phrases donne une leçon ; un bloc où chaque ligne est `question = réponse` (ou `question | réponse` si la question contient un « = ») donne une question par ligne ; tout autre bloc est une leçon sans titre. L'aperçu sous le texte montre chaque bloc. « 📋 Copier la consigne pour IA » copie la même consigne que l'app web.
-5. Les erreurs s'affichent sous le texte (mêmes messages que l'app web) ; **✅ Enregistrer** reste grisé tant qu'il y en a. Après l'enregistrement, la maison affiche le nom de la liste.
+4. L'éditeur prend tout l'écran : à gauche le type, le nom et la grande zone de texte ; à droite l'aperçu et les erreurs. On fait défiler le texte en y glissant le doigt (ou avec la grosse barre à droite) ; un simple toucher place le curseur et ouvre le clavier ; garder le doigt posé une demi-seconde puis glisser sélectionne. Quand le clavier est ouvert, le type et le nom se cachent pour laisser la place au texte. Choisir le type, donner un nom, écrire ou coller le texte :
+   - **Mots** : un mot par ligne, ou des mots séparés par des virgules (`beaucoup, toujours, parfois`).
+   - **Langue** : choisir la langue montrée et la langue à écrire (le bouton aux deux flèches les échange, et inverse les lignes), puis une ligne par mot : `cat = le chat`.
+   - **Révision** : des blocs séparés par une ligne vide. `# Titre` puis quelques phrases donne une leçon ; un bloc où chaque ligne est `question = réponse` (ou `question | réponse` si la question contient un « = ») donne une question par ligne ; tout autre bloc est une leçon sans titre. L'aperçu à droite montre chaque bloc. « Copier la consigne pour IA » copie la même consigne que l'app web.
+5. Les erreurs s'affichent en haut de la colonne de droite (mêmes messages que l'app web) ; **Enregistrer**, en haut à droite, reste grisé tant qu'il y en a. Après l'enregistrement, la maison affiche le nom de la liste.
 
 Corriger une liste ne fait rien perdre : une question reconnue (même question, ou même réponse ; leçon de même titre, même texte ou même image) garde sa cachette et sa progression.
 
-**Images des leçons.** Godot 4.7 n'a pas de sélecteur de fichiers natif sur iPad. Pour ajouter une photo :
+**Images des leçons.** Toucher **Image** sous la leçon dans l'aperçu (ou **Ajouter un bloc image**) :
 
-1. dans l'app **Fichiers** de l'iPad : **Sur l'iPad › Palais mental › images_a_importer**, y déposer la photo (JPEG ou PNG ; depuis Photos : Partager › Enregistrer dans Fichiers) ;
-2. dans l'éditeur, toucher **📷 Image** à côté de la leçon (ou **🖼️ Ajouter un bloc image**), puis **Actualiser** et toucher la vignette.
+- **avec le plugin iOS « SelecteurPhotos »** (voir « Installer sur l'iPad ») : la photothèque de l'iPad s'ouvre (sans demande d'autorisation : l'app ne voit que la photo choisie). La photo, même en HEIC, est convertie en JPEG par iOS ;
+- **sans le plugin** (ordinateur, ou plugin pas encore compilé) : déposer la photo dans l'app **Fichiers** de l'iPad, **Sur l'iPad › Palais mental › images_a_importer** (JPEG ou PNG), puis dans l'éditeur toucher **Actualiser** et la vignette.
 
-L'image est réduite (1600 px au plus, comme l'app web) et rangée avec la liste ; le marqueur `[📷 1]` apparaît dans le texte. La photo d'origine peut ensuite être effacée du dossier.
+L'image est réduite (1600 px au plus, JPEG 0,85, comme l'app web) et rangée avec la liste ; le marqueur `[📷 1]` apparaît dans le texte.
 
 Les listes sont dans `user://listes/` (sur l'iPad : Fichiers › Sur l'iPad › Palais mental › listes) et restent après une réinstallation par-dessus. Les listes d'exemple sont dans `donnees/listes_exemple/` ; l'image d'exemple est dessinée par `python3 outils/image_exemple.py`.
 
@@ -95,11 +124,14 @@ L'intérieur de la maison N est dans `donnees/maisons/maison_N.cfg` (le format e
 | `donnees/` | `village.cfg` (le village), `maisons/maison_N.cfg` (les intérieurs et leurs cachettes), `reglages.gd` (les nombres de l'app web, avec leur source), `listes_exemple/` (les 3 listes du premier lancement) |
 | `scripts/listes/` | parseurs portés du JS (`format_revision.gd`, `format_mots.gd`, `format_langue.gd`, `texte_js.gd`), noms des listes d'exemple, stockage (`stockage_listes.gd`), identifiants et cachettes stables (`progression_listes.gd`) |
 | `scripts/autoload/listes.gd` | autoload `Listes` : les listes des maisons, `liste_de_maison(n)`, signal `listes_pretes` |
-| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`) |
+| `scripts/ui/` | espace parents (`espace_parents.gd`), éditeur de liste (`editeur_liste.gd`, zone de texte au doigt `zone_texte.gd`), icônes sans emoji (`icones.gd`), repli des emoji dans la police (`polices.gd`) ; étape 4 : carte plein écran (`carte_decouverte.gd`), lettres animées (`animation_mot.gd`), choix devant la porte (`choix_porte.gd`), style des écrans de l'enfant (`style_jeu.gd`) |
+| `scripts/jeu/` | mode Découvrir (`decouvrir.gd` : objets, scintillement, coches, tableaux), objets du Food Kit (`objets_a_trouver.gd`), shader du scintillement |
+| `scripts/autoload/sauvegarde.gd`, `voix.gd` | autoloads `Sauvegarde` (étoiles, sac, éléments vus) et `Voix` (synthèse vocale) |
 | `scripts/monde/` | village (`village.gd`, `maison_exterieure.gd`, shader pastel), intérieurs (`interieur.gd`), fusion des maillages (`assembleur.gd`), grille de navigation des tests, bruits de pas, joueuse, caméra, joystick, compteur, actions du clavier |
 | `scripts/perso/` | la fille chibi Quaternius assemblée par code (`personnage_quaternius.gd`), effet chibi (`modificateur_chibi.gd`), découpe du corps (`masque_corps.gd`) ; `modele_personnage.gd` garde la joueuse en formes simples comme repli |
 | `tests/` | `lancer_tests.gd` et les fichiers `test_*.gd` ; `reference_js/` : copie du JS de l'app web, exécutée par node pour vérifier que les parseurs donnent exactement le même résultat |
-| `outils/` | scripts shell, capture, icône (`icone.py`) |
+| `outils/` | scripts shell, capture, icône (`icone.py`), compilation du plugin iOS (`compiler_plugin_ios.sh`) |
+| `plugins_ios/selecteur_photos/` | code du plugin iOS « SelecteurPhotos » (photothèque, PHPickerViewController) : partie Godot en C++, partie iOS en Objective-C++, modèle `.gdip`. Compilé sur le Mac dans `ios/plugins/selecteur_photos/` (pas dans le dépôt) |
 | `assets/icone/` | icône 1024 px générée par `outils/icone.py` |
 | `assets/kenney/` | maisons, nature, meubles et bruits de pas Kenney (CC0), seulement les fichiers utilisés |
 | `assets/quaternius/` | corps, tenue Peasant, coiffures et animations Quaternius (CC0) ; `genere/` : ressources dérivées. Détail dans [ASSETS.md](ASSETS.md) |

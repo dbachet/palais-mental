@@ -21,6 +21,14 @@ boot_splash/show_image=false
 
 ; Les listes des maisons : cache, téléchargement depuis GitHub, listes d'exemple (PLAN §5).
 Listes="*res://scripts/autoload/listes.gd"
+; Étape 4 : ce que la joueuse a gagné (étoiles, sac, éléments vus), et la voix du système.
+Sauvegarde="*res://scripts/autoload/sauvegarde.gd"
+Voix="*res://scripts/autoload/voix.gd"
+
+[audio]
+
+; Étape 4 : la synthèse vocale du système (voix des cartes, DisplayServer.tts_speak).
+general/text_to_speech=true
 
 [display]
 

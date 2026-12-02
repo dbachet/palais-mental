@@ -76,3 +76,21 @@ Les modèles sont les GLB du dossier `Models/GLB format/` de chaque pack, copié
 - **Impact Sounds** → `assets/kenney/impact-sounds/` : `License.txt`, `footstep_grass_000` à `004.ogg` (pas dehors), `footstep_wood_000` à `004.ogg` (pas dans les maisons).
 
 Ajouter un meuble à une maison : copier son `.glb` depuis le pack, puis le citer dans le `.cfg` (et compléter la liste ci-dessus).
+
+### Icônes de l'interface (étape 3b)
+
+Les emoji ne s'affichent pas de façon sûre sur l'iPad (le bouton ⚙ des parents était un rond blanc vide) : les boutons utilisent des icônes blanches, teintées par le code (`scripts/ui/icones.gd`).
+
+- **Mobile Controls** → `assets/kenney/mobile-controls/` : `License.txt` et, depuis `Sprites/Icons/Large (2×)/` (96 × 96, copiés sans modification) : `icon_cog.png` (bouton des parents), `icon_checkmark.png` (Enregistrer), `icon_cross.png` (Annuler, Fermer), `icon_arrow_rotate.png` (Actualiser), `icon_sound.png`. Le même dossier contient aussi les icônes de l'étape 4.
+- **Dessinées par code** (aucun fichier) : appareil photo, image, crayon, globe, livre, échanger, effacer, question — `Icones.dessiner()`, formes simples sur 96 × 96, sans équivalent dans les packs.
+
+### Fichiers gardés (étape 4, 0,8 Mo en tout)
+
+Copiés sans modification depuis les packs (CC0), avec le `License.txt` de chaque pack :
+
+- **Food Kit** → `assets/kenney/food-kit/` : `License.txt`, `Textures/colormap.png` (texture partagée, chemin relatif gardé), et 24 objets à trouver en `.glb` (dossier `Models/GLB format/`) : `apple`, `banana`, `cake-birthday`, `carrot`, `cherries`, `cookie-chocolate`, `croissant`, `cup-tea`, `cupcake`, `donut-sprinkles`, `grapes`, `ice-cream`, `lemon`, `lollypop`, `muffin`, `orange`, `pancakes`, `pear`, `pineapple`, `popsicle`, `pumpkin`, `strawberry`, `sundae`, `watermelon`. Leurs noms affichés sont dans `scripts/jeu/objets_a_trouver.gd`.
+- **Particle Pack** → `assets/kenney/particle-pack/` : `License.txt`, `star_06.png` (dossier `PNG (Transparent)/`) : les étoiles du scintillement.
+- **Interface Sounds** → `assets/kenney/interface-sounds/` : `License.txt`, `open_002.ogg` (une carte s'ouvre), `confirmation_002.ogg` (un objet trouvé pour la première fois), `confirmation_004.ogg` (« Bravo ! »), joués doucement (−12 dB).
+- **UI Pack** → `assets/kenney/ui-pack/` : `License.txt`, `icon_checkmark.png` (dossier `PNG/Green/Double/`) : la coche verte au-dessus d'un objet vu.
+- **Mobile Controls** → `assets/kenney/mobile-controls/` : `License.txt` et les icônes blanches 96 px du dossier `Sprites/Icons/Large (2×)/` (teintées par code) : `icon_search.png` (Regarder, Découvrir), `icon_sound.png` (Écouter), `icon_arrow_rotate.png` (Rejouer), `icon_checkmark.png` (J'ai vu), `icon_star.png` (étoiles de l'écran de fin), `icon_cross.png` (Fermer), `icon_lock.png` (bientôt). Elles remplacent les emoji, que l'iPad n'affiche pas avec la police du jeu.
+

@@ -7,6 +7,7 @@ extends CanvasLayer
 ##   3. le panneau : les 5 maisons, avec leur liste (nom, type, nombre d'éléments, date), et pour
 ##      chacune « Créer la liste » ou « Modifier la liste » (EditeurListe).
 ## Le jeu est en pause tant que l'espace est ouvert ; l'espace, lui, tourne toujours.
+## Pas d'emoji dans les boutons (iOS ne les affiche pas de façon sûre) : icônes de Icones.
 
 signal ouvert_change(ouvert: bool)
 
@@ -35,6 +36,7 @@ func _ready() -> void:
 	layer = 5
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_alea.randomize()
+	Polices.installer_repli_emoji()
 	_creer_bouton_secret()
 	_fond = ColorRect.new()
 	_fond.name = "Fond"
@@ -61,9 +63,13 @@ func est_ouvert() -> bool:
 func _creer_bouton_secret() -> void:
 	bouton_secret = Button.new()
 	bouton_secret.name = "BoutonParents"
-	bouton_secret.text = "⚙"
 	bouton_secret.focus_mode = Control.FOCUS_NONE
-	bouton_secret.add_theme_font_size_override("font_size", 30)
+	# Le rouage de Kenney (l'emoji ⚙ n'apparaissait pas sur l'iPad : un rond blanc vide).
+	bouton_secret.icon = Icones.texture("rouage")
+	bouton_secret.expand_icon = true
+	bouton_secret.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for etat in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color"]:
+		bouton_secret.add_theme_color_override(etat, StyleParents.COULEUR_TEXTE)
 	bouton_secret.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	bouton_secret.offset_left = -76
 	bouton_secret.offset_top = -76
@@ -73,6 +79,7 @@ func _creer_bouton_secret() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(1, 1, 1, 0.25)
 	style.set_corner_radius_all(32)
+	style.set_content_margin_all(10)
 	for etat in ["normal", "hover", "pressed", "focus"]:
 		bouton_secret.add_theme_stylebox_override(etat, style)
 	bouton_secret.add_theme_color_override("font_color", StyleParents.COULEUR_TEXTE)
@@ -167,7 +174,7 @@ func modifier_maison(n: int) -> void:
 
 func _editeur_ferme(enregistre: bool) -> void:
 	afficher_panneau()
-	_etiquette_message.text = "Liste enregistrée ! ✅" if enregistre else ""
+	_etiquette_message.text = "Liste enregistrée !" if enregistre else ""
 
 
 func _afficher_saisie() -> void:
@@ -198,11 +205,14 @@ func _creer_calcul() -> void:
 	pave.add_theme_constant_override("h_separation", 10)
 	pave.add_theme_constant_override("v_separation", 10)
 	boite.add_child(pave)
-	for touche in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]:
-		var bouton := StyleParents.bouton(touche, 34)
+	for touche in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "effacer", "0", "OK"]:
+		var bouton := StyleParents.bouton(touche if touche != "effacer" else "", 34)
 		bouton.custom_minimum_size = Vector2(130, 82)
 		match touche:
-			"⌫":
+			"effacer":
+				bouton.name = "Effacer"
+				Icones.poser(bouton, "effacer", 44)
+				bouton.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				bouton.pressed.connect(effacer)
 			"OK":
 				bouton.pressed.connect(valider)
@@ -224,7 +234,7 @@ func _creer_panneau() -> void:
 	var titre := StyleParents.texte("Espace parents : les listes des maisons", 32)
 	titre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	haut.add_child(titre)
-	var fermer_bouton := StyleParents.bouton("Fermer")
+	var fermer_bouton := StyleParents.gros_bouton("Fermer", "croix")
 	fermer_bouton.pressed.connect(fermer)
 	haut.add_child(fermer_bouton)
 	boite.add_child(haut)
@@ -233,7 +243,7 @@ func _creer_panneau() -> void:
 	boite.add_child(_etiquette_message)
 	var defile := ScrollContainer.new()
 	defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	StyleParents.defilement(defile)
 	boite.add_child(defile)
 	_contenu_etat = VBoxContainer.new()
 	_contenu_etat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -255,17 +265,25 @@ func _remplir_etat() -> void:
 		if etat["nom"] == "":
 			ligne += "pas de liste"
 		else:
-			ligne += "%s %s · %s · %d élément%s" % [Listes.PICTOGRAMMES[etat["type"]], etat["nom"],
+			ligne += "%s · %s · %d élément%s" % [etat["nom"],
 					Listes.NOMS_TYPES[etat["type"]], etat["nombre"], "s" if etat["nombre"] > 1 else ""]
 			if etat["origine"] == Listes.ORIGINE_EXEMPLE:
 				ligne += " · exemple du jeu"
 			elif etat["date"] != "":
 				ligne += " · modifiée le %s" % _date(etat["date"])
+		if etat["nom"] != "":
+			rangee.add_child(Icones.image(Icones.PAR_TYPE[etat["type"]], 34))
+		else:
+			var vide := Control.new()
+			vide.custom_minimum_size = Vector2(34, 34)
+			rangee.add_child(vide)
 		var texte := StyleParents.texte(ligne)
 		texte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rangee.add_child(texte)
 		var bouton := StyleParents.bouton("Modifier la liste" if etat["nom"] != "" else "Créer la liste")
 		bouton.name = "Maison%d" % etat["maison"]
+		bouton.custom_minimum_size.y = 64
+		bouton.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bouton.pressed.connect(modifier_maison.bind(etat["maison"]))
 		rangee.add_child(bouton)
 		_contenu_etat.add_child(rangee)

@@ -200,7 +200,7 @@ func test_editeur_de_l_espace_parents() -> void:
 	verifier(editeur.bouton_enregistrer.disabled and editeur.etiquette_erreurs.text.contains("Ligne 4 : plusieurs « = »"),
 			"texte en erreur : erreur affichée, « Enregistrer » grisé")
 	verifier(not editeur.enregistrer(), "texte en erreur : non enregistrable")
-	verifier(editeur.apercu_entete.text == "0 question · 1 leçon", "aperçu : %s" % editeur.apercu_entete.text)
+	verifier(editeur.apercu_entete.text == "Aperçu : 0 question · 1 leçon", "aperçu : %s" % editeur.apercu_entete.text)
 	editeur.zone.text = "# Les châteaux forts\nIls protègent le seigneur.\n\nQui vit au château ? = le seigneur"
 	editeur.verifier()
 	verifier(not editeur.bouton_enregistrer.disabled and editeur.etiquette_erreurs.text == "", "texte correct : « Enregistrer » possible")
@@ -232,7 +232,7 @@ func test_editeur_de_l_espace_parents() -> void:
 	editeur.echanger_langues()
 	verifier(editeur.langue_de == "en" and editeur.langue_vers == "fr" and editeur.zone.text == "le chat = cat", "⇄ : langues et lignes échangées")
 	editeur.copier_consigne()
-	verifier(editeur.etiquette_message.text == FormatRevision.CONSIGNE_COPIEE, "consigne copiée")
+	verifier(editeur.etiquette_message.text == "Consigne copiée ! Colle-la dans ton IA", "consigne copiée, sans emoji (%s)" % editeur.etiquette_message.text)
 	editeur.annuler_edition()
 	espace.fermer()
 	verifier(not get_tree().paused, "fermé : le jeu repart")

@@ -148,15 +148,19 @@ func test_bouton_entrer_pres_de_la_porte() -> void:
 	_joueuse.global_position = m.point_devant(1.0) + Vector3(0, 0.05, 0)
 	await _attendre(2)
 	verifier(_principal.bouton_action.visible, "près de la porte : le bouton apparaît")
-	verifier(_principal.bouton_action.text == "🚪 Entrer", "le bouton dit « 🚪 Entrer » (%s)" % _principal.bouton_action.text)
+	verifier(_principal.bouton_action.text == "Entrer", "le bouton dit « Entrer » (%s)" % _principal.bouton_action.text)
 	_principal.bouton_action.pressed.emit()
+	# La maison 2 a une liste : on choisit d'abord la façon de jouer (étape 4).
+	verifier(_principal.choix_porte.est_ouvert() and get_tree().paused, "maison avec liste : le choix s'ouvre, le monde est figé")
+	_principal.choix_porte.bouton_decouvrir.pressed.emit()
 	await _attendre(3)
 	verifier(_principal.maison_actuelle == 2, "le bouton fait entrer dans la maison 2")
+	verifier(not get_tree().paused, "le monde repart une fois entrée")
 	# Dedans, près de la porte : « Sortir ».
 	_joueuse.global_position = _principal.interieur.point_porte + Vector3(0, 0.05, -0.8)
 	await _attendre(2)
-	verifier(_principal.bouton_action.visible and _principal.bouton_action.text == "🚪 Sortir",
-			"près de la porte intérieure : « 🚪 Sortir »")
+	verifier(_principal.bouton_action.visible and _principal.bouton_action.text == "Sortir",
+			"près de la porte intérieure : « Sortir »")
 	_principal.bouton_action.pressed.emit()
 	await _attendre(3)
 	verifier(_principal.maison_actuelle == 0, "le bouton fait sortir")

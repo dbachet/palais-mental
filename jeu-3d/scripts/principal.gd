@@ -13,6 +13,12 @@ extends Node3D
 ## maillages, collisions) prend du temps à chaque fois, alors qu'il ne pèse que quelques Mo.
 ## Retiré de l'arbre, il ne coûte plus rien à l'image (ni dessin, ni physique, ni soleil).
 ## Un intérieur, lui, est petit : on le reconstruit à chaque entrée et on le libère en sortant.
+##
+## Étape 4 (« Découvrir ») : devant une maison qui a une liste, « Entrer » ouvre d'abord le choix
+## (ChoixPorte) ; en mode Découvrir, les objets de la maison (Decouvrir) se regardent en les
+## touchant ou par « Regarder » à moins de 1,5 m. Chaque carte (CarteDecouverte) fige le monde :
+## get_tree().paused = true, joystick masqué ; seules les cartes tournent (PROCESS_MODE_ALWAYS).
+## Les textes des boutons sont sans emoji : l'iPad ne les affiche pas avec la police du jeu.
 
 signal lieu_change(numero: int)
 
@@ -39,11 +45,23 @@ var duree_fondu := DUREE_FONDU
 var sons_pas: SonsPas
 var bouton_action: Button
 var bouton_sortir: Button
+## « Regarder le tableau », à côté du gros bouton, quand un tableau est à moins de 1,5 m.
+var bouton_tableau: Button
 ## Espace parents (bouton discret en bas à droite, appui long 2 s).
 var espace_parents: EspaceParents
+## Étape 4 : le choix devant la porte, la visite « Découvrir » en cours (ou null), la carte, le compteur.
+var choix_porte: ChoixPorte
+var decouvrir: Decouvrir
+var carte: CarteDecouverte
+var compteur_vus: Label
+## Captures et mesure du budget : toutes les places de tableaux reçoivent une image.
+var tableaux_demo := false
 
-## Porte proche : numéro de maison dehors, -1 pour la porte de sortie, 0 si aucune.
-var _porte_proche := 0
+## Ce que le gros bouton propose : {} (rien), { type: "porte", valeur: numéro de maison ou -1 pour
+## sortir }, { type: "cachette", valeur: indice dans `decouvrir.cachettes` }.
+var _cible := {}
+## Le tableau proche (indice dans `decouvrir.tableaux`), ou -1.
+var _tableau := -1
 var _fondu: ColorRect
 var _touchers := {}
 
@@ -71,8 +89,29 @@ func _notification(quoi: int) -> void:
 
 # --- Entrer et sortir ------------------------------------------------------------
 
+## « Entrer » devant la maison `numero` : si elle a une liste, le choix de la façon de jouer ;
+## sinon on entre simplement.
+func demander_entree(numero: int) -> void:
+	if en_transition or maison_actuelle != 0:
+		return
+	var l = Listes.liste_de_maison(numero) if numero >= Reglages.MAISON_MIN and numero <= Reglages.MAISON_MAX else null
+	if l == null:
+		entrer(numero)
+		return
+	var maison := village.maison(numero)
+	figer(true)
+	choix_porte.ouvrir(numero, maison.nom if maison else "Maison %d" % numero, l)
+
+
+func _choix_fait(mode: String) -> void:
+	figer(false)
+	if mode != "":
+		entrer(choix_porte.maison, mode)
+
+
 ## Entre dans la maison `numero` (avec un fondu). Sans effet pendant une transition.
-func entrer(numero: int) -> void:
+## `mode` : "" (une simple visite) ou « decouvrir » (les objets à trouver de la liste).
+func entrer(numero: int, mode := "") -> void:
 	if en_transition or maison_actuelle != 0:
 		return
 	var nouvel_interieur := Interieur.creer(numero)
@@ -85,6 +124,11 @@ func entrer(numero: int) -> void:
 	add_child(interieur)
 	move_child(interieur, 0)
 	maison_actuelle = numero
+	if mode == "decouvrir" and Listes.liste_de_maison(numero) != null:
+		decouvrir = Decouvrir.creer(interieur, numero, Listes.liste_de_maison(numero), tableaux_demo)
+		interieur.add_child(decouvrir)
+		decouvrir.compteur_change.connect(_afficher_compteur)
+		_afficher_compteur(0, decouvrir.total())
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
 	sons_pas.surface = "bois"
@@ -104,6 +148,8 @@ func sortir() -> void:
 	remove_child(interieur)
 	interieur.queue_free()
 	interieur = null
+	decouvrir = null
+	compteur_vus.visible = false
 	add_child(village)
 	move_child(village, 0)
 	maison_actuelle = 0
@@ -154,7 +200,7 @@ func _process(_delta: float) -> void:
 	_mettre_a_jour_boutons(false)
 
 
-## Numéro de la porte la plus proche à moins de DISTANCE_PORTE (voir `_porte_proche`).
+## Numéro de la porte la plus proche à moins de DISTANCE_PORTE : maison dehors, -1 pour la sortie, 0 si aucune.
 func porte_proche() -> int:
 	var p := joueuse.global_position
 	if maison_actuelle != 0:
@@ -169,21 +215,98 @@ func _distance_sol(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
 
 
-func _mettre_a_jour_boutons(force: bool) -> void:
+## Ce qu'il y a de plus proche à faire : la porte, ou (en mode Découvrir) un objet.
+func cible_proche() -> Dictionary:
 	var proche := porte_proche()
-	if proche == _porte_proche and not force:
+	var cible := {}
+	var distance := INF
+	if proche != 0:
+		var p: Vector3 = interieur.point_porte if proche == -1 else village.maison(proche).point_porte()
+		cible = {"type": "porte", "valeur": proche}
+		distance = _distance_sol(joueuse.global_position, p)
+	if decouvrir:
+		var c := decouvrir.cible_proche(joueuse.global_position, Decouvrir.PORTEE, joueuse.global_basis.z)
+		if not c.is_empty() and c["distance"] < distance:
+			cible = {"type": c["type"], "valeur": c["indice"]}
+	return cible
+
+
+func _mettre_a_jour_boutons(force: bool) -> void:
+	var cible := cible_proche()
+	var tableau := decouvrir.tableau_proche(joueuse.global_position) if decouvrir else -1
+	if cible == _cible and tableau == _tableau and not force:
 		return
-	_porte_proche = proche
-	bouton_action.visible = proche != 0
-	bouton_action.text = "🚪 Sortir" if proche == -1 else "🚪 Entrer"
-	bouton_sortir.visible = maison_actuelle != 0
+	_cible = cible
+	_tableau = tableau
+	bouton_tableau.visible = tableau >= 0 and not get_tree().paused
+	bouton_action.visible = not cible.is_empty() and not get_tree().paused
+	match cible.get("type", ""):
+		"porte":
+			bouton_action.text = "Sortir" if cible["valeur"] == -1 else "Entrer"
+			bouton_action.icon = null
+		"cachette":
+			bouton_action.text = "Regarder"
+			bouton_action.icon = StyleJeu.icone_png("search")
+	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 
 
 func _action() -> void:
-	if _porte_proche == -1:
-		sortir()
-	elif _porte_proche > 0:
-		entrer(_porte_proche)
+	match _cible.get("type", ""):
+		"porte":
+			if _cible["valeur"] == -1:
+				sortir()
+			else:
+				demander_entree(_cible["valeur"])
+		"cachette":
+			regarder_cachette(_cible["valeur"])
+
+
+# --- Découvrir : figer le monde, cartes --------------------------------------------------
+
+## Fige (ou relance) le monde : arbre en pause, joystick relâché et masqué, boutons cachés.
+## L'interface des cartes, du choix et de l'espace parents tourne toujours.
+func figer(oui: bool) -> void:
+	get_tree().paused = oui
+	joystick.relacher()
+	joystick.visible = not oui
+	if oui:
+		bouton_action.visible = false
+		bouton_sortir.visible = false
+		bouton_tableau.visible = false
+	else:
+		_mettre_a_jour_boutons(true)
+
+
+## Regarde l'objet de la cachette `k` (indice dans decouvrir.cachettes) : fige le monde, ouvre la carte.
+func regarder_cachette(k: int) -> void:
+	if decouvrir == null or carte.est_ouverte() or en_transition:
+		return
+	var i := decouvrir.element_a_montrer(k)
+	var vu := decouvrir.marquer_vu(i)
+	figer(true)
+	carte.ouvrir_element(decouvrir.liste, i, decouvrir.cachettes[k]["nom"], vu["premiere_fois"])
+
+
+## Regarde le tableau `k` : l'image en grand, avec le titre de sa leçon.
+func regarder_tableau(k: int) -> void:
+	if decouvrir == null or carte.est_ouverte() or en_transition:
+		return
+	figer(true)
+	carte.ouvrir_tableau(decouvrir.tableaux[k]["texture"], decouvrir.tableaux[k]["titre"])
+
+
+func _carte_fermee() -> void:
+	if decouvrir and not carte.est_ouverte():
+		var etoiles := decouvrir.terminer_si_tout_vu()
+		if etoiles > 0:
+			carte.ouvrir_bravo(decouvrir.total(), etoiles, Sauvegarde.etoiles())
+			return
+	figer(false)
+
+
+func _afficher_compteur(vus: int, total: int) -> void:
+	compteur_vus.visible = decouvrir != null
+	compteur_vus.text = "Vus %d/%d" % [vus, total]
 
 
 func _unhandled_input(evenement: InputEvent) -> void:
@@ -211,17 +334,36 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 	var requete := PhysicsRayQueryParameters3D.create(origine, fin, MaisonExterieure.COUCHE_INTERACTIFS)
 	requete.collide_with_areas = true
 	requete.collide_with_bodies = false
-	var resultat := get_world_3d().direct_space_state.intersect_ray(requete)
-	if resultat.is_empty():
+	# Dedans, la caméra peut être derrière le mur de la porte (maison de poupée) : la porte serait
+	# touchée la première. On regarde donc tout ce que le rayon traverse, et un objet ou un tableau
+	# passe avant la porte.
+	var zone: Node3D = null
+	for essai in 6:
+		var resultat := get_world_3d().direct_space_state.intersect_ray(requete)
+		if resultat.is_empty():
+			break
+		var touche := resultat["collider"] as Node3D
+		if zone == null:
+			zone = touche
+		if touche.has_meta("cachette") or touche.has_meta("tableau"):
+			zone = touche
+			break
+		requete.exclude = requete.exclude + [resultat["rid"]]
+	if zone == null:
 		return false
-	var zone := resultat["collider"] as Node3D
 	if _distance_sol(joueuse.global_position, zone.global_position) > PORTEE_TOUCHER:
 		return false
+	if zone.has_meta("cachette"):
+		regarder_cachette(int(zone.get_meta("cachette")))
+		return true
+	if zone.has_meta("tableau"):
+		regarder_tableau(int(zone.get_meta("tableau")))
+		return true
 	if maison_actuelle != 0:
 		sortir()
 		return true
 	if zone.has_meta("maison"):
-		entrer(int(zone.get_meta("maison")))
+		demander_entree(int(zone.get_meta("maison")))
 		return true
 	return false
 
@@ -230,18 +372,37 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 
 func _creer_interface() -> void:
 	var interface := $Interface
-	bouton_action = _gros_bouton("🚪 Entrer", 44)
+	bouton_action = _gros_bouton("Entrer", 44)
 	bouton_action.name = "BoutonAction"
 	bouton_action.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	bouton_action.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bouton_action.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bouton_action.offset_bottom = -40
-	bouton_action.offset_left = 120
-	bouton_action.offset_right = 420
+	bouton_action.offset_left = -220
+	bouton_action.offset_right = 220
+	bouton_action.add_theme_constant_override("icon_max_width", 52)
+	bouton_action.add_theme_constant_override("h_separation", 14)
+	for etat in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		bouton_action.add_theme_color_override(etat, Color(0.36, 0.22, 0.36))
 	bouton_action.offset_top = -40 - 120
 	bouton_action.pressed.connect(_action)
 	bouton_action.visible = false
 	interface.add_child(bouton_action)
+	# Au-dessus du gros bouton (un tableau est souvent au-dessus d'un meuble qui porte un objet).
+	bouton_tableau = _gros_bouton("Regarder le tableau", 32)
+	bouton_tableau.name = "BoutonTableau"
+	bouton_tableau.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bouton_tableau.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bouton_tableau.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_tableau.offset_left = -220
+	bouton_tableau.offset_right = 220
+	bouton_tableau.offset_bottom = -40 - 120 - 18
+	bouton_tableau.offset_top = -40 - 120 - 18 - 92
+	bouton_tableau.pressed.connect(func() -> void:
+		if _tableau >= 0:
+			regarder_tableau(_tableau))
+	bouton_tableau.visible = false
+	interface.add_child(bouton_tableau)
 	bouton_sortir = _gros_bouton("Sortir", 34)
 	bouton_sortir.name = "BoutonSortir"
 	bouton_sortir.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -253,6 +414,23 @@ func _creer_interface() -> void:
 	bouton_sortir.pressed.connect(sortir)
 	bouton_sortir.visible = false
 	interface.add_child(bouton_sortir)
+	compteur_vus = StyleJeu.pastille("")
+	compteur_vus.name = "CompteurVus"
+	compteur_vus.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	compteur_vus.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	compteur_vus.offset_top = 20
+	compteur_vus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	compteur_vus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compteur_vus.visible = false
+	interface.add_child(compteur_vus)
+	choix_porte = ChoixPorte.new()
+	choix_porte.name = "ChoixPorte"
+	add_child(choix_porte)
+	choix_porte.choisi.connect(_choix_fait)
+	carte = CarteDecouverte.new()
+	carte.name = "CarteDecouverte"
+	add_child(carte)
+	carte.fermee.connect(_carte_fermee)
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)

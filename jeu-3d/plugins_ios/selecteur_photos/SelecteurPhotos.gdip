@@ -1,0 +1,26 @@
+; Plugin iOS « SelecteurPhotos » (format des plugins iOS de Godot 4 : fichier .gdip).
+; Modèle copié par outils/compiler_plugin_ios.sh dans res://ios/plugins/selecteur_photos/,
+; à côté de SelecteurPhotos.debug.a et SelecteurPhotos.release.a qu'il compile.
+; Tant que ces deux bibliothèques n'existent pas, ce fichier n'est pas copié et l'export
+; iOS se fait sans le plugin (le jeu garde alors le dossier « images_a_importer »).
+
+[config]
+
+name="SelecteurPhotos"
+; « SelecteurPhotos.a » : Godot prend SelecteurPhotos.debug.a ou SelecteurPhotos.release.a selon l'export.
+binary="SelecteurPhotos.a"
+initialization="selecteur_photos_init"
+deinitialization="selecteur_photos_deinit"
+
+[dependencies]
+
+linked=[]
+embedded=[]
+system=["PhotosUI.framework", "ImageIO.framework", "CoreGraphics.framework"]
+capabilities=[]
+files=[]
+linker_flags=[]
+
+[plist]
+
+; Rien : PHPickerViewController ne demande pas d'accès à la photothèque (pas de NSPhotoLibraryUsageDescription).

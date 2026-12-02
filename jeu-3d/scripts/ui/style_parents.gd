@@ -108,8 +108,53 @@ static func champ(indication: String) -> LineEdit:
 static func zone_texte(indication: String) -> TextEdit:
 	var z := TextEdit.new()
 	z.placeholder_text = indication
+	preparer_zone_texte(z)
+	return z
+
+
+## Couleurs, retour à la ligne et barre de défilement large d'une zone de texte déjà créée.
+static func preparer_zone_texte(z: TextEdit) -> void:
 	_couleurs_champ(z)
 	z.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	z.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return z
+	barre_defilement(z.get_v_scroll_bar())
+
+
+## Une barre de défilement verticale large (28 px au moins) et contrastée, facile à saisir au
+## doigt : piste gris rosé, poignée rose foncé bordée de blanc.
+const LARGEUR_BARRE := 30
+
+
+static func barre_defilement(barre: ScrollBar) -> void:
+	barre.custom_minimum_size.x = LARGEUR_BARRE
+	var piste := StyleBoxFlat.new()
+	piste.bg_color = Color(0.9, 0.86, 0.88)
+	piste.set_corner_radius_all(LARGEUR_BARRE / 2)
+	piste.content_margin_left = LARGEUR_BARRE / 2.0
+	piste.content_margin_right = LARGEUR_BARRE / 2.0
+	barre.add_theme_stylebox_override("scroll", piste)
+	barre.add_theme_stylebox_override("scroll_focus", piste)
+	for etat: String in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		var poignee := StyleBoxFlat.new()
+		poignee.bg_color = Color(0.62, 0.25, 0.42) if etat != "grabber_pressed" else Color(0.48, 0.16, 0.32)
+		poignee.set_corner_radius_all(LARGEUR_BARRE / 2)
+		poignee.set_border_width_all(3)
+		poignee.border_color = Color.WHITE
+		poignee.content_margin_top = 30
+		poignee.content_margin_bottom = 30
+		barre.add_theme_stylebox_override(etat, poignee)
+
+
+## Le même style pour la barre verticale d'un ScrollContainer (la barre horizontale est coupée).
+static func defilement(conteneur: ScrollContainer) -> void:
+	conteneur.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	barre_defilement(conteneur.get_v_scroll_bar())
+
+
+## Un gros bouton d'action (en haut des écrans de l'espace parents), avec une icône.
+static func gros_bouton(contenu: String, icone: String) -> Button:
+	var b := bouton(contenu, 30)
+	b.custom_minimum_size = Vector2(200, 72)
+	Icones.poser(b, icone, 36)
+	return b

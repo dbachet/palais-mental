@@ -15,7 +15,7 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 0 | Plan validé par Damien | ✅ validé le 2 décembre 2026 |
 | 1 | Personnage qui marche dans un village vide, sur l'iPad | ✅ fait, installé et testé sur l'iPad le 2 déc. 2026 (marche et course OK) |
 | 2 | Le village : 6 maisons, nature, entrer et sortir | ✅ fait dans le cloud (tests, budget, export) ; reste la mesure des images/s sur l'iPad |
-| 3 | Les listes : lecture du format, téléchargement, cache | à faire |
+| 3 | Les listes : lecture du format, téléchargement, cache | 🔨 en cours |
 | 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |
 | 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | à faire |
 | 6 | Atelier : habiller, accessoires, maquillage, étoiles | à faire |
@@ -365,7 +365,8 @@ Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / 
 - **Budget mesuré** (captures Compatibility, 1180 × 820, personnage compris) :
   - dehors : 79 à 125 appels de dessin (≤ 250) et 142 000 à 182 000 primitives (≤ 300 000), depuis la place dans les 4 directions, de haut, depuis les 4 coins et devant une maison ;
   - dedans : 20 ou 21 appels de dessin (≤ 150) et 17 000 à 21 000 primitives.
-- **Reste** : réinstaller sur l'iPad et relever les images/s sur la place et dans une maison (compteur à 3 doigts).
+- **Reste** : réinstaller sur l'iPad et relever les images/s sur la place et dans une maison (compteur à 3 doigts). Le projet Xcode, exporté avec l'équipe de Damien, est dans `~/Projects/palais-mental/jeu-3d/_telechargements/ios-etape2/ios/` sur son Mac (envoyé le 2 déc.).
+- **Export pour l'iPad** : `TEAM_ID=<équipe> ./outils/exporter_ios.sh`. Le Team ID de Damien est dans la mémoire du projet, jamais dans le dépôt ; on peut aussi le lire dans le `project.pbxproj` d'un projet qu'il a déjà signé sur son Mac. Avec lui, Damien n'a plus qu'à ouvrir le projet et faire ⌘R.
 - **Écarts et choix** :
   - **Village gardé en mémoire** pendant qu'on est dans une maison. Il est retiré de l'arbre (`remove_child`), donc ne coûte rien à l'image, au lieu d'être reconstruit : son assemblage (fusion, collisions) prend du temps et il ne pèse que quelques Mo. L'intérieur, petit, est reconstruit à chaque entrée et libéré à la sortie. Le test fait 12 allers-retours sans fuite de nœuds.
   - **Caméra « maison de poupée »** dans les intérieurs. Les murs n'ont qu'une face, tournée vers l'intérieur : vus de dehors ils sont invisibles, et la caméra (sans collision, à 3,4 m) voit toujours la joueuse à travers le mur derrière elle. Le sol déborde de 2,5 m pour ne pas montrer le vide.

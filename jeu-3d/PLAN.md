@@ -22,7 +22,8 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 | 7 | Jeu libre : meubler sa maison, temps de jeu du jour | à faire |
 | 8 | Finitions, performances mesurées, réinstallation hebdomadaire | à faire |
 
-Écarts au plan : aucun pour l'instant (chaque étape note ici ses écarts).
+Écarts au plan (chaque étape note ici ses écarts) :
+- 2 déc. 2026, assets : les 13 packs ont été téléchargés sur le Mac (tous CC0), avec l'inventaire dans `jeu-3d/_telechargements/INVENTAIRE.md` sur le Mac et une copie dans les fichiers du projet (`jeu-3d/sources/`). Les packs Quaternius sont la version gratuite [Standard] d'itch.io (leur site ne passe plus par Google Drive). Cette version n'a qu'**un corps féminin** (`Superhero_Female_FullBody`) et **2 tenues féminines** complètes (Peasant, Ranger), plus 20 pièces séparées et 5 coiffures. Le tout partage un squelette de 65 os (nommage UE5), avec l'os de la tête `Head`. Pour compenser : variantes de couleur (textures BaseColor du pack et teinte du matériau), mélange des pièces, et accessoires construits par code. La tête vient du corps de base ; ses parties sous le cou sont masquées par un shader quand une tenue est portée. Animations : `UAL1_Standard.glb` (Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Interact, PickUp_Table, Dance_Loop, Sitting_*).
 
 ---
 

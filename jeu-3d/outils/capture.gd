@@ -10,9 +10,15 @@ extends SceneTree
 ##   coiffure=longs                      coiffure de la joueuse Quaternius
 ##   interface=0                         cache le joystick et le compteur
 ##   joueuse=0                           cache la joueuse (pour mesurer ce qu'elle coûte)
+##   pos=-20,-20                         place la joueuse en (x, z) dans le village
+##   rot=45                              rotation de la joueuse en degrés (0 : elle regarde vers +z)
+##   entrer=3                            entre dans la maison 3 (sans fondu) avant la capture
+##   cachettes=1                         montre les repères des cachettes (mode debug)
+## La capture affiche aussi dans le journal les appels de dessin et les primitives de l'image.
 
 var _options := {"sortie": "build/captures/village.png", "images": "90", "marche": "0", "lacet": "", "perfs": "0",
-		"distance": "", "tangage": "", "hauteur": "", "coiffure": "", "interface": "1", "joueuse": "1"}
+		"distance": "", "tangage": "", "hauteur": "", "coiffure": "", "interface": "1", "joueuse": "1",
+		"pos": "", "rot": "", "entrer": "", "cachettes": "0"}
 
 
 func _initialize() -> void:
@@ -24,9 +30,22 @@ func _initialize() -> void:
 
 
 func _capturer() -> void:
+	Interieur.reperes_visibles = _options["cachettes"] == "1"
 	var principal: Node = load("res://scenes/principal.tscn").instantiate()
 	root.add_child(principal)
 	await process_frame
+	principal.duree_fondu = 0.0
+	if _options["entrer"] != "":
+		await principal.entrer(int(_options["entrer"]))
+	if _options["pos"] != "" or _options["rot"] != "":
+		var joueuse: Joueuse = principal.get_node("Joueuse")
+		if _options["pos"] != "":
+			var xz: PackedStringArray = str(_options["pos"]).split(",")
+			joueuse.global_position = Vector3(float(xz[0]), 0.05, float(xz[1]))
+		if _options["rot"] != "":
+			joueuse.rotation.y = deg_to_rad(float(_options["rot"]))
+		joueuse.reset_physics_interpolation()
+		principal.get_node("CameraSuivi").placer_immediatement()
 	var camera: CameraSuivi = principal.get_node("CameraSuivi")
 	var joystick: Joystick = principal.get_node("Interface/Joystick")
 	if _options["lacet"] != "":
@@ -56,6 +75,10 @@ func _capturer() -> void:
 	for i in int(_options["images"]):
 		await process_frame
 	await RenderingServer.frame_post_draw
+	print("Mesure : %d appels de dessin, %d primitives, %d objets dessinés" % [
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+			Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	var image := root.get_texture().get_image()
 	var chemin := ProjectSettings.globalize_path("res://" + _options["sortie"])
 	DirAccess.make_dir_recursive_absolute(chemin.get_base_dir())

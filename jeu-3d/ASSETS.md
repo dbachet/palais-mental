@@ -51,7 +51,7 @@ Produites par `outils/preparer_personnage.gd` à partir des fichiers ci-dessus (
 
 ## Kenney
 
-Téléchargés le 2 décembre 2026 depuis kenney.nl, licence **Creative Commons Zero (CC0)** pour les dix. **Pas encore copiés dans le dépôt** : ils le seront aux étapes qui s'en servent, avec la liste des fichiers gardés.
+Téléchargés le 2 décembre 2026 depuis kenney.nl, licence **Creative Commons Zero (CC0)** pour les dix. Seuls les fichiers réellement utilisés sont copiés, dans `assets/kenney/<pack>/`, avec le `License.txt` du pack (liste ci-dessous, après le tableau). Les autres packs le seront aux étapes qui s'en servent.
 
 | Pack | Page | Version / date |
 |---|---|---|
@@ -65,3 +65,14 @@ Téléchargés le 2 décembre 2026 depuis kenney.nl, licence **Creative Commons 
 | Interface Sounds | https://kenney.nl/assets/interface-sounds | 11 février 2020 |
 | Impact Sounds | https://kenney.nl/assets/impact-sounds | 19 décembre 2019 |
 | Music Jingles | https://kenney.nl/assets/music-jingles | 17 mars 2014 |
+
+### Fichiers gardés (étape 2, 1,8 Mo en tout)
+
+Les modèles sont les GLB du dossier `Models/GLB format/` de chaque pack, copiés sans modification. Les couleurs sont changées par code : teinte pastel des maisons par un shader (`scripts/monde/maison_pastel.gdshader`), palette des matériaux de la nature et des meubles remplacée à l'assemblage (`Assembleur.couleurs`).
+
+- **Fantasy Town Kit** → `assets/kenney/fantasy-town-kit/` : `License.txt`, `Textures/colormap.png` (texture partagée, chemin relatif gardé), `wall.glb`, `wall-door.glb`, `wall-window-shutters.glb`, `roof-high-gable-detail.glb`, `roof-high-point.glb`, `chimney.glb`, `fountain-round-detail.glb`, `lantern.glb`, `stall-bench.glb`, `fence.glb`.
+- **Nature Kit** → `assets/kenney/nature-kit/` : `License.txt`, arbres (`tree_default`, `tree_default_fall`, `tree_detailed`, `tree_fat`, `tree_oak`, `tree_oak_fall`, `tree_cone`, `tree_pineRoundC`), buissons et plantes (`plant_bush`, `plant_bushDetailed`, `plant_bushLarge`, `mushroom_red`, `mushroom_redGroup`), rochers (`rock_largeA`, `rock_largeC`, `rock_smallA`, `rock_smallG`, `rock_tallB`), `log`, `stump_round`, `lily_large`, `lily_small`, fleurs (`flower_redA`, `flower_yellowB`, `flower_purpleA`) et `grass` (tous en `.glb`).
+- **Furniture Kit** → `assets/kenney/furniture-kit/` : `License.txt` et 47 meubles en `.glb` cités par `donnees/maisons/maison_N.cfg` : `bedBunk`, `bedSingle`, `benchCushion`, `bookcaseClosedWide`, `bookcaseOpen`, `bookcaseOpenLow`, `books`, `cabinetBedDrawer`, `cabinetTelevision`, `cardboardBoxOpen`, `chair`, `chairCushion`, `chairDesk`, `coatRackStanding`, `computerScreen`, `desk`, `kitchenCabinet`, `kitchenCabinetDrawer`, `kitchenFridge`, `kitchenMicrowave`, `kitchenSink`, `kitchenStove`, `lampRoundFloor`, `lampRoundTable`, `lampSquareFloor`, `lampSquareTable`, `laptop`, `loungeChair`, `loungeChairRelax`, `loungeSofa`, `loungeSofaOttoman`, `pillow`, `plantSmall1`, `plantSmall2`, `pottedPlant`, `radio`, `rugRectangle`, `rugRound`, `rugRounded`, `rugSquare`, `sideTable`, `sideTableDrawers`, `speakerSmall`, `table`, `tableCoffee`, `televisionVintage`, `toaster`.
+- **Impact Sounds** → `assets/kenney/impact-sounds/` : `License.txt`, `footstep_grass_000` à `004.ogg` (pas dehors), `footstep_wood_000` à `004.ogg` (pas dans les maisons).
+
+Ajouter un meuble à une maison : copier son `.glb` depuis le pack, puis le citer dans le `.cfg` (et compléter la liste ci-dessus).

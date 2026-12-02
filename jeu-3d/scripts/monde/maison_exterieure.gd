@@ -1,0 +1,309 @@
+class_name MaisonExterieure
+extends Node3D
+## Une maison du village vue de dehors, composée par code avec les pièces du Fantasy Town Kit
+## (murs, porte, fenêtres à volets, toit, cheminée), teintée en pastel par
+## scripts/monde/maison_pastel.gdshader (la colormap du pack est gardée).
+##
+## Repère local : la porte est au milieu de la façade +Z ; le sol est à y = 0.
+## Une seule surface pour la maison (colormap teintée) et une pour les petits ajouts
+## (plaque du numéro, volets fermés, panneau « bientôt ») : peu d'appels de dessin.
+## Collision : une seule boîte pour toute la maison (PLAN §7 : pas de collision trimesh).
+
+const DOSSIER := "res://assets/kenney/fantasy-town-kit/"
+const SHADER := preload("res://scripts/monde/maison_pastel.gdshader")
+## Les pièces du kit font 1 m ; on les agrandit pour une joueuse de 1,10 m.
+const ECHELLE := 2.2
+## Tuiles de 1 unité : 3 × 3, soit 6,6 m de côté.
+const LARGEUR := 3
+const PROFONDEUR := 3
+## Couche de collision des objets qu'on peut toucher (portes) : valeur 8 (4e couche).
+const COUCHE_INTERACTIFS := 8
+## Hauteur du centre des fenêtres et taille de leur ouverture (mesurées sur wall-window-shutters).
+const FENETRE_Y := 0.56
+const FENETRE_TAILLE := Vector2(0.32, 0.42)
+
+var numero := 0
+var nom := ""
+var couleur_murs := Color.WHITE
+var couleur_toit := Color(0.95, 0.55, 0.65)
+var couleur_bois := Color(1.0, 0.96, 0.9)
+var couleur_porte := Color(0.75, 0.5, 0.42)
+var toit_modele := "pignon"
+## Vrai quand une liste est rangée dans la maison (étape 3). Faux : volets fermés et « bientôt ».
+var a_une_liste := false
+## Vrai pour « Ma maison » : jamais « bientôt ».
+var perso := false
+
+var etiquette_nom: Label3D
+var etiquette_numero: Label3D
+var porte: Area3D
+var _fermeture: Node3D
+var _construite := false
+
+
+## Lit une section [maison_N] de village.cfg.
+static func depuis_config(cfg: ConfigFile, section: String) -> MaisonExterieure:
+	var maison := MaisonExterieure.new()
+	maison.numero = cfg.get_value(section, "numero", 0)
+	maison.name = "Maison%d" % maison.numero
+	maison.nom = cfg.get_value(section, "nom", "Maison %d" % maison.numero)
+	maison.couleur_murs = cfg.get_value(section, "murs", maison.couleur_murs)
+	maison.couleur_toit = cfg.get_value(section, "toit", maison.couleur_toit)
+	maison.couleur_bois = cfg.get_value(section, "bois", maison.couleur_bois)
+	maison.couleur_porte = cfg.get_value(section, "porte", maison.couleur_porte)
+	maison.toit_modele = cfg.get_value(section, "toit_modele", "pignon")
+	maison.a_une_liste = cfg.get_value(section, "liste", false)
+	maison.perso = cfg.get_value(section, "perso", false)
+	var centre: Vector2 = cfg.get_value(section, "position", Vector2.ZERO)
+	maison.position = Vector3(centre.x, 0.0, centre.y)
+	if cfg.has_section_key(section, "orientation"):
+		maison.rotation.y = deg_to_rad(cfg.get_value(section, "orientation"))
+	elif centre.length() > 0.01:
+		# La porte (+Z local) regarde le centre de la place.
+		var vers_place := -centre.normalized()
+		maison.rotation.y = atan2(vers_place.x, vers_place.y)
+	return maison
+
+
+func _ready() -> void:
+	if not _construite:
+		construire()
+
+
+## Demi-taille de l'emprise au sol (mètres, repère local).
+static func demi_emprise() -> Vector2:
+	return Vector2(LARGEUR, PROFONDEUR) * ECHELLE * 0.5
+
+
+## Point au pied de la porte, dans le repère du village (parent).
+func point_porte() -> Vector3:
+	return transform * Vector3(0.0, 0.0, demi_emprise().y)
+
+
+## Point devant la porte, où la joueuse revient en sortant.
+func point_devant(distance := 1.3) -> Vector3:
+	return transform * Vector3(0.0, 0.0, demi_emprise().y + distance)
+
+
+## Direction de la façade (vers l'extérieur), dans le repère du village.
+func direction_facade() -> Vector3:
+	return transform.basis * Vector3.BACK
+
+
+## Une maison est « bientôt » quand elle attend sa liste.
+func est_bientot() -> bool:
+	return not perso and not a_une_liste
+
+
+## Change l'état (une liste vient d'arriver ou de partir) : volets et panneau suivent.
+func definir_liste(valeur: bool) -> void:
+	a_une_liste = valeur
+	if _fermeture:
+		_fermeture.visible = est_bientot()
+
+
+func construire() -> void:
+	_construite = true
+	var matiere := ShaderMaterial.new()
+	matiere.shader = SHADER
+	matiere.set_shader_parameter("colormap", load(DOSSIER + "Textures/colormap.png"))
+	matiere.set_shader_parameter("couleur_murs", couleur_murs)
+	matiere.set_shader_parameter("couleur_toit", couleur_toit)
+	matiere.set_shader_parameter("couleur_bois", couleur_bois)
+	matiere.set_shader_parameter("couleur_porte", couleur_porte)
+	var assembleur := Assembleur.new()
+	assembleur.garder_matiere("colormap", matiere)
+	_ajouter_murs(assembleur)
+	_ajouter_toit(assembleur)
+	_ajouter_plaque(assembleur)
+	var corps := assembleur.instance("Murs")
+	add_child(corps)
+	_ajouter_fermeture()
+	_ajouter_etiquettes()
+	_ajouter_collisions()
+
+
+# --- Construction ------------------------------------------------------------
+
+func _piece(assembleur: Assembleur, modele: String, tuile: Vector3, angle_deg: float, echelle := Vector3.ONE) -> void:
+	var t := Transform3D(Basis.from_scale(Vector3.ONE * ECHELLE), Vector3.ZERO) \
+			* Transform3D(Basis(Vector3.UP, deg_to_rad(angle_deg)).scaled(echelle), tuile)
+	assembleur.ajouter_modele(DOSSIER + modele + ".glb", t)
+
+
+## Les murs : une pièce par tuile du bord. Les murs du kit sont sur le bord +X de leur tuile.
+func _ajouter_murs(assembleur: Assembleur) -> void:
+	var dx := (LARGEUR - 1) * 0.5
+	var dz := (PROFONDEUR - 1) * 0.5
+	for i in LARGEUR:
+		var x := i - dx
+		var milieu := i == LARGEUR / 2
+		# Façade (+Z) : la porte au milieu, des fenêtres de chaque côté.
+		_piece(assembleur, "wall-door" if milieu else "wall-window-shutters", Vector3(x, 0, dz), -90.0)
+		# Arrière (-Z) : une fenêtre au milieu.
+		_piece(assembleur, "wall-window-shutters" if milieu else "wall", Vector3(x, 0, -dz), 90.0)
+	for j in PROFONDEUR:
+		var z := j - dz
+		var milieu := j == PROFONDEUR / 2
+		_piece(assembleur, "wall-window-shutters" if milieu else "wall", Vector3(dx, 0, z), 0.0)
+		_piece(assembleur, "wall-window-shutters" if milieu else "wall", Vector3(-dx, 0, z), 180.0)
+
+
+func _ajouter_toit(assembleur: Assembleur) -> void:
+	var modele := "roof-high-gable-detail" if toit_modele == "pignon" else "roof-high-point"
+	var boite := Assembleur.boite_modele(DOSSIER + modele + ".glb")
+	# Le toit couvre les murs avec un petit débord ; hauteur choisie pour une silhouette « maison dessinée ».
+	var cible := Vector3(LARGEUR + 0.35, 1.7 if toit_modele == "pignon" else 1.45, PROFONDEUR + 0.35)
+	var echelle := Vector3(cible.x / boite.size.x, cible.y / boite.size.y, cible.z / boite.size.z)
+	var base := Basis.from_scale(echelle)
+	var centre_bas := base * (boite.position + Vector3(boite.size.x * 0.5, 0.0, boite.size.z * 0.5))
+	var origine := Vector3(0.0, 0.97, 0.0) - centre_bas
+	var t := Transform3D(Basis.from_scale(Vector3.ONE * ECHELLE), Vector3.ZERO) * Transform3D(base, origine)
+	assembleur.ajouter_modele(DOSSIER + modele + ".glb", t)
+	# Cheminée sur l'arrière du toit.
+	_piece(assembleur, "chimney", Vector3(0.75, 1.15, -0.75), 0.0, Vector3(1.3, 1.3, 1.3))
+
+
+## Plaque ronde du numéro, au-dessus de la porte.
+func _ajouter_plaque(assembleur: Assembleur) -> void:
+	var disque := CylinderMesh.new()
+	disque.top_radius = 0.3
+	disque.bottom_radius = 0.3
+	disque.height = 0.06
+	disque.radial_segments = 20
+	disque.rings = 1
+	var t := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 1.95, demi_emprise().y + 0.06))
+	assembleur.ajouter_forme(disque, t, Color(1.0, 0.99, 0.96))
+	var bord := CylinderMesh.new()
+	bord.top_radius = 0.35
+	bord.bottom_radius = 0.35
+	bord.height = 0.04
+	bord.radial_segments = 20
+	bord.rings = 1
+	assembleur.ajouter_forme(bord, t.translated_local(Vector3(0, -0.02, 0)), couleur_porte)
+	# Le battant du kit a de grandes vitres de la couleur des murs : on le recouvre d'un battant
+	# plein de la couleur de la porte, avec un hublot et une poignée, pour qu'on la voie bien.
+	var z_battant := (PROFONDEUR * 0.5 - 0.5 + 0.475) * ECHELLE + 0.012
+	var battant := BoxMesh.new()
+	battant.size = Vector3(0.3 * ECHELLE, 1.12, 0.02)
+	assembleur.ajouter_forme(battant, Transform3D(Basis(), Vector3(0, 0.11 + 0.56, z_battant)), couleur_porte)
+	var hublot := CylinderMesh.new()
+	hublot.top_radius = 0.15
+	hublot.bottom_radius = 0.15
+	hublot.height = 0.02
+	hublot.radial_segments = 16
+	hublot.rings = 1
+	var t_hublot := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 1.22, z_battant + 0.005))
+	assembleur.ajouter_forme(hublot, t_hublot, Color(0.78, 0.9, 1.0))
+	var poignee := SphereMesh.new()
+	poignee.radius = 0.05
+	poignee.height = 0.1
+	poignee.radial_segments = 8
+	poignee.rings = 4
+	assembleur.ajouter_forme(poignee, Transform3D(Basis(), Vector3(0.2, 0.75, z_battant + 0.03)), Color(1.0, 0.85, 0.4))
+
+
+## Volets fermés sur toutes les fenêtres et panneau « bientôt » : visibles tant qu'il n'y a pas de liste.
+func _ajouter_fermeture() -> void:
+	_fermeture = Node3D.new()
+	_fermeture.name = "Fermeture"
+	add_child(_fermeture)
+	var assembleur := Assembleur.new()
+	var volet := BoxMesh.new()
+	volet.size = Vector3(FENETRE_TAILLE.x * ECHELLE * 0.5 + 0.06, FENETRE_TAILLE.y * ECHELLE + 0.12, 0.05)
+	var latte := BoxMesh.new()
+	latte.size = Vector3(volet.size.x * 0.8, 0.05, 0.02)
+	var couleur := couleur_porte.lerp(Color.WHITE, 0.25)
+	var demi := demi_emprise()
+	var y := FENETRE_Y * ECHELLE
+	# Fenêtres : (centre sur le mur, direction vers l'extérieur).
+	var fenetres := [
+		[Vector3(-ECHELLE, y, demi.y), Vector3.BACK], [Vector3(ECHELLE, y, demi.y), Vector3.BACK],
+		[Vector3(0, y, -demi.y), Vector3.FORWARD],
+		[Vector3(demi.x, y, 0), Vector3.RIGHT], [Vector3(-demi.x, y, 0), Vector3.LEFT],
+	]
+	for f in fenetres:
+		var centre: Vector3 = f[0]
+		var dehors: Vector3 = f[1]
+		var base := Basis(Vector3.UP, atan2(dehors.x, dehors.z))
+		for cote in [-1.0, 1.0]:
+			var p: Vector3 = centre + dehors * 0.2 + base * Vector3(cote * (volet.size.x * 0.5 + 0.005), 0, 0)
+			assembleur.ajouter_forme(volet, Transform3D(base, p), couleur)
+			for h in [-0.3, 0.0, 0.3]:
+				assembleur.ajouter_forme(latte, Transform3D(base, p + base * Vector3(0, h, 0.035)), couleur.darkened(0.12))
+	# Panneau « bientôt » planté à droite de la porte.
+	var poteau := BoxMesh.new()
+	poteau.size = Vector3(0.1, 1.1, 0.1)
+	var pied := Vector3(1.75, 0.0, demi.y + 0.9)
+	assembleur.ajouter_forme(poteau, Transform3D(Basis(), pied + Vector3(0, 0.55, 0)), Color(0.85, 0.66, 0.5))
+	var planche := BoxMesh.new()
+	planche.size = Vector3(1.25, 0.5, 0.07)
+	assembleur.ajouter_forme(planche, Transform3D(Basis(), pied + Vector3(0, 1.05, 0.06)), Color(1.0, 0.97, 0.9))
+	var cadre := BoxMesh.new()
+	cadre.size = Vector3(1.35, 0.6, 0.05)
+	assembleur.ajouter_forme(cadre, Transform3D(Basis(), pied + Vector3(0, 1.05, 0.03)), couleur_toit)
+	var mi := assembleur.instance("VoletsEtPanneau")
+	_fermeture.add_child(mi)
+	var texte := _etiquette("Bientôt", 64, false)
+	texte.name = "Bientot"
+	texte.position = pied + Vector3(0, 1.05, 0.11)
+	texte.pixel_size = 0.0055
+	texte.outline_size = 0
+	_fermeture.add_child(texte)
+	_fermeture.visible = est_bientot()
+
+
+func _ajouter_etiquettes() -> void:
+	etiquette_numero = _etiquette(str(numero), 96, false)
+	etiquette_numero.name = "Numero"
+	etiquette_numero.pixel_size = 0.0045
+	etiquette_numero.outline_size = 0
+	etiquette_numero.position = Vector3(0.0, 1.95, demi_emprise().y + 0.1)
+	add_child(etiquette_numero)
+	# Le nom, toujours face à la caméra, devant le haut de la façade.
+	etiquette_nom = _etiquette(nom, 80, true)
+	etiquette_nom.name = "Nom"
+	etiquette_nom.position = Vector3(0.0, 3.0, demi_emprise().y + 1.5)
+	add_child(etiquette_nom)
+
+
+func _etiquette(texte: String, taille: int, face_camera: bool) -> Label3D:
+	var etiquette := Label3D.new()
+	etiquette.text = texte
+	etiquette.font_size = taille
+	etiquette.pixel_size = 0.008
+	etiquette.modulate = Color(0.36, 0.22, 0.36)
+	etiquette.outline_modulate = Color(1.0, 0.98, 0.95)
+	etiquette.outline_size = 22
+	etiquette.billboard = BaseMaterial3D.BILLBOARD_ENABLED if face_camera else BaseMaterial3D.BILLBOARD_DISABLED
+	etiquette.double_sided = false
+	etiquette.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return etiquette
+
+
+func _ajouter_collisions() -> void:
+	var corps := StaticBody3D.new()
+	corps.name = "Collision"
+	add_child(corps)
+	var forme := CollisionShape3D.new()
+	var boite := BoxShape3D.new()
+	var demi := demi_emprise()
+	boite.size = Vector3(demi.x * 2.0 + 0.2, 4.0, demi.y * 2.0 + 0.2)
+	forme.shape = boite
+	forme.position.y = 2.0
+	corps.add_child(forme)
+	# La porte : une zone qu'on peut toucher (rayon depuis la caméra).
+	porte = Area3D.new()
+	porte.name = "Porte"
+	porte.collision_layer = COUCHE_INTERACTIFS
+	porte.collision_mask = 0
+	porte.monitoring = false
+	porte.monitorable = false
+	porte.set_meta("maison", numero)
+	var zone := CollisionShape3D.new()
+	var boite_porte := BoxShape3D.new()
+	boite_porte.size = Vector3(1.5, 2.2, 0.6)
+	zone.shape = boite_porte
+	zone.position = Vector3(0.0, 1.1, demi.y + 0.2)
+	porte.add_child(zone)
+	add_child(porte)

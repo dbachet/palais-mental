@@ -1,0 +1,525 @@
+class_name Village
+extends Node3D
+## Le village, assemblé par code depuis donnees/village.cfg (PLAN §3 et §4) :
+## ciel et soleil, pré, place et fontaine, chemins, mare, 6 maisons (MaisonExterieure),
+## arbres, buissons, rochers, fleurs, herbe, lanternes, bancs, clôtures, murs invisibles.
+##
+## Budget (PLAN §7) :
+## - le décor de la nature est fusionné par « tranches » de 15 × 15 m (Assembleur : un appel
+##   de dessin par tranche), chaque tranche disparaît au-delà de 45 m (visibility_range_end) ;
+## - herbe et fleurs en MultiMesh, eux aussi par tranche (herbe jusqu'à 30 m) ;
+## - les pièces du Fantasy Town Kit hors maisons (fontaine, lanternes, bancs, clôtures) ne font
+##   qu'un maillage ; sol, place, chemins et mare n'en font qu'un autre (couleurs des sommets) ;
+## - collisions simples : boîtes et cylindres, jamais de trimesh (sauf le sol, une boîte).
+##
+## `obstacles` décrit les mêmes collisions en 2D (vue de dessus) : la grille de navigation
+## des tests s'en sert pour vérifier que chaque porte est atteignable depuis la place.
+
+const FICHIER := "res://donnees/village.cfg"
+const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
+const TAILLE_TRANCHE := 15.0
+const PORTEE_ARBRES := 45.0
+const PORTEE_HERBE := 30.0
+
+## Palette pastel du décor : remplace les couleurs des matériaux Kenney (par nom).
+const PALETTE := {
+	"leafsGreen": Color(0.56, 0.83, 0.52),
+	"leafsDark": Color(0.45, 0.74, 0.54),
+	"leafsFall": Color(1.0, 0.74, 0.82),
+	"woodBark": Color(0.7, 0.53, 0.44),
+	"woodBarkDark": Color(0.62, 0.47, 0.4),
+	"woodBirch": Color(0.96, 0.92, 0.88),
+	"woodInner": Color(0.98, 0.88, 0.72),
+	"wood": Color(0.9, 0.74, 0.58),
+	"woodDark": Color(0.76, 0.6, 0.48),
+	"grass": Color(0.5, 0.79, 0.46),
+	"dirt": Color(0.84, 0.82, 0.9),
+	"dirtDark": Color(0.74, 0.72, 0.82),
+	"stone": Color(0.86, 0.85, 0.92),
+	"stoneDark": Color(0.74, 0.73, 0.82),
+	"colorRed": Color(1.0, 0.6, 0.7),
+	"colorRedDark": Color(0.9, 0.45, 0.55),
+	"colorYellow": Color(1.0, 0.9, 0.5),
+	"colorPurple": Color(0.78, 0.65, 1.0),
+	"colorWhite": Color(1.0, 1.0, 1.0),
+	"colorTan": Color(0.95, 0.85, 0.7),
+}
+
+var cote := 60.0
+var depart := Vector3(0, 0.05, 5.0)
+var regard_depart := 180.0
+var maisons: Array[MaisonExterieure] = []
+## Collisions vues de dessus : {"type": "cercle", "centre": Vector2, "rayon": float}
+## ou {"type": "boite", "centre": Vector2, "demi": Vector2, "angle": float (radians)}.
+var obstacles: Array[Dictionary] = []
+
+var _cfg := ConfigFile.new()
+var _alea := RandomNumberGenerator.new()
+var _tranches_nature := {}
+var _points_herbe := {}
+var _points_fleurs := {}
+var _decor_ville: Assembleur
+var _sol: Assembleur
+var _collisions: StaticBody3D
+var _traces: Array = []
+var _largeur_chemin := 2.0
+var _rayon_place := 7.0
+var _mare_centre := Vector2.ZERO
+var _mare_rayon := 0.0
+
+
+func _ready() -> void:
+	var erreur := _cfg.load(FICHIER)
+	if erreur != OK:
+		push_error("Village : impossible de lire %s (%s)" % [FICHIER, error_string(erreur)])
+		return
+	cote = _cfg.get_value("village", "cote", 60.0)
+	_alea.seed = _cfg.get_value("village", "graine", 7)
+	depart = _cfg.get_value("village", "depart", depart)
+	regard_depart = _cfg.get_value("village", "regard_depart", regard_depart)
+	_collisions = StaticBody3D.new()
+	_collisions.name = "Collisions"
+	add_child(_collisions)
+	_decor_ville = Assembleur.new()
+	_sol = Assembleur.new()
+	_construire_ciel_et_soleil()
+	_construire_sol()
+	_construire_place_et_chemins()
+	_construire_maisons()
+	_construire_vegetation()
+	_construire_objets_de_ville()
+	_construire_murs_invisibles()
+	_finir()
+
+
+## La maison numéro `numero` (null si absente).
+func maison(numero: int) -> MaisonExterieure:
+	for m in maisons:
+		if m.numero == numero:
+			return m
+	return null
+
+
+# --- Ciel, sol, place, chemins --------------------------------------------------
+
+func _construire_ciel_et_soleil() -> void:
+	var ciel := ProceduralSkyMaterial.new()
+	ciel.sky_top_color = Color(0.5, 0.72, 0.95)
+	ciel.sky_horizon_color = Color(0.88, 0.91, 0.98)
+	ciel.ground_horizon_color = Color(0.88, 0.91, 0.98)
+	ciel.ground_bottom_color = Color(0.62, 0.78, 0.6)
+	ciel.sun_angle_max = 20.0
+	var sky := Sky.new()
+	sky.sky_material = ciel
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.82, 0.83, 0.95)
+	env.ambient_light_energy = 0.55
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	# Tonalité linéaire : même rendu en Mobile (iPad) et en Compatibility (captures du cloud).
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	# Rien de coûteux (PLAN §7) : pas de SSAO, SSR, SSIL, SDFGI, brouillard volumétrique, lueur.
+	env.glow_enabled = false
+	var monde := WorldEnvironment.new()
+	monde.name = "Environnement"
+	monde.environment = env
+	add_child(monde)
+	var soleil := DirectionalLight3D.new()
+	soleil.name = "Soleil"
+	soleil.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
+	soleil.light_color = Color(1.0, 0.96, 0.9)
+	soleil.light_energy = 0.5
+	soleil.shadow_enabled = true
+	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL  # une seule cascade
+	soleil.directional_shadow_max_distance = 30.0
+	soleil.shadow_blur = 1.5
+	soleil.shadow_opacity = 0.7
+	add_child(soleil)
+
+
+func _construire_sol() -> void:
+	var herbe: Color = _cfg.get_value("village", "herbe", Color(0.6, 0.83, 0.5))
+	var sol := MeshInstance3D.new()
+	sol.name = "Pre"
+	var plan := PlaneMesh.new()
+	plan.size = Vector2(cote, cote)
+	sol.mesh = plan
+	sol.material_override = _matiere(herbe)
+	add_child(sol)
+	var boite := BoxShape3D.new()
+	boite.size = Vector3(cote + 4.0, 1.0, cote + 4.0)
+	_forme(boite, Vector3(0, -0.5, 0))
+	# Pré lointain, au-delà de la clôture, pour que l'horizon ne soit pas vide.
+	var loin := MeshInstance3D.new()
+	loin.name = "PreLointain"
+	var grand := PlaneMesh.new()
+	grand.size = Vector2(200.0, 200.0)
+	loin.mesh = grand
+	loin.material_override = _matiere(_cfg.get_value("village", "herbe_loin", herbe.darkened(0.08)))
+	loin.position.y = -0.02
+	loin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(loin)
+
+
+func _construire_place_et_chemins() -> void:
+	_rayon_place = _cfg.get_value("place", "rayon", 7.0)
+	var couleur_place: Color = _cfg.get_value("place", "couleur", Color(0.97, 0.9, 0.8))
+	_disque(_sol, Vector2.ZERO, _rayon_place + 0.35, 0.018, _cfg.get_value("place", "bordure", Color(0.86, 0.82, 0.92)), 48)
+	_disque(_sol, Vector2.ZERO, _rayon_place, 0.026, couleur_place, 48)
+	# Motif de la place : une couronne autour de la fontaine et une ronde de pastilles.
+	var motif: Color = _cfg.get_value("place", "motif", couleur_place.darkened(0.1))
+	_disque(_sol, Vector2.ZERO, 4.3, 0.03, motif, 40)
+	_disque(_sol, Vector2.ZERO, 3.7, 0.034, couleur_place, 40)
+	for i in 12:
+		var angle := TAU * (i + 0.5) / 12.0
+		_disque(_sol, Vector2(cos(angle), sin(angle)) * 5.6, 0.3, 0.03, motif, 12)
+	_largeur_chemin = _cfg.get_value("chemins", "largeur", 2.0)
+	var couleur_chemin: Color = _cfg.get_value("chemins", "couleur", couleur_place)
+	_traces = _cfg.get_value("chemins", "traces", [])
+	for trace: Array in _traces:
+		for i in trace.size():
+			var a: Vector2 = trace[i]
+			_disque(_sol, a, _largeur_chemin * 0.5, 0.022, couleur_chemin, 16)
+			if i + 1 < trace.size():
+				_bande(_sol, a, trace[i + 1], _largeur_chemin, 0.022, couleur_chemin)
+	if _cfg.has_section("mare"):
+		_mare_centre = _cfg.get_value("mare", "centre", Vector2.ZERO)
+		_mare_rayon = _cfg.get_value("mare", "rayon", 3.0)
+		var eau: Color = _cfg.get_value("mare", "couleur", Color(0.6, 0.84, 0.97))
+		_disque(_sol, _mare_centre, _mare_rayon + 0.4, 0.014, Color(0.86, 0.84, 0.92), 32)
+		_disque(_sol, _mare_centre, _mare_rayon, 0.02, eau, 32)
+		_disque(_sol, _mare_centre + Vector2(-0.6, -0.5), _mare_rayon * 0.45, 0.024, eau.lightened(0.25), 24)
+	# Fontaine au centre (pièce du kit, 2 × 2 unités).
+	var echelle: float = _cfg.get_value("place", "echelle_fontaine", 2.3)
+	var chemin_fontaine := DOSSIER_VILLE + "fountain-round-detail.glb"
+	_garder_matieres(chemin_fontaine)
+	_decor_ville.ajouter_modele(chemin_fontaine, Transform3D(Basis.from_scale(Vector3.ONE * echelle), Vector3.ZERO))
+	var rayon := 1.0 * echelle
+	_cylindre(Vector2.ZERO, rayon, 1.2)
+
+
+func _construire_maisons() -> void:
+	for section in _cfg.get_sections():
+		if not section.begins_with("maison_"):
+			continue
+		var m := MaisonExterieure.depuis_config(_cfg, section)
+		add_child(m)
+		maisons.append(m)
+		var demi := MaisonExterieure.demi_emprise() + Vector2(0.1, 0.1)
+		obstacles.append({"type": "boite", "centre": Vector2(m.position.x, m.position.z), "demi": demi,
+				"angle": m.rotation.y})
+		# Deux petits massifs de fleurs de part et d'autre de la porte.
+		for cote_porte in [-1.0, 1.0]:
+			var p := m.transform * Vector3(cote_porte * 2.0, 0.0, MaisonExterieure.demi_emprise().y + 0.75)
+			_massif(Vector2(p.x, p.z), 0.6, 4)
+	maisons.sort_custom(func(a: MaisonExterieure, b: MaisonExterieure) -> bool: return a.numero < b.numero)
+
+
+# --- Végétation ---------------------------------------------------------------
+
+func _construire_vegetation() -> void:
+	for groupe in ["arbres", "buissons", "rochers", "petits"]:
+		if not _cfg.has_section(groupe):
+			continue
+		var dossier: String = _cfg.get_value(groupe, "dossier", "res://assets/kenney/nature-kit/")
+		var echelle: float = _cfg.get_value(groupe, "echelle", 1.0)
+		for element: Array in _cfg.get_value(groupe, "liste", []):
+			var chemin := dossier + str(element[0]) + ".glb"
+			var p := Vector2(element[1], element[2])
+			var taille: float = echelle * float(element[4])
+			var t := Transform3D(Basis(Vector3.UP, deg_to_rad(element[3])).scaled(Vector3.ONE * taille),
+					Vector3(p.x, 0.0, p.y))
+			_ajouter_nature(chemin, t)
+			match groupe:
+				"arbres":
+					_cylindre(p, 0.4 * taille / 3.0, 3.0)
+				"rochers":
+					var boite := Assembleur.boite_modele(chemin)
+					var rayon := maxf(boite.size.x, boite.size.z) * 0.5 * taille * 0.85
+					_cylindre(p, rayon, boite.size.y * taille)
+	_construire_bordure_arbres()
+	_construire_fleurs_et_herbe()
+
+
+func _construire_bordure_arbres() -> void:
+	var pas: float = _cfg.get_value("arbres", "bordure_pas", 0.0)
+	if pas <= 0.0:
+		return
+	var modeles: Array = _cfg.get_value("arbres", "bordure_modeles", ["tree_default"])
+	var dossier: String = _cfg.get_value("arbres", "dossier", "res://assets/kenney/nature-kit/")
+	var echelle: float = _cfg.get_value("arbres", "echelle", 3.0)
+	var ecart: float = _cfg.get_value("arbres", "bordure_ecart", 3.0)
+	var demi := cote * 0.5
+	var t := -demi - ecart
+	while t <= demi + ecart:
+		for bord in [-1.0, 1.0]:
+			for rangee in 2:
+				var distance: float = demi + ecart + rangee * 3.2 + _alea.randf_range(-0.6, 0.6)
+				var le_long := t + _alea.randf_range(-1.0, 1.0) + rangee * pas * 0.5
+				for sens in 2:
+					var p := Vector2(le_long, bord * distance) if sens == 0 else Vector2(bord * distance, le_long)
+					var modele: String = modeles[_alea.randi() % modeles.size()]
+					var taille := echelle * _alea.randf_range(0.85, 1.25)
+					var tr := Transform3D(Basis(Vector3.UP, _alea.randf() * TAU).scaled(Vector3.ONE * taille),
+							Vector3(p.x, 0.0, p.y))
+					_ajouter_nature(dossier + modele + ".glb", tr)
+		t += pas
+
+
+func _construire_fleurs_et_herbe() -> void:
+	for massif: Array in _cfg.get_value("fleurs", "massifs", []):
+		_massif(Vector2(massif[0], massif[1]), massif[2], massif[3])
+	var demi := cote * 0.5 - 1.5
+	var voulues: int = _cfg.get_value("fleurs", "eparpillees", 0)
+	var essais := 0
+	var posees := 0
+	while posees < voulues and essais < voulues * 20:
+		essais += 1
+		var p := Vector2(_alea.randf_range(-demi, demi), _alea.randf_range(-demi, demi))
+		if _libre(p, 0.6):
+			_ajouter_point(_points_fleurs, p)
+			posees += 1
+	voulues = _cfg.get_value("fleurs", "herbe", 0)
+	essais = 0
+	posees = 0
+	while posees < voulues and essais < voulues * 20:
+		essais += 1
+		var p := Vector2(_alea.randf_range(-demi, demi), _alea.randf_range(-demi, demi))
+		if _libre(p, 0.3):
+			_ajouter_point(_points_herbe, p)
+			posees += 1
+
+
+func _massif(centre: Vector2, rayon: float, nombre: int) -> void:
+	for i in nombre:
+		var angle := _alea.randf() * TAU
+		var r := sqrt(_alea.randf()) * rayon
+		_ajouter_point(_points_fleurs, centre + Vector2(cos(angle), sin(angle)) * r)
+
+
+## Vrai si le point n'est ni sur la place, ni sur un chemin, ni dans une maison, ni dans la mare.
+func _libre(p: Vector2, marge: float) -> bool:
+	if p.length() < _rayon_place + 0.5 + marge:
+		return false
+	if _mare_rayon > 0.0 and p.distance_to(_mare_centre) < _mare_rayon + 0.5 + marge:
+		return false
+	for trace: Array in _traces:
+		for i in trace.size() - 1:
+			var proche := Geometry2D.get_closest_point_to_segment(p, trace[i], trace[i + 1])
+			if p.distance_to(proche) < _largeur_chemin * 0.5 + marge:
+				return false
+	for o in obstacles:
+		if GrilleNavigation.dans_obstacle(o, p, marge + 0.3):
+			return false
+	return true
+
+
+func _ajouter_point(table: Dictionary, p: Vector2) -> void:
+	var cle := _cle_tranche(p)
+	if not table.has(cle):
+		table[cle] = []
+	table[cle].append(p)
+
+
+# --- Objets de la ville : lanternes, bancs, clôtures --------------------------
+
+func _construire_objets_de_ville() -> void:
+	var lanterne := DOSSIER_VILLE + "lantern.glb"
+	var echelle: float = _cfg.get_value("lanternes", "echelle", 2.0)
+	for l: Array in _cfg.get_value("lanternes", "liste", []):
+		var p := Vector2(l[0], l[1])
+		_decor_ville.ajouter_modele(lanterne, Transform3D(Basis.from_scale(Vector3.ONE * echelle), Vector3(p.x, 0, p.y)))
+		_cylindre(p, 0.2, 3.0)
+	var banc := DOSSIER_VILLE + "stall-bench.glb"
+	echelle = _cfg.get_value("bancs", "echelle", 2.4)
+	var boite_banc := Assembleur.boite_modele(banc)
+	for b: Array in _cfg.get_value("bancs", "liste", []):
+		var p := Vector2(b[0], b[1])
+		# Le X local du banc pointe vers la fontaine.
+		var vers := -p.normalized()
+		var angle := atan2(-vers.y, vers.x)
+		var base := Basis(Vector3.UP, angle).scaled(Vector3.ONE * echelle)
+		var centre_modele := boite_banc.get_center() * Vector3(1, 0, 1)
+		_decor_ville.ajouter_modele(banc, Transform3D(base, Vector3(p.x, 0, p.y) - base * centre_modele))
+		var demi := Vector2(boite_banc.size.x, boite_banc.size.z) * echelle * 0.5
+		_boite(p, demi, angle, 0.6)
+	echelle = _cfg.get_value("clotures", "echelle", 2.2)
+	if _cfg.get_value("clotures", "bordure", false):
+		var d := cote * 0.5 - 0.15
+		for s in [[Vector2(-d, -d), Vector2(d, -d)], [Vector2(d, -d), Vector2(d, d)], [Vector2(d, d), Vector2(-d, d)],
+				[Vector2(-d, d), Vector2(-d, -d)]]:
+			_cloture(s[0], s[1], echelle, false)
+	for s: Array in _cfg.get_value("clotures", "segments", []):
+		_cloture(Vector2(s[0], s[1]), Vector2(s[2], s[3]), echelle, true)
+
+
+## Clôture du kit le long d'un segment (pièces étirées pour tomber juste).
+func _cloture(a: Vector2, b: Vector2, echelle: float, collision: bool) -> void:
+	var longueur := a.distance_to(b)
+	if longueur < 0.1:
+		return
+	var d := (b - a) / longueur
+	var n := maxi(1, int(round(longueur / echelle)))
+	var etirement := longueur / (n * echelle)
+	var angle := atan2(d.x, d.y)  # le Z local suit le segment
+	var base := Basis(Vector3.UP, angle)
+	for i in n:
+		var milieu := a + d * (i + 0.5) * (longueur / n)
+		# Le modèle est sur le bord +X de sa tuile (x ≈ 0,46) : on le ramène sur la ligne.
+		var t := Transform3D(base * Basis.from_scale(Vector3(echelle, echelle, echelle * etirement)),
+				Vector3(milieu.x, 0, milieu.y) - base * Vector3(0.46 * echelle, 0, 0))
+		_decor_ville.ajouter_modele(DOSSIER_VILLE + "fence.glb", t)
+	if collision:
+		_boite((a + b) * 0.5, Vector2(0.15, longueur * 0.5), angle, 1.0)
+
+
+func _construire_murs_invisibles() -> void:
+	var demi := cote * 0.5
+	for c in 4:
+		var boite := BoxShape3D.new()
+		boite.size = Vector3(cote + 2.0, 6.0, 1.0)
+		var forme := CollisionShape3D.new()
+		forme.shape = boite
+		forme.rotation.y = c * PI * 0.5
+		forme.position = Basis(Vector3.UP, c * PI * 0.5) * Vector3(0, 3.0, demi + 0.2)
+		_collisions.add_child(forme)
+
+
+# --- Fin : fusion des tranches -------------------------------------------------
+
+func _finir() -> void:
+	var sol := _sol.instance("PlaceEtChemins")
+	sol.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sol)
+	var ville := _decor_ville.instance("ObjetsDeVille")
+	if ville:
+		add_child(ville)
+	var nature := Node3D.new()
+	nature.name = "Nature"
+	add_child(nature)
+	for cle: Vector2i in _tranches_nature:
+		var centre := _centre_tranche(cle)
+		var mi: MeshInstance3D = (_tranches_nature[cle] as Assembleur).instance("Tranche_%d_%d" % [cle.x, cle.y])
+		mi.position = centre
+		mi.visibility_range_end = PORTEE_ARBRES
+		nature.add_child(mi)
+	var touffe := _maillage_touffe_fleurs()
+	var brin := _maillage_herbe()
+	for cle: Vector2i in _points_fleurs:
+		nature.add_child(_multimesh("Fleurs_%d_%d" % [cle.x, cle.y], touffe, _points_fleurs[cle], cle, PORTEE_ARBRES, 0.8, 1.25))
+	for cle: Vector2i in _points_herbe:
+		nature.add_child(_multimesh("Herbe_%d_%d" % [cle.x, cle.y], brin, _points_herbe[cle], cle, PORTEE_HERBE, 0.8, 1.4))
+
+
+func _cle_tranche(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / TAILLE_TRANCHE), floori(p.y / TAILLE_TRANCHE))
+
+
+func _centre_tranche(cle: Vector2i) -> Vector3:
+	return Vector3((cle.x + 0.5) * TAILLE_TRANCHE, 0.0, (cle.y + 0.5) * TAILLE_TRANCHE)
+
+
+func _ajouter_nature(chemin: String, t: Transform3D) -> void:
+	var cle := _cle_tranche(Vector2(t.origin.x, t.origin.z))
+	if not _tranches_nature.has(cle):
+		var assembleur := Assembleur.new()
+		assembleur.couleurs = PALETTE
+		_tranches_nature[cle] = assembleur
+	(_tranches_nature[cle] as Assembleur).ajouter_modele(chemin, t.translated(-_centre_tranche(cle)))
+
+
+## Une touffe de trois fleurs de couleurs différentes, en un seul maillage (couleurs des sommets).
+func _maillage_touffe_fleurs() -> Mesh:
+	var dossier := "res://assets/kenney/nature-kit/"
+	var assembleur := Assembleur.new()
+	assembleur.couleurs = PALETTE
+	var echelle := 2.2
+	assembleur.ajouter_modele(dossier + "flower_redA.glb", Transform3D(Basis.from_scale(Vector3.ONE * echelle), Vector3(0.0, 0, 0.0)))
+	assembleur.ajouter_modele(dossier + "flower_yellowB.glb", Transform3D(Basis(Vector3.UP, 1.3).scaled(Vector3.ONE * echelle), Vector3(0.25, 0, 0.15)))
+	assembleur.ajouter_modele(dossier + "flower_purpleA.glb", Transform3D(Basis(Vector3.UP, 2.4).scaled(Vector3.ONE * echelle), Vector3(-0.1, 0, 0.3)))
+	return assembleur.construire()
+
+
+func _maillage_herbe() -> Mesh:
+	var assembleur := Assembleur.new()
+	assembleur.couleurs = PALETTE
+	assembleur.ajouter_modele("res://assets/kenney/nature-kit/grass.glb", Transform3D(Basis.from_scale(Vector3.ONE * 2.0), Vector3.ZERO))
+	return assembleur.construire()
+
+
+func _multimesh(nom: String, maillage: Mesh, points: Array, cle: Vector2i, portee: float, taille_min: float,
+		taille_max: float) -> MultiMeshInstance3D:
+	var centre := _centre_tranche(cle)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = maillage
+	multi.instance_count = points.size()
+	for i in points.size():
+		var p: Vector2 = points[i]
+		var base := Basis(Vector3.UP, _alea.randf() * TAU).scaled(Vector3.ONE * _alea.randf_range(taille_min, taille_max))
+		multi.set_instance_transform(i, Transform3D(base, Vector3(p.x, 0.0, p.y) - centre))
+	var instance := MultiMeshInstance3D.new()
+	instance.name = nom
+	instance.multimesh = multi
+	instance.position = centre
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.visibility_range_end = portee
+	return instance
+
+
+# --- Outils -------------------------------------------------------------------
+
+func _garder_matieres(chemin: String) -> void:
+	for m: Assembleur.Morceau in Assembleur.morceaux(chemin):
+		if m.matiere:
+			_decor_ville.garder_matiere(m.matiere.resource_name, m.matiere)
+
+
+func _matiere(couleur: Color) -> StandardMaterial3D:
+	var matiere := StandardMaterial3D.new()
+	matiere.albedo_color = couleur
+	matiere.roughness = 0.95
+	return matiere
+
+
+func _disque(assembleur: Assembleur, centre: Vector2, rayon: float, y: float, couleur: Color, segments: int) -> void:
+	var c := Vector3(centre.x, y, centre.y)
+	for i in segments:
+		var a0 := TAU * i / segments
+		var a1 := TAU * (i + 1) / segments
+		var p0 := c + Vector3(cos(a0), 0, sin(a0)) * rayon
+		var p1 := c + Vector3(cos(a1), 0, sin(a1)) * rayon
+		# Triangle vu d'en haut (quad dégénéré : deux sommets confondus).
+		assembleur.ajouter_quad(c, p1, p0, p0, couleur)
+
+
+func _bande(assembleur: Assembleur, a: Vector2, b: Vector2, largeur: float, y: float, couleur: Color) -> void:
+	var d := (b - a).normalized()
+	var n := Vector2(-d.y, d.x) * largeur * 0.5
+	var p := func(v: Vector2) -> Vector3: return Vector3(v.x, y, v.y)
+	assembleur.ajouter_quad(p.call(a - n), p.call(a + n), p.call(b + n), p.call(b - n), couleur)
+
+
+func _forme(forme: Shape3D, position_locale: Vector3, angle := 0.0) -> void:
+	var noeud := CollisionShape3D.new()
+	noeud.shape = forme
+	noeud.position = position_locale
+	noeud.rotation.y = angle
+	_collisions.add_child(noeud)
+
+
+func _cylindre(centre: Vector2, rayon: float, hauteur: float) -> void:
+	var forme := CylinderShape3D.new()
+	forme.radius = rayon
+	forme.height = hauteur
+	_forme(forme, Vector3(centre.x, hauteur * 0.5, centre.y))
+	obstacles.append({"type": "cercle", "centre": centre, "rayon": rayon})
+
+
+func _boite(centre: Vector2, demi: Vector2, angle: float, hauteur: float) -> void:
+	var forme := BoxShape3D.new()
+	forme.size = Vector3(demi.x * 2.0, hauteur, demi.y * 2.0)
+	_forme(forme, Vector3(centre.x, hauteur * 0.5, centre.y), angle)
+	obstacles.append({"type": "boite", "centre": centre, "demi": demi, "angle": angle})

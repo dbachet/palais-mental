@@ -1,7 +1,7 @@
 [gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/principal.gd" id="1"]
-[ext_resource type="Script" path="res://scripts/monde/village_vide.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/monde/village.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/monde/joueuse.gd" id="3"]
 [ext_resource type="Script" path="res://scripts/perso/modele_personnage.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/monde/camera_suivi.gd" id="5"]
@@ -15,7 +15,7 @@ script = ExtResource("1")
 script = ExtResource("2")
 
 [node name="Joueuse" type="CharacterBody3D" parent="."]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 9)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 5.2)
 script = ExtResource("3")
 
 [node name="Modele" type="Node3D" parent="Joueuse"]

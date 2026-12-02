@@ -66,14 +66,23 @@ func test_ne_sort_pas_des_bords() -> void:
 	await _preparer()
 	_camera.lacet = 0.0
 	var limite := 29.6
-	# Entrée, et case où elle doit finir (contre le mur ou dans le coin).
+	var village: Village = _joueuse.get_parent().get_node("Village")
+	# Entrée, nom, et départ près du bord, dans un couloir sans maison, arbre ni rocher (étape 2).
 	var cas := [
-		[Vector2(1, 0), "x+"], [Vector2(-1, 0), "x-"], [Vector2(0, 1), "z+"], [Vector2(0, -1), "z-"],
-		[Vector2(1, -1).normalized(), "coin x+ z-"],
+		[Vector2(1, 0), "x+", Vector2(24, 4)], [Vector2(-1, 0), "x-", Vector2(-24, 6)],
+		[Vector2(0, 1), "z+", Vector2(-14, 24)], [Vector2(0, -1), "z-", Vector2(-14, -24)],
+		[Vector2(1, -1).normalized(), "coin x+ z-", Vector2(27.5, -27.5)],
 	]
 	for c in cas:
-		_replacer()
+		var depart: Vector2 = c[2]
 		var entree: Vector2 = c[0]
+		for o in village.obstacles:
+			for k in 12:
+				var p := depart + entree * (k * 0.5)
+				verifier(not GrilleNavigation.dans_obstacle(o, p, 0.35), "%s : couloir libre jusqu'au bord (%s)" % [c[1], p])
+		_joueuse.global_position = Vector3(depart.x, 0.05, depart.y)
+		_joueuse.velocity = Vector3.ZERO
+		_joueuse.reset_physics_interpolation()
 		_joueuse.entree_simulee = entree
 		await simuler(_joueuse, 20.0)
 		var p := _joueuse.global_position

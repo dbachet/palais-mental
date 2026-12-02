@@ -14,7 +14,7 @@ Ce fichier suffit pour reprendre le travail. Si la session est coupée, il suffi
 |---|---|---|
 | 0 | Plan validé par Damien | ✅ validé le 2 décembre 2026 |
 | 1 | Personnage qui marche dans un village vide, sur l'iPad | ✅ fait, installé et testé sur l'iPad le 2 déc. 2026 (marche et course OK) |
-| 2 | Le village : 6 maisons, nature, entrer et sortir | 🔨 en cours |
+| 2 | Le village : 6 maisons, nature, entrer et sortir | ✅ fait dans le cloud (tests, budget, export) ; reste la mesure des images/s sur l'iPad |
 | 3 | Les listes : lecture du format, téléchargement, cache | à faire |
 | 4 | Découvrir : objets à trouver, cartes, voix, pause | à faire |
 | 5 | Se rappeler : niveaux, boîtes, Ninja, QCM, paires, sauvegarde | à faire |
@@ -342,3 +342,33 @@ Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / 
 - **Transfert vers le Mac** : `device_commit_files` refuse plus de 25 Mo par fichier. Le zip est donc coupé en morceaux de 20 Mo (`split -b 20m`), recollés et décompressés sur le Mac avec `device_bash`.
 - **Assets dans le cloud** : les zips sont dans les fichiers du projet, `/mnt/project-files/jeu-3d/sources/` (assets-utiles.zip, images-ui.zip, INVENTAIRE.md), à décompresser dans `/home/user/sources-assets/`.
 - **Écarts** : voir l'État ci-dessus.
+
+### Étape 2
+- **Fait (cloud)** :
+  - `donnees/village.cfg` et `scripts/monde/village.gd` (remplace `village_vide.gd`). Place ronde avec fontaine, bancs et lanternes ; chemins vers les 6 maisons ; mare ; arbres, buissons, rochers, fleurs et herbe ; clôture.
+  - 6 maisons Fantasy Town (`maison_exterieure.gd`), teintées en pastel par un shader sur les cases de `colormap.png` (murs, toit, bois, porte). Chacune a son numéro sur une plaque, son nom en grand au-dessus et un toit « pignon » ou « pointu ». Sans liste : volets fermés et panneau « Bientôt » (`definir_liste(bool)`). La maison 6 est « Ma maison ».
+  - Rendu : maillages statiques fusionnés par matériau (`assembleur.gd`). La nature est découpée en tranches de 15 m qui disparaissent au-delà de 45 m (`visibility_range_end`). Fleurs et herbe en MultiMesh par tranche (herbe jusqu'à 30 m). Collisions simples : une boîte par maison, des cylindres pour les arbres et des boîtes pour les rochers, bancs et clôtures.
+  - Entrer et sortir (`principal.gd`) :
+    - un bouton « 🚪 Entrer » à moins de 1,8 m de la porte, ou toucher la porte (rayon sur la couche 8) ;
+    - un fondu de 0,4 s ;
+    - pour sortir : « Sortir » en haut à droite, ou la porte de la pièce ; la joueuse ressort devant sa porte, caméra derrière elle.
+  - Intérieurs (`interieur.gd`, `donnees/maisons/maison_1..6.cfg`) :
+    - pièces de 6 × 6 m meublées avec le Furniture Kit (chambre, cuisine, salon, bureau, salle de jeux) ;
+    - 12 cachettes par pièce pour les maisons 1 à 5, avec des repères de debug cachés par défaut ;
+    - Ma maison : un miroir, 4 meubles, pas de cachettes ;
+    - le format accepte une 2e pièce (`pieces`, une section par pièce ; seule la 1re est construite pour l'instant) ;
+    - éclairage : un OmniLight sans ombre, pas de soleil.
+  - Bruits de pas (Kenney Impact Sounds), calés sur les pieds de l'animation : herbe dehors, bois dedans.
+  - `outils/budget.sh` (16 points de vue) ; `capture.sh` a de nouvelles options (`pos`, `rot`, `entrer`, `cachettes`).
+  - 29 tests verts, dont 10 nouveaux : `test_village.gd` et `test_maisons.gd`. Le projet Xcode est exporté.
+  - Assets Kenney copiés : seulement les fichiers utilisés, 1,8 Mo (détail dans ASSETS.md).
+- **Budget mesuré** (captures Compatibility, 1180 × 820, personnage compris) :
+  - dehors : 79 à 125 appels de dessin (≤ 250) et 142 000 à 182 000 primitives (≤ 300 000), depuis la place dans les 4 directions, de haut, depuis les 4 coins et devant une maison ;
+  - dedans : 20 ou 21 appels de dessin (≤ 150) et 17 000 à 21 000 primitives.
+- **Reste** : réinstaller sur l'iPad et relever les images/s sur la place et dans une maison (compteur à 3 doigts).
+- **Écarts et choix** :
+  - **Village gardé en mémoire** pendant qu'on est dans une maison. Il est retiré de l'arbre (`remove_child`), donc ne coûte rien à l'image, au lieu d'être reconstruit : son assemblage (fusion, collisions) prend du temps et il ne pèse que quelques Mo. L'intérieur, petit, est reconstruit à chaque entrée et libéré à la sortie. Le test fait 12 allers-retours sans fuite de nœuds.
+  - **Caméra « maison de poupée »** dans les intérieurs. Les murs n'ont qu'une face, tournée vers l'intérieur : vus de dehors ils sont invisibles, et la caméra (sans collision, à 3,4 m) voit toujours la joueuse à travers le mur derrière elle. Le sol déborde de 2,5 m pour ne pas montrer le vide.
+  - Les maisons sont à 15,5 m du centre (village de 60 × 60 m) pour laisser de la place aux chemins, aux massifs et à la nature.
+  - Les couleurs de l'herbe et de la place ont été réglées sur les captures Compatibility, qui sont plus claires que le rendu Mobile. Les teintes pourront être revues sur l'iPad.
+

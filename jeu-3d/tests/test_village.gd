@@ -1,6 +1,6 @@
 extends "res://tests/cas_de_test.gd"
 ## Le village (étape 2) : chargement depuis village.cfg, portes atteignables depuis la place,
-## maisons infranchissables, entrer et sortir des 6 maisons sans fuite, boutons, toucher, pas.
+## maisons infranchissables, entrer et sortir des maisons sans fuite, boutons, toucher, pas.
 
 var _principal: Node
 var _village: Village
@@ -17,11 +17,11 @@ func _preparer() -> void:
 
 func test_village_charge_depuis_le_fichier() -> void:
 	await _preparer()
-	verifier(_village.maisons.size() == 6, "6 maisons (%d)" % _village.maisons.size())
+	verifier(_village.maisons.size() == 8, "8 maisons, dont les 2 magasins (%d)" % _village.maisons.size())
 	var noms := {}
 	for i in _village.maisons.size():
 		var m := _village.maisons[i]
-		verifier(m.numero == i + 1, "maisons numérotées de 1 à 6 (%d)" % m.numero)
+		verifier(m.numero == i + 1, "maisons numérotées de 1 à 8 (%d)" % m.numero)
 		verifier(m.nom != "" and not noms.has(m.nom), "nom unique pour la maison %d" % m.numero)
 		noms[m.nom] = true
 		verifier(m.etiquette_nom.text == m.texte_affiche(), "maison %d : son nom (ou celui de sa liste) est affiché" % m.numero)

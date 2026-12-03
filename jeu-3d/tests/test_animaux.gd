@@ -358,5 +358,5 @@ func test_la_sauvegarde_n_est_pas_touchee() -> void:
 		_animaux.caresser(k)
 	await _vivre(2.0)
 	verifier(JSON.stringify(Sauvegarde.donnees, "", true) == avant, "la sauvegarde est la même")
-	verifier(Sauvegarde.SCHEMA == 8, "même schéma de sauvegarde (8)")
+	verifier(Sauvegarde.SCHEMA >= 8, "pas de nouveau schéma pour ce lot (8, puis 9 avec les magasins)")
 	_remettre()

@@ -1,7 +1,7 @@
 class_name Village
 extends Node3D
 ## Le village, assemblé par code depuis donnees/village.cfg (PLAN §3 et §4) :
-## ciel et soleil, pré, place et fontaine, chemins, mare, 6 maisons (MaisonExterieure),
+## ciel et soleil, pré, place et fontaine, chemins, mare, 6 maisons et 2 magasins (MaisonExterieure, lot 8),
 ## arbres, buissons, rochers, fleurs, herbe, lanternes, bancs, transats, clôtures, murs invisibles.
 ##
 ## Demande de l'enfant (2 déc. 2026) : on s'assoit sur les bancs de la place et on s'allonge sur
@@ -164,7 +164,7 @@ func _ready() -> void:
 ## Chaque maison qui a une liste affiche son nom et son type ; les autres sont « bientôt ».
 func appliquer_listes() -> void:
 	for m in maisons:
-		if m.perso:
+		if m.perso or m.magasin != "":
 			continue
 		var liste = Listes.liste_de_maison(m.numero)
 		if liste == null:

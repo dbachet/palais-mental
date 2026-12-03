@@ -128,15 +128,15 @@ func test_sauvegarde_et_migration() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 8, "schéma actuel : 8")
-	verifier(s.schema_lu == 7 and s.donnees["schema"] == 8, "schéma 7 lu, migré en 8")
+	verifier(SauvegardeScript.SCHEMA >= 8, "schéma actuel : 8 ou plus (9 depuis les magasins)")
+	verifier(s.schema_lu == 7 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 7 lu, migré au schéma actuel")
 	verifier(s.compagnons() == {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}}, "aucun compagnon au départ")
 	verifier(s.etoiles() == 23 and s.temps_jeu()["gagne"] == 5 and s.tenue() == {"coiffure": "raie"}, "le reste est gardé, les étoiles aussi")
 	# Aller-retour : ce qui est écrit est relu à l'identique.
 	var c := {"debloques": ["fee", "dragon", "lapin"], "choisis": ["dragon", "fee"], "couleurs": {"fee": "lilas"}, "noms": {"dragon": "Bulle"}}
 	s.garder_compagnons(c)
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 8 and lu["compagnons"]["choisis"] == ["dragon", "fee"], "écrit en schéma 8")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["compagnons"]["choisis"] == ["dragon", "fee"], "écrit au schéma actuel")
 	s.utiliser(chemin)
 	verifier(s.compagnons() == c, "relu à l'identique")
 	# Des données abîmées : nettoyées (doublons, choisis pas débloqués, plus de 3, mauvais types).
@@ -156,7 +156,7 @@ func test_sauvegarde_et_migration() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin1)
-	verifier(s.donnees["schema"] == 8 and s.etoiles() == 12 and s.compagnons()["debloques"] == [], "schéma 1 : migré en 8, sans compagnon")
+	verifier(s.donnees["schema"] == SauvegardeScript.SCHEMA and s.etoiles() == 12 and s.compagnons()["debloques"] == [], "schéma 1 : migré au schéma actuel, sans compagnon")
 	s.free()
 
 

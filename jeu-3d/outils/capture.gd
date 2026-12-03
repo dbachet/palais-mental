@@ -98,6 +98,13 @@ extends SceneTree
 ##   monstres=0                         cache les monstres (pour mesurer ce qu'ils coûtent)
 ##   bonjour=0.6                        …puis « Dire bonjour » (ou le bouton proposé) et capture 0,6 s après
 ##   cachecache=4                       …« Dire bonjour », puis « Jouer à cache-cache » : capture 4 s après
+##   magasin=7                          lot 8 : entre dans le magasin 7 (Boutique d'habits) ou 8 (Magasin de meubles)
+##   article=fete                       …la joueuse devant cet article (id de tenue, clé de Décorer « meuble:radio »,
+##                                       ou son rang), tournée vers lui, la caméra derrière elle (« cote » degrés)
+##   essayer=fete                       …essaie cette tenue (« Essayer »), capture « apres » s plus tard
+##   miroir=1                           …la joueuse devant le miroir, tournée vers lui, la caméra derrière elle
+##   garder=1                           …puis « Garder »
+##   prendre=1                          …« Prendre » l'article devant elle (le gros bouton), capture « apres » s plus tard
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -117,7 +124,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": "",
 		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
-		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": ""}
+		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
+		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0"}
 
 
 func _initialize() -> void:
@@ -184,6 +192,8 @@ func _capturer() -> void:
 		await _coffre(principal)
 	if _options["entrer"] != "":
 		await principal.entrer(int(_options["entrer"]))
+	if _options["magasin"] != "":
+		await principal.entrer(int(_options["magasin"]))
 	if _options["decouvrir"] != "":
 		await principal.entrer(int(_options["decouvrir"]), "decouvrir")
 		await _decouvrir(principal)
@@ -270,6 +280,8 @@ func _capturer() -> void:
 	if _options["monstres"] == "0" and principal.village.monstres:
 		principal.village.monstres.visible = false
 		principal.village.monstres.process_mode = Node.PROCESS_MODE_DISABLED
+	if _options["magasin"] != "":
+		await _magasin(principal)
 	if _options["animal"] != "":
 		await _pres_animal(principal)
 	if _options["monstre"] != "":
@@ -325,6 +337,62 @@ func _capturer() -> void:
 	var erreur := image.save_png(chemin)
 	print("Capture : %s (%s)" % [chemin, error_string(erreur)])
 	quit(0 if erreur == OK else 1)
+
+
+## Lot 8 : dans un magasin, devant un article ou le miroir ; essayer, garder, prendre.
+func _magasin(principal: Node) -> void:
+	var m = principal.magasin  # sans type : compilé avant les autoloads (Sauvegarde)
+	if m == null:
+		print("ÉCHEC : magasin= demande un magasin (7 ou 8)")
+		return
+	var joueuse: Joueuse = principal.joueuse
+	var camera: CameraSuivi = principal.camera
+	if _options["essayer"] != "":
+		m.essayer(_options["essayer"])
+		await _attendre_jeu(1.0)
+	var cible := Vector3.INF
+	if _options["article"] != "":
+		var k := -1
+		for i in m.articles.size():
+			var cle := str(m.articles[i]["cle"])
+			if cle == _options["article"] or cle == "tenue:" + _options["article"] or str(i) == _options["article"]:
+				k = i
+				break
+		if k < 0:
+			print("ÉCHEC : article inconnu « %s »" % _options["article"])
+			return
+		var a: Dictionary = m.articles[k]
+		var c: Vector3 = m.to_global(a["position"])
+		var vers_porte: Vector3 = (principal.interieur.to_global(principal.interieur.point_entree) - c)
+		vers_porte.y = 0.0
+		var devant: Vector3 = a.get("devant", vers_porte.normalized())
+		cible = c
+		joueuse.global_position = c + devant * (float(a["rayon"]) + 0.55) + Vector3(0, 0.05, 0)
+	elif _options["miroir"] == "1" and m.miroir:
+		cible = m.miroir.global_position
+		joueuse.global_position = cible + m.miroir.global_basis.z * 1.0 + Vector3(0, 0.05, 0)
+	if cible != Vector3.INF:
+		var v := cible - joueuse.global_position
+		joueuse.rotation.y = atan2(v.x, v.z)
+		joueuse.velocity = Vector3.ZERO
+		joueuse.reset_physics_interpolation()
+		camera.lacet = joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"]) if _options["article"] != "" else 0.0)
+		camera.recentrage_auto = false
+		camera.placer_immediatement()
+		principal.compagnons.replacer()
+		await _attendre_jeu(0.3)
+	if _options["garder"] == "1":
+		m.garder()
+	if _options["prendre"] == "1":
+		var proche: Dictionary = m.cible_proche(joueuse.global_position, joueuse.global_basis.z)
+		if proche.is_empty() or not principal.agir_magasin(proche["indice"]):
+			print("ÉCHEC : rien à prendre")
+		await _attendre_jeu(float(_options["apres"]))
+
+
+func _attendre_jeu(secondes: float) -> void:
+	for i in int(round(secondes * 60.0)):
+		await process_frame
 
 
 ## Lot 6 : la joueuse devant un animal (`animal=espèce[:rang]`), tournée vers lui, la caméra derrière elle.

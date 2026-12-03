@@ -8,6 +8,11 @@ extends Node3D
 ## Une seule surface pour la maison (colormap teintée) et une pour les petits ajouts
 ## (plaque du numéro, volets fermés, panneau « bientôt ») : peu d'appels de dessin.
 ## Collision : une seule boîte pour toute la maison (PLAN §7 : pas de collision trimesh).
+##
+## Magasins (lot 8 de la feuille de route 2) : une maison avec `magasin` (« habits » ou « meubles ») a
+## des auvents rayés au-dessus des fenêtres de la façade, un dessin (robe ou fauteuil, Icones) sur sa
+## plaque ronde à la place du numéro, et un petit panneau « Ouvert » sur la porte ; elle n'est jamais
+## « bientôt ». Auvents et panneau sont dans le maillage de la maison (aucun appel de dessin de plus).
 
 const DOSSIER := "res://assets/kenney/fantasy-town-kit/"
 const SHADER := preload("res://scripts/monde/maison_pastel.gdshader")
@@ -50,6 +55,12 @@ var toit_modele := "pignon"
 var a_une_liste := false
 ## Vrai pour « Ma maison » : jamais « bientôt ».
 var perso := false
+## Lot 8 : « habits » ou « meubles » pour un magasin, "" pour une maison ; et la couleur des rayures
+## de ses auvents.
+var magasin := ""
+var couleur_auvent := Color(0.98, 0.6, 0.76)
+## Le dessin du magasin sur la plaque ronde (Icones : « robe », « fauteuil »).
+const ICONES_MAGASINS := {"habits": "robe", "meubles": "fauteuil"}
 
 ## Nom de la liste rangée dans la maison (étape 3) et son type ("revision", "mots", "langue").
 ## Vide : la maison affiche son propre nom.
@@ -82,6 +93,8 @@ static func depuis_config(cfg: ConfigFile, section: String) -> MaisonExterieure:
 	maison.toit_modele = cfg.get_value(section, "toit_modele", "pignon")
 	maison.a_une_liste = cfg.get_value(section, "liste", false)
 	maison.perso = cfg.get_value(section, "perso", false)
+	maison.magasin = str(cfg.get_value(section, "magasin", ""))
+	maison.couleur_auvent = cfg.get_value(section, "auvent", maison.couleur_auvent)
 	var centre: Vector2 = cfg.get_value(section, "position", Vector2.ZERO)
 	maison.position = Vector3(centre.x, 0.0, centre.y)
 	if cfg.has_section_key(section, "orientation"):
@@ -120,7 +133,7 @@ func direction_facade() -> Vector3:
 
 ## Une maison est « bientôt » quand elle attend sa liste.
 func est_bientot() -> bool:
-	return not perso and not a_une_liste
+	return not perso and not a_une_liste and magasin == ""
 
 
 ## Change l'état (une liste vient d'arriver ou de partir) : volets et panneau suivent.
@@ -161,6 +174,9 @@ func construire() -> void:
 	_ajouter_murs(assembleur)
 	_ajouter_toit(assembleur)
 	_ajouter_plaque(assembleur)
+	if magasin != "":
+		_ajouter_auvents(assembleur)
+		_ajouter_panneau_ouvert(assembleur)
 	var corps := assembleur.instance("Murs")
 	add_child(corps)
 	_ajouter_fermeture()
@@ -327,6 +343,65 @@ func _ajouter_plaque(assembleur: Assembleur) -> void:
 	assembleur.ajouter_forme(poignee, Transform3D(Basis(), Vector3(0.2, 0.75, z_battant + 0.03)), Color(1.0, 0.85, 0.4))
 
 
+## Lot 8 : hauteur du centre du panneau « Ouvert » sur la porte d'un magasin (sous le hublot).
+const Y_OUVERT := 0.98
+## Lot 8 : un auvent au-dessus de chaque fenêtre de la façade : largeur, avancée, hauteur du haut (contre
+## le mur) et du bord avant, nombre de rayures, et rayon des festons qui pendent sous le bord.
+const AUVENT := {"largeur": 1.6, "avancee": 0.62, "haut": 2.06, "bas": 1.8, "rayures": 7, "feston": 0.115}
+
+
+func _z_battant() -> float:
+	return (PROFONDEUR * 0.5 - 0.5 + 0.475) * ECHELLE + 0.012
+
+
+## Lot 8 : les auvents rayés (couleur du magasin et blanc) au-dessus des deux fenêtres de la façade,
+## avec un lambrequin à festons ronds sur le bord avant.
+func _ajouter_auvents(assembleur: Assembleur) -> void:
+	var demi := demi_emprise()
+	var largeur: float = AUVENT["largeur"]
+	var avancee: float = AUVENT["avancee"]
+	var pente := atan2(float(AUVENT["haut"]) - float(AUVENT["bas"]), avancee)
+	var longueur := Vector2(avancee, float(AUVENT["haut"]) - float(AUVENT["bas"])).length()
+	var n: int = AUVENT["rayures"]
+	var blanc := Color(1.0, 0.99, 0.97)
+	var feston := CylinderMesh.new()
+	feston.top_radius = AUVENT["feston"]
+	feston.bottom_radius = AUVENT["feston"]
+	feston.height = 0.02
+	feston.radial_segments = 12
+	feston.rings = 1
+	for x in [-ECHELLE, ECHELLE]:
+		var milieu := Vector3(x, (float(AUVENT["haut"]) + float(AUVENT["bas"])) * 0.5, demi.y + avancee * 0.5)
+		for k in n:
+			var couleur := couleur_auvent if k % 2 == 0 else blanc
+			var rayure := BoxMesh.new()
+			rayure.size = Vector3(largeur / n, 0.03, longueur)
+			var cx: float = x - largeur * 0.5 + (k + 0.5) * largeur / n
+			assembleur.ajouter_forme(rayure, Transform3D(Basis(Vector3.RIGHT, pente), Vector3(cx, milieu.y, milieu.z)), couleur)
+			# Le lambrequin (bande verticale du bord avant) et son feston arrondi.
+			var bande := BoxMesh.new()
+			bande.size = Vector3(largeur / n, 0.13, 0.025)
+			var bord := Vector3(cx, float(AUVENT["bas"]) - 0.06, demi.y + avancee + 0.005)
+			assembleur.ajouter_forme(bande, Transform3D(Basis(), bord), couleur)
+			assembleur.ajouter_forme(feston, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), bord + Vector3(0, -0.065, 0)), couleur)
+		# Deux petites équerres sous l'auvent, de la couleur du bois.
+		for cote in [-1.0, 1.0]:
+			var equerre := BoxMesh.new()
+			equerre.size = Vector3(0.04, 0.04, avancee * 0.9)
+			var p := Vector3(x + cote * (largeur * 0.5 - 0.08), float(AUVENT["bas"]) + 0.05, demi.y + avancee * 0.45)
+			assembleur.ajouter_forme(equerre, Transform3D(Basis(Vector3.RIGHT, pente * 0.5), p), couleur_bois.darkened(0.15))
+
+
+## Lot 8 : la petite planche blanche du panneau « Ouvert », accrochée à la porte (le texte est une étiquette).
+func _ajouter_panneau_ouvert(assembleur: Assembleur) -> void:
+	var planche := BoxMesh.new()
+	planche.size = Vector3(0.58, 0.17, 0.02)
+	assembleur.ajouter_forme(planche, Transform3D(Basis(), Vector3(0.0, Y_OUVERT, _z_battant() + 0.025)), Color(1.0, 0.99, 0.95))
+	var bord := BoxMesh.new()
+	bord.size = Vector3(0.62, 0.21, 0.015)
+	assembleur.ajouter_forme(bord, Transform3D(Basis(), Vector3(0.0, Y_OUVERT, _z_battant() + 0.017)), Color(0.55, 0.78, 0.6))
+
+
 ## Les fenêtres (lot 7 : allumées la nuit) : une transformation par fenêtre, dans le repère de la maison,
 ## juste derrière le mur (le cadre cache le bord), +Z vers dehors, mise à l'échelle d'un carreau un peu
 ## plus grand que l'ouverture.
@@ -400,6 +475,26 @@ func _ajouter_etiquettes() -> void:
 	etiquette_numero.outline_size = 0
 	etiquette_numero.position = Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.1)
 	add_child(etiquette_numero)
+	if magasin != "":
+		# Un magasin n'a pas de numéro : son dessin (robe, fauteuil) sur la plaque, et « Ouvert ».
+		etiquette_numero.visible = false
+		var dessin := Sprite3D.new()
+		dessin.name = "Enseigne"
+		dessin.texture = Icones.texture(ICONES_MAGASINS.get(magasin, "robe"))
+		dessin.modulate = COULEUR_TEXTE
+		dessin.shaded = false
+		dessin.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		dessin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dessin.pixel_size = 0.4 / float(Icones.COTE)
+		dessin.position = Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.1)
+		add_child(dessin)
+		var ouvert := _etiquette("Ouvert", 48, false)
+		ouvert.name = "Ouvert"
+		ouvert.pixel_size = 0.0034
+		ouvert.outline_size = 0
+		ouvert.modulate = Color(0.3, 0.55, 0.38)
+		ouvert.position = Vector3(0.0, Y_OUVERT, _z_battant() + 0.04)
+		add_child(ouvert)
 	# Le nom, toujours face à la caméra, devant le haut de la façade.
 	etiquette_nom = _etiquette(nom, TAILLE_NOM, true)
 	etiquette_nom.name = "Nom"

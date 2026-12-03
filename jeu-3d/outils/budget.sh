@@ -219,6 +219,20 @@ mesurer_monstres() { # nom options...
 }
 mesurer_monstres monstres_seuls pos=0,8 distance=24 tangage=-50 interface=0 images=120
 
+# Lot 8 : les magasins. Dehors (de jour, de nuit avec les vitrines éclairées), dedans (vue d'entrée,
+# avec trois compagnons), devant le miroir magique pendant un essai (deuxième image : la caméra du
+# miroir), devant l'étal du Magasin de meubles et les gradins des gourmandises.
+mesurer devant_boutique_habits 250 300000 pos=-17.5,0 rot=-90 compagnons=fee,lapin,dragon images=60
+mesurer devant_magasin_meubles 250 300000 pos=17.5,0 rot=90 compagnons=mouton,licorne,lapin images=60
+mesurer nuit_devant_magasins 250 300000 nuit=1 pos=-17.5,0 rot=-90 compagnons=fee,lapin,dragon images=120
+for n in 7 8; do
+	mesurer "dedans_magasin_$n" 150 300000 magasin=$n compagnons=fee,lapin,dragon
+done
+mesurer boutique_miroir_essai 150 300000 magasin=7 essayer=fete miroir=1 compagnons=mouton,licorne,lapin
+mesurer boutique_mannequins 150 300000 magasin=7 article=fete compagnons=fee,lapin,dragon
+mesurer magasin_etal_prendre 150 300000 magasin=8 article=meuble:radio prendre=1 compagnons=fee,lapin,dragon
+mesurer magasin_gourmandises 150 300000 magasin=8 article=objet:cupcake compagnons=mouton,licorne,lapin
+
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."
 	exit 1

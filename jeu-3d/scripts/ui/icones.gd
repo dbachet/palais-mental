@@ -6,7 +6,8 @@ extends RefCounted
 ## - Kenney Mobile Controls (CC0, assets/kenney/mobile-controls/) : rouage, coche, croix,
 ##   flèche qui tourne, haut-parleur ;
 ## - dessinées ici, en formes simples (champs de distance, bords lissés) : appareil photo, image,
-##   crayon, globe, livre, échanger, effacer, question ; lune et soleil (lot 7 : « Nuit » / « Jour »).
+##   crayon, globe, livre, échanger, effacer, question ; lune et soleil (lot 7 : « Nuit » / « Jour ») ;
+##   robe et fauteuil (lot 8 : les enseignes des magasins).
 ##
 ##   bouton.icon = Icones.texture("appareil_photo")
 
@@ -17,7 +18,8 @@ const KENNEY := {
 	"actualiser": "res://assets/kenney/mobile-controls/icon_arrow_rotate.png",
 	"son": "res://assets/kenney/mobile-controls/icon_sound.png",
 }
-const DESSINEES := ["appareil_photo", "image", "crayon", "globe", "livre", "echanger", "effacer", "question", "lune", "soleil"]
+const DESSINEES := ["appareil_photo", "image", "crayon", "globe", "livre", "echanger", "effacer", "question", "lune", "soleil",
+		"robe", "fauteuil"]
 ## Pictogramme de chaque type de liste (au lieu de 📖 ✏️ 🌍).
 const PAR_TYPE := {"revision": "livre", "mots": "crayon", "langue": "globe"}
 ## Côté des icônes dessinées, en pixels (comme les icônes Kenney « Large »).
@@ -217,3 +219,28 @@ static func _soleil(p: Vector2) -> float:
 		var u := Vector2(cos(a), sin(a))
 		d = minf(d, _trait(p, c + u * 29, c + u * 40, 8))
 	return d
+
+
+# Robe (lot 8, enseigne de la Boutique d'habits) : un corsage, une taille fine, une jupe évasée et deux
+# petites manches bouffantes.
+static func _robe(p: Vector2) -> float:
+	var corsage := _polygone(p, PackedVector2Array([Vector2(36, 16), Vector2(60, 16), Vector2(56, 44), Vector2(40, 44)]))
+	var jupe := _polygone(p, PackedVector2Array([Vector2(40, 42), Vector2(56, 42), Vector2(78, 82), Vector2(18, 82)]))
+	var ourlet := _ellipse(p, Vector2(48, 82), 30, 6)
+	var manches := minf(_cercle(p, Vector2(31, 22), 8), _cercle(p, Vector2(65, 22), 8))
+	var robe := minf(minf(corsage, jupe), minf(ourlet, manches))
+	# L'encolure, creusée en rond.
+	return maxf(robe, -_cercle(p, Vector2(48, 13), 7))
+
+
+# Fauteuil (lot 8, enseigne du Magasin de meubles) : un dossier arrondi, deux accoudoirs, l'assise et
+# deux petits pieds.
+static func _fauteuil(p: Vector2) -> float:
+	var dossier := _boite(p, 26, 14, 70, 56, 12)
+	var accoudoirs := minf(_boite(p, 12, 40, 30, 74, 8), _boite(p, 66, 40, 84, 74, 8))
+	var assise := _boite(p, 22, 54, 74, 74, 6)
+	var pieds := minf(_boite(p, 18, 72, 28, 86, 3), _boite(p, 68, 72, 78, 86, 3))
+	# Un liseré entre le dossier et l'assise, pour qu'on lise bien la forme.
+	var corps := minf(minf(dossier, accoudoirs), assise)
+	corps = maxf(corps, -_boite(p, 32, 51, 64, 55, 1))
+	return minf(corps, pieds)

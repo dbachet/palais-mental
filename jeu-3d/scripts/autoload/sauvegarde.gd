@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 8 :
+## Schéma 9 :
 ##   {
-##     "schema": 8,
+##     "schema": 9,
 ##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
 ##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -49,7 +49,11 @@ extends Node
 ##         "debloques": ["fee", "lapin"],             CatalogueCompagnons) : espèces débloquées avec
 ##         "choisis": ["lapin", "fee"],               les étoiles, celles qui la suivent (3 au plus,
 ##         "couleurs": { "fee": "lilas" },            dans l'ordre des places), couleur et nom choisis
-##         "noms": { "fee": "Plume" } }               (absents : la première couleur, le nom de départ)
+##         "noms": { "fee": "Plume" } },              (absents : la première couleur, le nom de départ)
+##     "magasin": {                                   lot 8 (schéma 9) : ce qu'elle a pris (gratuitement)
+##         "pris": { "meuble:radio": 2, … } }         au Magasin de meubles pour Ma maison : clé de
+##                                                    Décorer (« offert:id », « meuble:id », « objet:id »)
+##                                                    -> exemplaires en plus (Reglages.MAGASIN_MAX_PAR_OBJET au plus)
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -73,6 +77,8 @@ extends Node
 ## d'autre ne change.
 ## Migration du schéma 7 (compagnons, lot 4 de la feuille de route 2) : « compagnons » est ajoutée,
 ## vide (aucun compagnon débloqué) ; les étoiles gardées restent à elle. Rien d'autre ne change.
+## Migration du schéma 8 (magasins, lot 8 de la feuille de route 2) : « magasin » est ajoutée, vide
+## (rien de pris au magasin) ; rien d'autre ne change.
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -84,7 +90,7 @@ signal tenue_changee
 ## Émis quand les compagnons changent (débloqués, choisis, couleur, nom) : la suite se refait.
 signal compagnons_changes
 
-const SCHEMA := 8
+const SCHEMA := 9
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -123,7 +129,8 @@ static func vide() -> Dictionary:
 			"debit_voix": DEBIT_VOIX_DEFAUT, "voix": {}}, "listes": {},
 			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
 			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0},
-			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}}}
+			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}},
+			"magasin": {"pris": {}}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -222,7 +229,21 @@ func _adopter(lu: Dictionary) -> void:
 			"gagne": maxi(0, int(gagne))}
 	# Schéma 8 (lot 4) : les compagnons (absents avant : aucun).
 	donnees["compagnons"] = compagnons_propres(lu.get("compagnons"))
+	# Schéma 9 (lot 8) : ce qui a été pris au Magasin de meubles (absent avant : rien).
+	donnees["magasin"] = magasin_propre(lu.get("magasin"))
 	donnees["schema"] = SCHEMA
+
+
+## Ce qui a été pris au magasin, relu proprement : { "pris": { clé: nombre entre 1 et
+## Reglages.MAGASIN_MAX_PAR_OBJET } } ; une clé mal formée ou un nombre nul est oublié.
+static func magasin_propre(brut: Variant) -> Dictionary:
+	var pris := _dico(_dico(brut).get("pris"))
+	var propre := {}
+	for cle: String in pris:
+		var n := clampi(int(pris[cle]) if (pris[cle] is int or pris[cle] is float) else 0, 0, Reglages.MAGASIN_MAX_PAR_OBJET)
+		if n > 0 and cle.contains(":"):
+			propre[cle] = n
+	return {"pris": propre}
 
 
 ## Les compagnons relus proprement : des chaînes, sans doublon ; « choisis » seulement parmi les
@@ -372,6 +393,21 @@ func garder_temps_jeu(t: Dictionary) -> void:
 
 
 # --- Sac et meubles ---------------------------------------------------------------------
+
+## Lot 8 : les exemplaires de `cle` (clé de Décorer) pris au Magasin de meubles.
+func pris_au_magasin(cle: String) -> int:
+	return int(donnees["magasin"]["pris"].get(cle, 0))
+
+
+## Lot 8 : prend un exemplaire de `cle` au magasin (gratuit : aucune étoile n'est dépensée). Faux, sans
+## rien écrire, quand elle en a déjà pris Reglages.MAGASIN_MAX_PAR_OBJET.
+func prendre_au_magasin(cle: String) -> bool:
+	if pris_au_magasin(cle) >= Reglages.MAGASIN_MAX_PAR_OBJET:
+		return false
+	donnees["magasin"]["pris"][cle] = pris_au_magasin(cle) + 1
+	enregistrer()
+	return true
+
 
 func quantite(objet: String) -> int:
 	return int(donnees["sac"].get(objet, 0))

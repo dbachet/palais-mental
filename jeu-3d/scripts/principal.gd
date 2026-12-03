@@ -62,6 +62,11 @@ extends Node3D
 ## CycleJour). Les maisons ne changent pas. La nuit, près d'un petit monstre gentil, le gros bouton
 ## propose « Dire bonjour », puis « Jouer à cache-cache », puis « Trouvé ! » (MonstresNuit) ; les
 ## compagnons brillent doucement dehors.
+##
+## Les magasins (lot 8 de la feuille de route 2, demande de l'enfant : « magasins ») : les maisons 7
+## (Boutique d'habits) et 8 (Magasin de meubles) ; on y entre comme dans une maison, et Boutique (scripts/jeu/boutique.gd) y ajoute
+## ce qu'on choisit. Le gros bouton propose « Essayer », « Garder » ou « Prendre » près d'un article ;
+## « Remettre ma tenue » (au-dessus) pendant un essai. Tout est gratuit : aucune étoile n'est dépensée.
 
 signal lieu_change(numero: int)
 
@@ -134,6 +139,9 @@ var bouton_decorer: Button
 var bouton_temps: Button
 ## Lot 7 : « Nuit » / « Jour », dehors.
 var bouton_nuit: Button
+## Lot 8 : le magasin où elle est (null ailleurs), et « Remettre ma tenue » pendant un essai.
+var magasin: Boutique
+var bouton_remettre: Button
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
@@ -280,6 +288,18 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		actions_maison = ActionsMaison.creer_maison(interieur, joueuse)
 		if actions_maison:
 			interieur.add_child(actions_maison)
+	magasin = Boutique.creer(interieur)
+	if magasin:
+		magasin.joueuse = joueuse
+		magasin.modele = joueuse.get_node_or_null("Modele") as ModelePersonnage
+		interieur.add_child(magasin)
+		if magasin.miroir:
+			magasin.miroir.joueuse = joueuse
+		if magasin.vendeuse:
+			magasin.vendeuse.joueuse = joueuse
+		magasin.essai_change.connect(func(_id: String) -> void: _mettre_a_jour_boutons(true))
+		# Les mannequins s'habillent pendant que l'écran est noir (la première fois : deux images).
+		await magasin.preparer()
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.point_entree, interieur.regard_entree)
 	_regler_camera(CAMERA_DEDANS)
@@ -300,6 +320,8 @@ func sortir(vers_place := false) -> void:
 	en_transition = true
 	if meubler.est_ouvert():
 		meubler.fermer()
+	if magasin:
+		magasin.quitter()
 	Sons.jouer("sortir")
 	await _fondre(1.0)
 	var numero := maison_actuelle
@@ -312,6 +334,7 @@ func sortir(vers_place := false) -> void:
 	ma_maison = null
 	compagnons.ma_maison = null
 	actions_maison = null
+	magasin = null
 	_atelier_seul = false
 	mode_maison = ""
 	compteur_vus.visible = false
@@ -420,6 +443,12 @@ func cible_proche() -> Dictionary:
 	if not c.is_empty() and c["distance"] < distance:
 		cible = {"type": c["type"], "valeur": c["indice"]}
 		distance = c["distance"]
+	# Lot 8 : dans un magasin, l'article le plus proche (« Essayer », « Garder », « Prendre »).
+	if magasin:
+		var g := magasin.cible_proche(joueuse.global_position, joueuse.global_basis.z)
+		if not g.is_empty() and g["distance"] < distance:
+			cible = {"type": "magasin", "valeur": g["indice"], "texte": g["texte"]}
+			distance = g["distance"]
 	var actions := actions_en_cours()
 	if actions:
 		var u := actions.cible_proche(joueuse.global_position)
@@ -472,12 +501,13 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre":
+		"utiliser", "animal", "monstre", "magasin":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 	bouton_decorer.visible = ma_maison != null and not get_tree().paused
 	bouton_temps.visible = ma_maison != null and not get_tree().paused
+	bouton_remettre.visible = magasin != null and magasin.essai != "" and not get_tree().paused
 	_afficher_temps()
 	_afficher_bouton_nuit()
 
@@ -502,6 +532,32 @@ func _action() -> void:
 			caresser(_cible["valeur"])
 		"monstre":
 			parler_monstre(_cible["valeur"])
+		"magasin":
+			agir_magasin(_cible["valeur"])
+
+
+## Lot 8 : « Essayer », « Garder » ou « Prendre » l'article `k` du magasin (-1 : « Garder » devant le
+## miroir). Après « Essayer », la caméra passe doucement devant elle pour qu'elle voie sa tenue.
+func agir_magasin(k: int) -> bool:
+	if magasin == null or en_transition:
+		return false
+	var essai_avant := magasin.essai
+	var fait := magasin.agir(k)
+	if fait and magasin.essai != "" and magasin.essai != essai_avant:
+		var depart := camera.lacet
+		var face := joueuse.rotation.y
+		var t := create_tween()
+		t.tween_method(func(u: float) -> void: camera.lacet = lerp_angle(depart, face, u), 0.0, 1.0, 0.9) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## Lot 8 : « Remettre ma tenue » : la tenue essayée est enlevée, la tenue gardée revient.
+func remettre_tenue() -> void:
+	if magasin:
+		magasin.remettre()
+	_mettre_a_jour_boutons(true)
 
 
 ## Lot 6 : caresse (ou nourrit) l'animal `k` du village ; elle se tourne vers lui et tend la main.
@@ -569,6 +625,7 @@ func figer(oui: bool) -> void:
 		bouton_action.visible = false
 		bouton_sortir.visible = false
 		bouton_tableau.visible = false
+		bouton_remettre.visible = false
 		bouton_decorer.visible = false
 		bouton_temps.visible = false
 	else:
@@ -811,6 +868,8 @@ func cibles_actives() -> Array:
 		cibles = cibles + [{"type": "atelier", "indice": 0, "position": interieur.miroir + Vector3(0, 0.95, 0)}]
 	if actions_maison:
 		cibles = cibles + actions_maison.cibles()
+	if magasin:
+		cibles = cibles + magasin.cibles()
 	for c: Dictionary in cibles:
 		c["position"] = interieur.global_transform * (c["position"] as Vector3)
 	return cibles
@@ -871,6 +930,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				caresser(choisie["indice"])
 			"monstre":
 				parler_monstre(choisie["indice"])
+			"magasin":
+				agir_magasin(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -949,6 +1010,20 @@ func _creer_interface() -> void:
 			regarder_tableau(_tableau))
 	bouton_tableau.visible = false
 	interface.add_child(bouton_tableau)
+	# Lot 8 : « Remettre ma tenue », à la même place (jamais en même temps qu'un tableau : pas de
+	# tableau dans les magasins).
+	bouton_remettre = _gros_bouton("Remettre ma tenue", 30)
+	bouton_remettre.name = "BoutonRemettre"
+	bouton_remettre.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bouton_remettre.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bouton_remettre.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_remettre.offset_left = -220
+	bouton_remettre.offset_right = 220
+	bouton_remettre.offset_bottom = -40 - 120 - 18
+	bouton_remettre.offset_top = -40 - 120 - 18 - 92
+	bouton_remettre.pressed.connect(remettre_tenue)
+	bouton_remettre.visible = false
+	interface.add_child(bouton_remettre)
 	bouton_sortir = _gros_bouton("Sortir", 34)
 	bouton_sortir.name = "BoutonSortir"
 	bouton_sortir.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

@@ -6,7 +6,8 @@ extends Node3D
 ##   de la section [meubler] de maison_6.cfg et tous les meubles de Recompenses.MEUBLES) et chaque
 ##   gourmandise du Food Kit est à elle en Reglages.EXEMPLAIRES_GRATUITS exemplaires ; un meuble
 ##   gagné à un niveau (Sauvegarde.meubles) ou un objet vu en Apprendre ou dans un coffre rare
-##   (Sauvegarde.sac) en ajoute un de plus : la récompense reste visible. On ne pose pas plus
+##   (Sauvegarde.sac) en ajoute un de plus : la récompense reste visible. Lot 8 : chaque exemplaire
+##   pris au Magasin de meubles (Sauvegarde.pris_au_magasin()) en ajoute un aussi. On ne pose pas plus
 ##   d'exemplaires qu'on en a.
 ## - Une case porte un seul objet au sol. Les cases prises par un meuble fixe, le miroir et la place
 ##   de l'atelier devant lui, la porte et l'entrée ne sont jamais proposées au sol.
@@ -329,17 +330,18 @@ static func decouper(cle: String) -> PackedStringArray:
 	return morceaux if morceaux.size() == 2 else PackedStringArray(["", cle])
 
 
-## Combien elle en a en tout.
+## Combien elle en a en tout (lot 8 : plus ce qu'elle a pris au Magasin de meubles).
 func total(cle: String) -> int:
 	var gi := decouper(cle)
+	var n := 0
 	match gi[0]:
 		"offert":
-			return Reglages.EXEMPLAIRES_GRATUITS if offerts.has(gi[1]) else 0
+			n = Reglages.EXEMPLAIRES_GRATUITS if offerts.has(gi[1]) else 0
 		"meuble":
-			return Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.nombre_meubles(gi[1]) if Recompenses.MEUBLES.has(gi[1]) else 0
+			n = Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.nombre_meubles(gi[1]) if Recompenses.MEUBLES.has(gi[1]) else 0
 		"objet":
-			return Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.quantite(gi[1]) if ObjetsATrouver.NOMS.has(gi[1]) else 0
-	return 0
+			n = Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.quantite(gi[1]) if ObjetsATrouver.NOMS.has(gi[1]) else 0
+	return n + Sauvegarde.pris_au_magasin(cle) if n > 0 else 0
 
 
 ## Combien sont posés.
@@ -358,8 +360,23 @@ func disponibles(cle: String) -> int:
 ## Tout ce qu'elle a (tout est gratuit) : [{ cle, nom, total, libres }], les meubles de la maison
 ## (offerts), puis les autres meubles, puis les gourmandises.
 func inventaire() -> Array[Dictionary]:
+	var liste: Array[Dictionary] = []
+	for cle in toutes_les_cles(offerts):
+		liste.append({"cle": cle, "nom": nom(cle), "total": total(cle), "libres": disponibles(cle)})
+	return liste
+
+
+## Les clés de tout ce qu'on peut poser, dans l'ordre de Décorer : les meubles offerts (`offerts` ;
+## vide : ceux de la section [meubler] de Ma maison), les autres meubles, puis les gourmandises.
+## Le Magasin de meubles (lot 8) propose exactement ces objets.
+static func toutes_les_cles(offerts_lus: PackedStringArray = PackedStringArray()) -> Array[String]:
+	var ids := offerts_lus
+	if ids.is_empty():
+		var cfg := ConfigFile.new()
+		cfg.load(Interieur.chemin_config(6))
+		ids = PackedStringArray(cfg.get_value("meubler", "offerts", []))
 	var cles: Array[String] = []
-	for id in offerts:
+	for id in ids:
 		cles.append("offert:" + id)
 	var meubles := Recompenses.MEUBLES.keys()
 	meubles.sort()
@@ -367,10 +384,7 @@ func inventaire() -> Array[Dictionary]:
 		cles.append("meuble:" + id)
 	for id: String in ObjetsATrouver.catalogue():
 		cles.append("objet:" + id)
-	var liste: Array[Dictionary] = []
-	for cle in cles:
-		liste.append({"cle": cle, "nom": nom(cle), "total": total(cle), "libres": disponibles(cle)})
-	return liste
+	return cles
 
 
 static func nom(cle: String) -> String:

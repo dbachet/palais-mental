@@ -159,7 +159,7 @@ func test_jour_et_nuit_au_bouton() -> void:
 
 
 ## Jamais trop sombre : une surface blanche reçoit la nuit plus de 40 % de la lumière du jour ; le ciel
-## n'est jamais noir ; les lumières de la nuit sont là (8 lanternes, 30 fenêtres, des étoiles, des
+## n'est jamais noir ; les lumières de la nuit sont là (8 lanternes, 40 fenêtres, des étoiles, des
 ## lucioles), en peu d'appels de dessin et sans aucune lumière du moteur.
 func test_la_nuit_reste_lisible() -> void:
 	await _preparer()
@@ -171,7 +171,7 @@ func test_la_nuit_reste_lisible() -> void:
 		verifier(CycleJour.teinte(nom, 1.0).get_luminance() > 0.15, "ciel de nuit pas noir (%s)" % nom)
 	var d := _village.decor_nuit
 	verifier(d.compter("Verres") == _village.lanternes.size() and _village.lanternes.size() == 8, "8 lanternes allumées")
-	verifier(d.compter("Fenetres") == 30, "30 fenêtres éclairées (%d)" % d.compter("Fenetres"))
+	verifier(d.compter("Fenetres") == 40, "40 fenêtres éclairées (%d)" % d.compter("Fenetres"))
 	verifier(d.compter("Etoiles") >= 150 and d.compter("Lucioles") >= 30, "des étoiles et des lucioles")
 	var dessins := d.find_children("*", "GeometryInstance3D", true, false)
 	verifier(dessins.size() <= 7, "7 appels de dessin au plus pour tout le décor de la nuit (%d)" % dessins.size())
@@ -312,7 +312,16 @@ func test_cache_cache_il_revient_seul() -> void:
 	await _poser_joueuse(_pres_de(m), m.promeneur.position)
 	m.salue = true
 	verifier(_monstres.jouer(2), "il part se cacher")
-	await _vivre(MonstresNuit.DUREE_CACHE_MAX + 2.0)
+	var attente := 0.0
+	while not m.dans_sa_cachette() and attente < 20.0:
+		await _vivre(1.0)
+		attente += 1.0
+	verifier(m.dans_sa_cachette(), "il est dans sa cachette")
+	# Elle le cherche par là (à 5 m), sans le trouver : sa cachette dépend du hasard et peut être loin.
+	var cache_ici := m.promeneur.position
+	var pres := Vector2(_joueuse.global_position.x, _joueuse.global_position.z)
+	await _poser_joueuse(_monstres.carte.plus_proche_libre(cache_ici + (pres - cache_ici).normalized() * 5.0), cache_ici)
+	await _vivre(MonstresNuit.DUREE_CACHE_MAX + 2.0 - attente)
 	verifier(not m.cache, "il n'est plus caché")
 	verifier(m.promeneur.etat == "suit", "il revient vers elle")
 	await _vivre(4.0)
@@ -459,7 +468,7 @@ func test_la_nuit_est_gardee() -> void:
 	_principal.basculer_nuit()
 	Sauvegarde.enregistrer()
 	var lu = SauvegardeScript.lire_fichier(fichier)
-	verifier(lu is Dictionary and lu["reglages"]["nuit"] == true and int(lu["schema"]) == 8, "« nuit » écrit dans les réglages, schéma 8")
+	verifier(lu is Dictionary and lu["reglages"]["nuit"] == true and int(lu["schema"]) == Sauvegarde.SCHEMA, "« nuit » écrit dans les réglages, schéma actuel")
 	_principal.queue_free()
 	await get_tree().process_frame
 	await _preparer([], fichier)
@@ -474,7 +483,7 @@ func test_la_nuit_est_gardee() -> void:
 	f.close()
 	await _preparer([], ancien)
 	verifier(not _cycle.est_nuit() and Sauvegarde.etoiles() == 5, "ancienne sauvegarde : le jour, étoiles gardées")
-	verifier(Sauvegarde.SCHEMA == 8, "même schéma de sauvegarde (8)")
+	verifier(Sauvegarde.SCHEMA >= 8, "pas de nouveau schéma pour ce lot (8, puis 9 avec les magasins)")
 	_remettre()
 
 

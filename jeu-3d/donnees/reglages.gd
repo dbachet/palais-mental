@@ -138,3 +138,6 @@ const TEMPS_JEU_ECRITURE_SECONDES := 5
 ## Décorer : exemplaires de chaque meuble et de chaque gourmandise, à elle d'emblée (un meuble gagné
 ## à un niveau ou un objet trouvé en ajoute un).
 const EXEMPLAIRES_GRATUITS := 3
+## Lot 8 (magasins) : au Magasin de meubles, elle prend gratuitement un exemplaire de plus de chaque
+## meuble ou gourmandise, jusqu'à ce nombre par objet (pour que Décorer reste lisible).
+const MAGASIN_MAX_PAR_OBJET := 6

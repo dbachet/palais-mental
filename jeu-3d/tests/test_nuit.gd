@@ -159,7 +159,7 @@ func test_jour_et_nuit_au_bouton() -> void:
 
 
 ## Jamais trop sombre : une surface blanche reçoit la nuit plus de 40 % de la lumière du jour ; le ciel
-## n'est jamais noir ; les lumières de la nuit sont là (8 lanternes, 40 fenêtres, des étoiles, des
+## n'est jamais noir ; les lumières de la nuit sont là (8 lanternes, 45 fenêtres, des étoiles, des
 ## lucioles), en peu d'appels de dessin et sans aucune lumière du moteur.
 func test_la_nuit_reste_lisible() -> void:
 	await _preparer()
@@ -171,7 +171,7 @@ func test_la_nuit_reste_lisible() -> void:
 		verifier(CycleJour.teinte(nom, 1.0).get_luminance() > 0.15, "ciel de nuit pas noir (%s)" % nom)
 	var d := _village.decor_nuit
 	verifier(d.compter("Verres") == _village.lanternes.size() and _village.lanternes.size() == 8, "8 lanternes allumées")
-	verifier(d.compter("Fenetres") == 40, "40 fenêtres éclairées (%d)" % d.compter("Fenetres"))
+	verifier(d.compter("Fenetres") == 45, "45 fenêtres éclairées, l'école comprise (%d)" % d.compter("Fenetres"))
 	verifier(d.compter("Etoiles") >= 150 and d.compter("Lucioles") >= 30, "des étoiles et des lucioles")
 	var dessins := d.find_children("*", "GeometryInstance3D", true, false)
 	verifier(dessins.size() <= 7, "7 appels de dessin au plus pour tout le décor de la nuit (%d)" % dessins.size())

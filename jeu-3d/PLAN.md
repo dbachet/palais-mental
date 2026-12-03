@@ -344,7 +344,7 @@ Un lot à la fois (un agent), nouvelle version iPad à la fin de chaque lot. Tai
 9. **Enfants avec qui jouer (G)** : aire de jeux avec balançoire et toboggan, quelques enfants qui jouent. **Fait** (Journal, « Aire de jeux et enfants »).
 10. **Piscine municipale (G)** : nouveau lieu, enfants qui jouent au ballon et plongent. **Fait** (Journal, « Piscine municipale »).
 11. **Promenade en montagne avec feu de camp (G)** : nouveau lieu, dormir près du feu. **Fait** (Journal, « Montagne et feu de camp »).
-12. **École avec une prof et une enquête (G)** : à préciser avec Damien (quelle enquête ? liée aux listes de révision ?).
+12. **École avec une prof et une enquête (G)** (demande de l'enfant) : une école dans le village, une classe avec une maîtresse et des élèves, et l'enquête « Le mystère de la mascotte » : retrouver Noisette, le hamster de la classe, en suivant 4 indices qui brillent ; chaque indice pose une question d'une de ses listes (les règles de l'Interrogation), toute réponse fait avancer, jamais d'échec ni de chronomètre. **Fait** (Journal, « École et enquête »).
 13. **Sac à dos, valise, cuisine et salle de bain (G)** (demande de l'enfant : « ajouter des objets pour salle de bain, cuisine, ajouter la possibilité de mettre des choses dans un sac à dos et une valise ») : de nouveaux objets de Décorer rangés par onglets, leurs actions (se laver les mains, cuisiner, ouvrir le frigo, prendre un bain, une douche), et deux bagages gratuits à remplir et vider où l'on veut. **Fait** (Journal, « Sac à dos, valise, cuisine et salle de bain »).
 
 ## 9. Reprendre le travail
@@ -932,3 +932,41 @@ Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / 
 - **Reste (iPad)** :
   - l'avis de l'enfant (la valise qui suit, le panneau, le bain) ;
   - les images/s sur la place avec sac, valise et trois compagnons.
+
+### École et enquête (lot 12 de la feuille de route 2, demande de l'enfant : « école avec une prof et une enquête »)
+
+- **L'école dans le village** (maison 11, `[maison_11]` de village.cfg, `ecole=true`) :
+  - au sud-ouest, au bout d'un nouveau chemin depuis la place ; murs abricot, toit bleu, un clocheton sur le faîte (`MaisonExterieure._ajouter_clocheton`), une cloche sur la plaque ;
+  - un panneau « École » au bord du chemin (`Village._construire_panneau_ecole`) ;
+  - ouverte de jour comme de nuit (fenêtres éclairées), on entre tout de suite (pas de choix de liste : l'école n'a pas de liste à elle). Quelques décors du coin ont été déplacés.
+- **La classe** (`donnees/maisons/maison_11.cfg`, section `[ecole]` ; `Ecole`, `scripts/jeu/ecole.gd`) :
+  - quatre tables d'élèves face au tableau, le bureau de la maîtresse, des bibliothèques, un coin lecture, des plantes ;
+  - le tableau noir écrit à la craie (« Bonjour la classe ! », puis « Où est Noisette ? » pendant une enquête, avec un hamster dessiné), la frise de l'alphabet, une carte du monde dessinée par code ;
+  - le panier de Noisette, vide tant qu'elle se cache ;
+  - la maîtresse (une `Vendeuse` plus grande, lunettes, voix et bulle) et trois élèves assis (Emma, Yanis, Chloé) qui disent « Bonjour ! », « Bonne chance ! », « Bravo ! ».
+- **L'enquête « Le mystère de la mascotte »** (règles : `Enquete`, `scripts/jeu/enquete.gd` ; réglages : `donnees/enquete.cfg`) :
+  - « Parler à la maîtresse » : elle explique en trois phrases, une à la fois (« Écouter », « Suite » ; `CarteEnquete`, en bas de l'écran, la classe visible au-dessus). Puis « Avec quelle liste ? » : un gros bouton par liste rangée (son dessin, son nom), « Pas maintenant ». Sans liste : « Demande à un parent… », « D'accord » ;
+  - 4 indices : le premier au panier, dans la classe, puis trois lieux du village tirés parmi 10 (fontaine, mare, aire de jeux, jardin, magasins, portails, grand arbre, poules), loin les uns des autres et dans l'ordre du plus court chemin. Chaque indice brille (un petit objet, des étincelles, un point doré) ;
+  - « Regarder l'indice » : une question de la liste dans la carte de l'Interrogation (`CarteRappel`, en-tête « Indice 2 sur 4 ») avec ses règles : « Je savais » / « À revoir » pour une révision, la dictée (mots, langue) avec ses cases et son clavier. Toute réponse fait avancer ; une réponse fausse montre la bonne (le mot écrit et animé), comme en Interrogation ;
+  - puis le dessin de l'indice (graines de tournesol, traces de pattes, noisette grignotée) et une phrase dite qui mène au lieu suivant (« Elles vont vers la mare. »), « Continuer » ;
+  - le guide (`PanneauEnquete`, en haut au milieu, jamais de long texte) : les ronds des indices (trouvés, celui qu'on cherche, à venir, Noisette au bout), une grosse flèche qui tourne avec la caméra et le nom court du lieu (« La mare », « École », « Dehors ») ; près de l'indice, la flèche devient une loupe ;
+  - le dernier indice mène à la cachette de l'histoire, où Noisette dort (plus grosse qu'un vrai hamster pour qu'on la voie dans l'herbe). « Réveiller Noisette » : elle saute de joie (« Noisette ! Te voilà ! »), puis on se retrouve dans la classe : Noisette dans son panier, la maîtresse remercie, les élèves applaudissent ; « Bravo, détective ! » ;
+  - **récompenses** : les étoiles comme en Interrogation (dictée : à chaque mot juste ; révision : les 5 étoiles d'une Interrogation à la fin ; coffre rare si la liste devient Ninja), +5 min de jeu (`TempsJeu.gagner_seance()`), et la première fois le badge de détective (montré dans le panneau de fin) ;
+  - **rejouer** : 3 histoires (le bac à sable, les canards, les fleurs), chacune avec son intro et sa cachette ; la suivante n'est jamais la même histoire ni les mêmes lieux du village (`derniers_lieux` de la sauvegarde) ; les questions et la suite des dessins sont tirées au hasard ;
+  - **jamais bloquée** : « Pas maintenant », « Plus tard » devant une question (l'indice attend), sortir ou entrer ailleurs (le guide montre « École » ou « Dehors »), et auprès de la maîtresse « Continuer l'enquête » ou « Arrêter l'enquête » (ce qui a été gagné reste).
+- Accessibilité (TDAH, dysgraphie, double tâche) : une seule chose à la fois, chaque phrase dite à voix haute (« Écouter » la redit), boutons de 96 px, rien à écrire hors de la dictée de la liste, aucun chronomètre, jamais de son d'échec.
+- **Sauvegarde, schéma 11** : `enquetes` (`finies`, `derniers_lieux`), relue proprement (`Sauvegarde.enquetes_propres`) ; une sauvegarde du schéma 10 est migrée (aucune enquête). **Une enquête en cours n'est pas sauvegardée** : en quittant l'app, elle est perdue (ce qui a été gagné en route, étoiles et progression de la liste, est gardé) ; on en recommence une auprès de la maîtresse.
+- Code partagé : `SeRappeler.mot_de`, `motif_de` et `noter` (statiques) servent à l'Interrogation et à l'enquête ; `CarteRappel.ouvrir_rappel(…, entete)`.
+- Nouveaux dessins (`Icones`) : cloche, loupe, patte, graine, noisette, hamster, badge, flèche ; un hamster (`ModelesAnimaux._hamster`, espèce « hamster » d'`Animal`). Aucun nouvel asset ni son (coucou, trouve, niveau, etoiles).
+- Outils : `outils/capture_ecole.gd` (`ecole=classe|intro|choix|question|indice|guide|noisette|reveil|merci|fin`, `liste`, `repondre`, `saisie`, `valider`, `revele`, `recul`, `cote`, `apres`) ; `budget.sh` : devant l'école (jour, nuit), la classe (vue d'entrée avec trois compagnons, devant la maîtresse), la question au panier, le guide devant un indice du village, Noisette endormie, la fin dans la classe.
+- Mesures (Compatibility) : devant l'école 103 appels / 142 258 primitives (nuit 109 / 147 664) ; classe vue d'entrée avec trois compagnons 89 / 86 255 ; devant la maîtresse 68 / 89 393 ; question au panier (révision) 59 / 80 745 ; guide 88 / 120 934 ; Noisette endormie 117 à 130 / 159 908 à 186 948 (selon l'histoire) ; fin 58 / 78 981.
+- Tests : `tests/test_ecole.gd` (11) : l'école dans le village (ouverte, panneau, chemin, porte de jour et de nuit), la classe (tableau, maîtresse, élèves, panier vide), une enquête avec chaque sorte de liste (révision, mots, langue : premier indice au panier, guide, carte de la question, dictée ou non), l'enquête jusqu'au bout avec une réponse fausse (étoiles, phrases vers le lieu suivant, « Réveiller Noisette », retour à l'école, +5 min, badge, sauvegarde), la révision (+5 étoiles à la fin), 8 enquêtes de suite (jamais la même histoire ni un même lieu deux fois de suite), les lieux libres (dans le village, hors de la mare et des obstacles), jamais bloquée (« Pas maintenant », « Plus tard », sortir, une autre maison, « Continuer l'enquête », « Arrêter l'enquête », recommencer), sans liste, gros boutons, schéma 11 (migration, nettoyage). Mis à jour : `test_village` (9 maisons), `test_nuit` (45 fenêtres), `test_sac_a_dos` (schéma actuel). `./outils/tests.sh` : TOUT EST VERT (290 tests) ; `./outils/budget.sh` : BUDGET RESPECTÉ.
+- Captures relues : `build/captures/l12/*.png` (copiées dans les fichiers du projet, `jeu-3d/lot12/`).
+- **Écarts** :
+  - une enquête en cours est perdue en quittant l'app (voir la sauvegarde) ;
+  - pendant une dictée dans la classe, l'image compte 174 appels de dessin (le clavier de la dictée en fait à lui seul environ 95, en 2D, comme dans les maisons 2 et 3 où l'on atteint 144) : au-dessus des 150 du dedans ; `budget.sh` mesure la question d'une révision ;
+  - le badge n'est montré que dans le panneau de fin (pas d'accessoire à porter) ;
+  - la maîtresse ne marche pas ; Noisette ne suit pas la joueuse jusqu'à l'école (on s'y retrouve directement).
+- **Reste (iPad)** :
+  - l'avis de l'enfant (longueur de l'enquête, phrases de la maîtresse, flèche du guide) ;
+  - les images/s dans la classe pendant une dictée.

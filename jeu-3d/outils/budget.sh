@@ -30,7 +30,10 @@
 #   étoiles, lucioles), une guimauve et le belvédère, avec trois compagnons, dans les limites du dehors ;
 #   le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») : Ma maison avec sa
 #   cuisine et sa salle de bain (dans le bain, sous la douche), elle avec ses deux bagages et trois
-#   compagnons, des objets sortis dans le village, et l'annexe du Magasin de meubles.
+#   compagnons, des objets sortis dans le village, et l'annexe du Magasin de meubles ;
+#   l'école (lot 12) : devant elle (jour et nuit), la classe, et l'enquête (la question au panier, le guide
+#   devant un indice qui brille, Noisette endormie, la fin dans la classe), dans les limites du dehors et
+#   du dedans.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -308,6 +311,22 @@ mesurer ma_maison_bain_mousse 150 300000 amenager=1 utiliser=bain apres=1.5 face
 mesurer ma_maison_douche 150 300000 amenager=1 utiliser=douche apres=1.5 face=160 porter=sac,valise compagnons=mouton,licorne,lapin
 mesurer village_objets_dehors 250 300000 porter=sac,valise contenu=8 dehors=4 compagnons=fee,lapin,dragon
 mesurer place_nord_sac_valise 250 300000 porter=sac,valise compagnons=mouton,licorne,lapin
+unset CAPTURE
+
+# Lot 12 : l'école et l'enquête « Le mystère de la mascotte ». Devant l'école (de jour, et la nuit), dans la
+# classe (vue d'entrée avec trois compagnons, devant la maîtresse), et pendant l'enquête
+# (outils/capture_ecole.gd) : la question au panier (une révision ; la dictée ajoute le clavier, 2D, comme
+# dans les maisons 2 et 3), le guide dans le village devant un indice qui brille,
+# Noisette endormie, et la fin dans la classe (Noisette dans son panier, élèves, panneau de fin).
+mesurer devant_ecole 250 300000 pos=-15.5,15.5 rot=-45 compagnons=fee,lapin,dragon images=60
+mesurer nuit_devant_ecole 250 300000 nuit=1 pos=-15.5,15.5 rot=-45 compagnons=mouton,licorne,lapin images=120
+mesurer dedans_ecole 150 300000 entrer=11 compagnons=fee,lapin,dragon
+export CAPTURE=capture_ecole.gd
+mesurer ecole_classe 150 300000 ecole=classe
+mesurer ecole_question 150 300000 ecole=question liste=1
+mesurer enquete_guide 250 300000 ecole=guide liste=1
+mesurer enquete_noisette 250 300000 ecole=noisette liste=2
+mesurer enquete_fin 150 300000 ecole=fin liste=1
 unset CAPTURE
 mesurer magasin_annexe 150 300000 magasin=8 article=deco:kitchenStove compagnons=fee,lapin,dragon
 mesurer magasin_annexe_bain 150 300000 magasin=8 article=deco:shower compagnons=mouton,licorne,lapin

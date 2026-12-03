@@ -171,6 +171,7 @@ func _ready() -> void:
 	_construire_sol()
 	_construire_place_et_chemins()
 	_construire_maisons()
+	_construire_panneau_ecole()
 	_construire_aire_de_jeux()
 	_construire_vegetation()
 	_construire_objets_de_ville()
@@ -191,7 +192,7 @@ func _ready() -> void:
 ## Chaque maison qui a une liste affiche son nom et son type ; les autres sont « bientôt ».
 func appliquer_listes() -> void:
 	for m in maisons:
-		if m.perso or m.magasin != "":
+		if m.perso or m.magasin != "" or m.ecole:
 			continue
 		var liste = Listes.liste_de_maison(m.numero)
 		if liste == null:
@@ -560,6 +561,40 @@ func _construire_maisons() -> void:
 			var p := m.transform * Vector3(cote_porte * 2.0, 0.0, MaisonExterieure.demi_emprise().y + 0.75)
 			_massif(Vector2(p.x, p.z), 0.6, 4)
 	maisons.sort_custom(func(a: MaisonExterieure, b: MaisonExterieure) -> bool: return a.numero < b.numero)
+
+
+## Lot 12 : le panneau « École » au bord du chemin de l'école ([ecole] de village.cfg), comme celui de
+## l'aire de jeux : un poteau, une planche crème bordée de bleu, le mot écrit dessus.
+func _construire_panneau_ecole() -> void:
+	if not _cfg.has_section("ecole"):
+		return
+	var p: Vector2 = _cfg.get_value("ecole", "panneau", Vector2.ZERO)
+	var base := Basis(Vector3.UP, deg_to_rad(float(_cfg.get_value("ecole", "angle_panneau", 0.0))))
+	var poteau := CylinderMesh.new()
+	poteau.top_radius = 0.045
+	poteau.bottom_radius = 0.045
+	poteau.height = 1.3
+	poteau.radial_segments = 8
+	poteau.rings = 1
+	_decor_ville.ajouter_forme(poteau, Transform3D(Basis(), Vector3(p.x, 0.65, p.y)), Color(0.96, 0.82, 0.62))
+	var cadre := BoxMesh.new()
+	cadre.size = Vector3(1.0, 0.42, 0.05)
+	_decor_ville.ajouter_forme(cadre, Transform3D(base, Vector3(p.x, 1.2, p.y)), Color(0.5, 0.66, 0.92))
+	var planche := BoxMesh.new()
+	planche.size = Vector3(0.9, 0.32, 0.07)
+	_decor_ville.ajouter_forme(planche, Transform3D(base, Vector3(p.x, 1.2, p.y)), Color(1.0, 0.97, 0.9))
+	var texte := Label3D.new()
+	texte.name = "PanneauEcole"
+	texte.text = "École"
+	texte.font_size = 56
+	texte.pixel_size = 0.0045
+	texte.modulate = Color(0.36, 0.3, 0.55)
+	texte.outline_size = 0
+	texte.transform = Transform3D(base, Vector3(p.x, 1.2, p.y) + base.z * 0.04)
+	texte.visibility_range_end = 25.0
+	texte.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(texte)
+	_cylindre(p, 0.08, 1.3)
 
 
 # --- Végétation ---------------------------------------------------------------

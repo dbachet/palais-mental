@@ -17,16 +17,17 @@ func _preparer() -> void:
 
 func test_village_charge_depuis_le_fichier() -> void:
 	await _preparer()
-	verifier(_village.maisons.size() == 8, "8 maisons, dont les 2 magasins (%d)" % _village.maisons.size())
+	verifier(_village.maisons.size() == 9, "9 maisons, dont les 2 magasins et l'école (%d)" % _village.maisons.size())
 	var noms := {}
 	for i in _village.maisons.size():
 		var m := _village.maisons[i]
-		verifier(m.numero == i + 1, "maisons numérotées de 1 à 8 (%d)" % m.numero)
+		# Lot 12 : l'école est la maison 11 (9 et 10 sont la piscine et la montagne).
+		verifier(m.numero == (i + 1 if i < 8 else 11), "maisons numérotées de 1 à 8, puis l'école (11) (%d)" % m.numero)
 		verifier(m.nom != "" and not noms.has(m.nom), "nom unique pour la maison %d" % m.numero)
 		noms[m.nom] = true
 		verifier(m.etiquette_nom.text == m.texte_affiche(), "maison %d : son nom (ou celui de sa liste) est affiché" % m.numero)
 		verifier(m.etiquette_numero.text == str(m.numero), "maison %d : son numéro est affiché" % m.numero)
-		verifier(m.position.length() < 25.0, "maison %d dans le village" % m.numero)
+		verifier(m.position.length() < 28.0, "maison %d dans le village" % m.numero)
 		# La porte regarde la place.
 		var vers_place := -Vector3(m.position.x, 0, m.position.z).normalized()
 		verifier(m.direction_facade().dot(vers_place) > 0.99, "maison %d : la porte regarde la place" % m.numero)

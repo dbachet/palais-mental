@@ -13,6 +13,10 @@ extends Node3D
 ## des auvents rayés au-dessus des fenêtres de la façade, un dessin (robe ou fauteuil, Icones) sur sa
 ## plaque ronde à la place du numéro, et un petit panneau « Ouvert » sur la porte ; elle n'est jamais
 ## « bientôt ». Auvents et panneau sont dans le maillage de la maison (aucun appel de dessin de plus).
+##
+## École (lot 12 de la feuille de route 2) : une maison avec `ecole` a un petit clocheton sur le faîte
+## du toit (une cloche dorée sous un toit pointu), une cloche dessinée (Icones) sur sa plaque ronde à la
+## place du numéro ; elle n'est jamais « bientôt ». Le clocheton est dans le maillage de la maison.
 
 const DOSSIER := "res://assets/kenney/fantasy-town-kit/"
 const SHADER := preload("res://scripts/monde/maison_pastel.gdshader")
@@ -61,6 +65,8 @@ var magasin := ""
 var couleur_auvent := Color(0.98, 0.6, 0.76)
 ## Le dessin du magasin sur la plaque ronde (Icones : « robe », « fauteuil »).
 const ICONES_MAGASINS := {"habits": "robe", "meubles": "fauteuil"}
+## Lot 12 : l'école (clocheton, cloche sur la plaque, jamais « bientôt »).
+var ecole := false
 
 ## Nom de la liste rangée dans la maison (étape 3) et son type ("revision", "mots", "langue").
 ## Vide : la maison affiche son propre nom.
@@ -95,6 +101,7 @@ static func depuis_config(cfg: ConfigFile, section: String) -> MaisonExterieure:
 	maison.perso = cfg.get_value(section, "perso", false)
 	maison.magasin = str(cfg.get_value(section, "magasin", ""))
 	maison.couleur_auvent = cfg.get_value(section, "auvent", maison.couleur_auvent)
+	maison.ecole = bool(cfg.get_value(section, "ecole", false))
 	var centre: Vector2 = cfg.get_value(section, "position", Vector2.ZERO)
 	maison.position = Vector3(centre.x, 0.0, centre.y)
 	if cfg.has_section_key(section, "orientation"):
@@ -133,7 +140,7 @@ func direction_facade() -> Vector3:
 
 ## Une maison est « bientôt » quand elle attend sa liste.
 func est_bientot() -> bool:
-	return not perso and not a_une_liste and magasin == ""
+	return not perso and not a_une_liste and magasin == "" and not ecole
 
 
 ## Change l'état (une liste vient d'arriver ou de partir) : volets et panneau suivent.
@@ -177,6 +184,8 @@ func construire() -> void:
 	if magasin != "":
 		_ajouter_auvents(assembleur)
 		_ajouter_panneau_ouvert(assembleur)
+	if ecole:
+		_ajouter_clocheton(assembleur)
 	var corps := assembleur.instance("Murs")
 	add_child(corps)
 	_ajouter_fermeture()
@@ -402,6 +411,58 @@ func _ajouter_panneau_ouvert(assembleur: Assembleur) -> void:
 	assembleur.ajouter_forme(bord, Transform3D(Basis(), Vector3(0.0, Y_OUVERT, _z_battant() + 0.017)), Color(0.55, 0.78, 0.6))
 
 
+## Lot 12 : le clocheton de l'école, à cheval sur le faîte du toit, côté façade : quatre poteaux blancs,
+## une cloche dorée au milieu, un petit toit pointu de la couleur du toit. Hauteur du faîte : celle des
+## murs plus celle du toit à pignon (HAUTEURS_TOITS).
+const CLOCHETON := {"z": 0.0, "cote": 0.62, "haut": 0.75, "toit": 0.6}
+
+
+func _ajouter_clocheton(assembleur: Assembleur) -> void:
+	var faite := (HAUT_MURS + float(HAUTEURS_TOITS[modele_toit(toit_modele)])) * ECHELLE
+	var y0 := faite - 0.35
+	var c: float = CLOCHETON["cote"]
+	var haut: float = CLOCHETON["haut"]
+	var z: float = CLOCHETON["z"]
+	var blanc := Color(1.0, 0.99, 0.96)
+	# Le socle, enfoncé dans le toit.
+	var socle := BoxMesh.new()
+	socle.size = Vector3(c + 0.1, 0.5, c + 0.1)
+	assembleur.ajouter_forme(socle, Transform3D(Basis(), Vector3(0, y0, z)), blanc)
+	var poteau := BoxMesh.new()
+	poteau.size = Vector3(0.09, haut, 0.09)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			assembleur.ajouter_forme(poteau, Transform3D(Basis(), Vector3(sx * c * 0.5, y0 + 0.25 + haut * 0.5, z + sz * c * 0.5)), blanc)
+	var cloche := CylinderMesh.new()
+	cloche.top_radius = 0.09
+	cloche.bottom_radius = 0.2
+	cloche.height = 0.3
+	cloche.radial_segments = 12
+	cloche.rings = 1
+	var y_cloche := y0 + 0.25 + haut * 0.55
+	assembleur.ajouter_forme(cloche, Transform3D(Basis(), Vector3(0, y_cloche, z)), Color(1.0, 0.8, 0.3))
+	var battant := SphereMesh.new()
+	battant.radius = 0.05
+	battant.height = 0.1
+	battant.radial_segments = 8
+	battant.rings = 4
+	assembleur.ajouter_forme(battant, Transform3D(Basis(), Vector3(0, y_cloche - 0.17, z)), Color(0.85, 0.6, 0.2))
+	var chapeau := CylinderMesh.new()
+	chapeau.top_radius = 0.0
+	chapeau.bottom_radius = c * 0.78
+	chapeau.height = float(CLOCHETON["toit"])
+	chapeau.radial_segments = 4
+	chapeau.rings = 1
+	var y_toit := y0 + 0.25 + haut + chapeau.height * 0.5
+	assembleur.ajouter_forme(chapeau, Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0, y_toit, z)), couleur_toit.darkened(0.08))
+	var boule := SphereMesh.new()
+	boule.radius = 0.06
+	boule.height = 0.12
+	boule.radial_segments = 8
+	boule.rings = 4
+	assembleur.ajouter_forme(boule, Transform3D(Basis(), Vector3(0, y_toit + chapeau.height * 0.5 + 0.03, z)), Color(1.0, 0.8, 0.3))
+
+
 ## Les fenêtres (lot 7 : allumées la nuit) : une transformation par fenêtre, dans le repère de la maison,
 ## juste derrière le mur (le cadre cache le bord), +Z vers dehors, mise à l'échelle d'un carreau un peu
 ## plus grand que l'ouverture.
@@ -475,6 +536,10 @@ func _ajouter_etiquettes() -> void:
 	etiquette_numero.outline_size = 0
 	etiquette_numero.position = Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.1)
 	add_child(etiquette_numero)
+	if ecole:
+		# L'école n'a pas de numéro : une cloche sur la plaque.
+		etiquette_numero.visible = false
+		add_child(_dessin_plaque("cloche"))
 	if magasin != "":
 		# Un magasin n'a pas de numéro : son dessin (robe, fauteuil) sur la plaque, et « Ouvert ».
 		etiquette_numero.visible = false
@@ -579,6 +644,20 @@ func _ajouter_etincelles() -> void:
 	etincelles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	etincelles.visible = doree
 	add_child(etincelles)
+
+
+## Un dessin (Icones) posé sur la plaque ronde, à la place du numéro.
+func _dessin_plaque(icone: String) -> Sprite3D:
+	var dessin := Sprite3D.new()
+	dessin.name = "Enseigne"
+	dessin.texture = Icones.texture(icone)
+	dessin.modulate = COULEUR_TEXTE
+	dessin.shaded = false
+	dessin.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	dessin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dessin.pixel_size = 0.4 / float(Icones.COTE)
+	dessin.position = Vector3(0.0, Y_PLAQUE, demi_emprise().y + 0.1)
+	return dessin
 
 
 func _etiquette(texte: String, taille: int, face_camera: bool) -> Label3D:

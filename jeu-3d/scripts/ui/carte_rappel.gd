@@ -128,11 +128,12 @@ func _preparer() -> void:
 
 ## La carte de l'élément `i` de la liste `l`. `lieu` : nom de la cachette ; `niveau` : le niveau
 ## de jeu de la liste (Listes.niveau()) ; `motif` : l'indice des lettres (SeRappeler.motif()) ;
-## `objet` : l'objet touché (ObjetsATrouver), nommé avec le lieu.
-func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}, objet := "") -> void:
+## `objet` : l'objet touché (ObjetsATrouver), nommé avec le lieu ; `entete` (lot 12, l'enquête de
+## l'école) : le texte du haut à la place du lieu (« Indice 2 sur 4 »).
+func ouvrir_rappel(l: Dictionary, i: int, lieu: String, niveau: int, motif := {}, objet := "", entete := "") -> void:
 	_liste = l
 	_indice = i
-	_nom_lieu = ObjetsATrouver.texte_lieu(lieu, objet)
+	_nom_lieu = entete if entete != "" else ObjetsATrouver.texte_lieu(lieu, objet)
 	_niveau = niveau
 	_motif = motif
 	_preparer()

@@ -317,15 +317,15 @@ func test_migration_schema_9_vers_10() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 10, "schéma actuel : 10")
-	verifier(s.schema_lu == 9 and s.donnees["schema"] == 10, "schéma 9 lu, migré en 10")
+	verifier(SauvegardeScript.SCHEMA >= 10, "schéma actuel : 10 ou plus (11 depuis l'école)")
+	verifier(s.schema_lu == 9 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 9 lu, migré au schéma actuel")
 	verifier(s.bagages() == {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []},
 			"aucun bagage au départ")
 	verifier(s.etoiles() == 21 and s.quantite("cupcake") == 2 and s.pris_au_magasin("meuble:radio") == 1
 			and s.placements().size() == 1, "le reste est gardé")
 	s.enregistrer()
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 10 and lu.has("bagages"), "écrit en schéma 10")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu.has("bagages"), "écrit au schéma actuel")
 	# Des données abîmées : nettoyées.
 	var propre: Dictionary = SauvegardeScript.bagages_propres({"possedes": ["valise", "valise", "chapeau", 3],
 			"portes": ["sac_a_dos", "valise"], "contenus": {"valise": ["objet:apple", 4, "sanscle", "deco:glass"],

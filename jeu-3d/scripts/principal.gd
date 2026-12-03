@@ -96,6 +96,16 @@ extends Node3D
 ## elle porte un bagage) ouvre PanneauSac : toucher un objet, puis « Sortir » (dans Ma maison, posé devant
 ## elle ; dans le village, par terre devant elle, et il y reste ; ailleurs, on ne sort rien) ; « Laisser à
 ## la maison » range un bagage dans son coin (seulement dans Ma maison). Règles : Bagages.
+##
+## L'école et l'enquête (lot 12 de la feuille de route 2, demande de l'enfant : « école avec une prof et une
+## enquête ») : l'école (maison 11, au sud-ouest) est une classe (Ecole) avec sa maîtresse et trois élèves.
+## « Parler à la maîtresse » : elle explique, une phrase à la fois, puis on choisit une liste (CarteEnquete) ;
+## l'enquête (Enquete) allume un indice à la fois (le panier, trois lieux du village, Noisette) ; un guide
+## en haut de l'écran (PanneauEnquete) montre les indices trouvés et une flèche vers le prochain. « Regarder
+## l'indice » ouvre la carte d'Interrogation (CarteRappel, avec « Indice 2 sur 4 » en haut) ; la réponse passe
+## par _verdict_rappel() vers l'enquête, puis l'indice se montre. « Réveiller Noisette » : une petite scène
+## (le monde figé, Noisette saute de joie), puis l'école, les remerciements et la fin (étoiles, +5 min,
+## badge de détective la première fois).
 
 signal lieu_change(numero: int)
 
@@ -191,6 +201,11 @@ var bouton_sac: Button
 var panneau_sac: PanneauSac
 ## Ce que « Mettre dans le sac » mettrait : { lieu « maison » ou « dehors », indice ou position… } ou {}.
 var _a_mettre := {}
+## Lot 12 : l'école (dans la classe), l'enquête (toujours là, une seule à la fois), son panneau et son guide.
+var ecole: Ecole
+var enquete: Enquete
+var carte_enquete: CarteEnquete
+var panneau_enquete: PanneauEnquete
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
@@ -240,6 +255,9 @@ func _ready() -> void:
 	bagages.suivre(joueuse)
 	objets_dehors = ObjetsDehors.creer(village)
 	village.add_child(objets_dehors)
+	enquete = Enquete.new()
+	add_child(enquete)
+	enquete.etape_changee.connect(_enquete_changee)
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
@@ -406,16 +424,25 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		magasin.essai_change.connect(func(_id: String) -> void: _mettre_a_jour_boutons(true))
 		# Les mannequins s'habillent pendant que l'écran est noir (la première fois : deux images).
 		await magasin.preparer()
+	# Lot 12 : la classe de l'école (la maîtresse, les élèves, le panier de Noisette).
+	ecole = Ecole.creer(interieur) if piscine == null and montagne == null else null
+	if ecole:
+		interieur.add_child(ecole)
+		ecole.maitresse.joueuse = joueuse
+		_preparer_ecole()
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.to_global(interieur.point_entree), interieur.regard_entree)
 	_regler_camera(CAMERA_DEHORS if piscine or montagne else CAMERA_DEDANS)
 	sons_pas.surface = "herbe" if montagne else "bois"
+	_poser_repere_enquete()
 	_mettre_a_jour_boutons(true)
 	lieu_change.emit(numero)
 	await _fondre(0.0)
 	en_transition = false
 	if _atelier_seul:
 		ouvrir_atelier()
+	if ecole and enquete.etat == "retrouvee":
+		_fin_enquete()
 
 
 ## Ressort de la maison : retour devant sa porte, caméra derrière la joueuse ; `vers_place` : sur
@@ -461,6 +488,7 @@ func sortir(vers_place := false) -> void:
 	bagages.entrer_maison(null)
 	actions_maison = null
 	magasin = null
+	ecole = null
 	_atelier_seul = false
 	mode_maison = ""
 	compteur_vus.visible = false
@@ -484,6 +512,7 @@ func sortir(vers_place := false) -> void:
 		_placer(village.depart, deg_to_rad(village.regard_depart))
 	_regler_camera(CAMERA_DEHORS)
 	sons_pas.surface = "herbe"
+	_poser_repere_enquete()
 	_mettre_a_jour_boutons(true)
 	lieu_change.emit(0)
 	await _fondre(0.0)
@@ -538,6 +567,7 @@ func _process(_delta: float) -> void:
 	# « Mon sac » et « Mettre dans le sac » suivent aussi ce qui bouge sans changer la cible (un objet
 	# sorti dehors, un bagage pris).
 	_afficher_boutons_sac()
+	_guider_enquete()
 
 
 ## La pièce de la maison où elle est (0 : la première ; 0 aussi dehors ou sur un seuil).
@@ -679,6 +709,19 @@ func cible_proche() -> Dictionary:
 		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
 		if d < DISTANCE_MIROIR and d < distance:
 			cible = {"type": "atelier", "valeur": 0}
+	# Lot 12 : la maîtresse (« Parler à la maîtresse ») et l'indice de l'enquête (« Regarder l'indice »,
+	# « Réveiller Noisette »), qui passe un peu avant le reste.
+	if ecole and not (actions and actions.en_cours()):
+		var m := ecole.cible_proche(joueuse.global_position)
+		if not m.is_empty() and m["distance"] < distance:
+			cible = {"type": "ecole", "valeur": 0, "texte": m["texte"]}
+			distance = m["distance"]
+	var indice := enquete.point_repere() if enquete else Vector3.INF
+	if indice != Vector3.INF and not (actions and actions.en_cours()):
+		var d := _distance_sol(joueuse.global_position, indice)
+		if d < enquete.portee() and d - 0.5 < distance:
+			cible = {"type": "enquete", "valeur": enquete.etape, "texte": enquete.texte_bouton()}
+			distance = d - 0.5
 	return cible
 
 
@@ -707,9 +750,12 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon", "montagne", "bagage":
+		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon", "montagne", "bagage", "ecole":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
+		"enquete":
+			bouton_action.text = cible["texte"]
+			bouton_action.icon = StyleJeu.icone_png("search")
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 	bouton_decorer.visible = ma_maison != null and not get_tree().paused
 	bouton_temps.visible = ma_maison != null and not get_tree().paused
@@ -760,6 +806,10 @@ func _action() -> void:
 			agir_montagne(_cible["valeur"])
 		"bagage":
 			prendre_bagage(_cible["valeur"])
+		"ecole":
+			parler_maitresse()
+		"enquete":
+			regarder_indice()
 
 
 ## Lot 10 : « Plonger », « S'asseoir au bord », « Se lever » ou « Sortir de l'eau » à la piscine.
@@ -1046,6 +1096,10 @@ func rappeler_cachette(k: int) -> void:
 ## Elle s'est évaluée : la boîte change (sauvegardée tout de suite) ; à la fin du paquet, le
 ## suivant, ou l'écran de fin.
 func _verdict_rappel(points: float) -> void:
+	# Lot 12 : une question de l'enquête (même carte, mêmes règles) : l'indice se montre ensuite.
+	if enquete and enquete.question_ouverte >= 0:
+		_verdict_enquete(points)
+		return
 	if rappel == null or _element_rappel < 0:
 		figer(false)
 		return
@@ -1064,6 +1118,8 @@ func _verdict_rappel(points: float) -> void:
 
 func _carte_rappel_fermee() -> void:
 	_element_rappel = -1
+	if enquete:
+		enquete.fermer_question()  # « Plus tard » : l'indice attend
 	figer(false)
 
 
@@ -1203,6 +1259,7 @@ func cibles_actives() -> Array:
 			cibles.append_array(village.aire.cibles())
 		if village.enfants:
 			cibles.append_array(village.enfants.cibles())
+		cibles.append_array(_cibles_enquete())
 		return cibles
 	if decouvrir:
 		cibles = decouvrir.cibles()
@@ -1225,6 +1282,18 @@ func cibles_actives() -> Array:
 	# Lot 11 : les animaux de la montagne (leurs positions sont déjà dans le monde).
 	if montagne and montagne.animaux:
 		cibles.append_array(montagne.animaux.cibles())
+	cibles.append_array(_cibles_enquete())
+	return cibles
+
+
+## Lot 12 : la maîtresse et l'indice de l'enquête, à toucher (positions dans le monde).
+func _cibles_enquete() -> Array:
+	var cibles: Array = []
+	if ecole and ecole.maitresse:
+		cibles.append({"type": "ecole", "indice": 0, "position": ecole.point_maitresse() + Vector3(0, 1.1, 0)})
+	var indice := enquete.point_repere() if enquete else Vector3.INF
+	if indice != Vector3.INF:
+		cibles.append({"type": "enquete", "indice": enquete.etape, "position": indice + Vector3(0, 0.3, 0)})
 	return cibles
 
 
@@ -1293,6 +1362,10 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				agir_piscine(choisie["indice"])
 			"montagne":
 				agir_montagne(choisie["indice"])
+			"ecole":
+				parler_maitresse()
+			"enquete":
+				regarder_indice()
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -1552,6 +1625,21 @@ func _creer_interface() -> void:
 	panneau_sac.sortir_demande.connect(sortir_du_sac)
 	panneau_sac.laisser_demande.connect(laisser_bagage)
 	panneau_sac.ferme.connect(func() -> void: figer(false))
+	# Lot 12 : l'enquête de l'école (son panneau en bas, son guide en haut au milieu).
+	carte_enquete = CarteEnquete.new()
+	carte_enquete.name = "CarteEnquete"
+	add_child(carte_enquete)
+	carte_enquete.dit.connect(func(texte: String) -> void:
+		if ecole and ecole.maitresse:
+			ecole.maitresse.parler(texte)
+		else:
+			Voix.dire(texte))
+	carte_enquete.liste_choisie.connect(_liste_enquete_choisie)
+	carte_enquete.continuer.connect(func() -> void: figer(false))
+	carte_enquete.arreter.connect(arreter_enquete)
+	carte_enquete.fermee.connect(func() -> void: figer(false))
+	panneau_enquete = PanneauEnquete.new()
+	interface.add_child(panneau_enquete)
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)
@@ -1828,3 +1916,189 @@ func laisser_bagage(id: String) -> bool:
 	else:
 		panneau_sac.fermer()
 	return true
+
+
+
+# --- L'école et l'enquête (lot 12) -----------------------------------------------------------------
+
+## En entrant dans la classe : le tableau, Noisette dans son panier (seulement à la fin d'une enquête) et
+## ce que la maîtresse dit quand on approche.
+func _preparer_ecole() -> void:
+	ecole.ecrire_tableau(enquete.etat == "en_cours")
+	ecole.montrer_noisette(enquete.etat == "retrouvee")
+	if enquete.etat == "en_cours":
+		ecole.maitresse.bonjour = _phrase_rappel_enquete()
+	elif enquete.etat == "retrouvee":
+		ecole.maitresse.bonjour = ""
+
+
+func _phrase_rappel_enquete() -> String:
+	var l := enquete.lieu_actuel()
+	var ou := str(l.get("vers", "")) if int(l.get("lieu", 0)) == 0 else "dans la classe, au panier de Noisette"
+	return enquete.phrase("rappel") % ou
+
+
+## Pose le repère de l'indice en cours là où elle est (le village, ou la classe).
+func _poser_repere_enquete() -> void:
+	if enquete == null:
+		return
+	if maison_actuelle == 0:
+		enquete.poser_repere(0, village, func(p: Vector2) -> float: return village.hauteur_sol(p))
+	elif interieur:
+		enquete.poser_repere(maison_actuelle, interieur)
+	else:
+		enquete.poser_repere(-1, null)
+
+
+## L'enquête a changé (commencée, un indice trouvé, finie, arrêtée) : le repère, le tableau, le guide.
+func _enquete_changee() -> void:
+	if not is_inside_tree() or en_transition:
+		return
+	_poser_repere_enquete()
+	if ecole:
+		ecole.ecrire_tableau(enquete.etat == "en_cours")
+	_guider_enquete()
+	_mettre_a_jour_boutons(true)
+
+
+## « Parler à la maîtresse » : sans enquête, elle explique (une phrase à la fois) puis on choisit une
+## liste ; pendant une enquête, elle dit où aller (« Continuer l'enquête », « Arrêter l'enquête »).
+func parler_maitresse() -> bool:
+	if ecole == null or en_transition or carte_enquete.est_ouverte() or get_tree().paused:
+		return false
+	figer(true)
+	if enquete.etat == "en_cours":
+		carte_enquete.ouvrir_rappel(_phrase_rappel_enquete())
+	else:
+		var histoire := enquete.choisir_histoire()
+		carte_enquete.ouvrir_intro(histoire.get("intro", ["Noisette a disparu ! Peux-tu m'aider à la retrouver ?"]))
+	return true
+
+
+## La liste choisie (0 : « Pas maintenant ») : l'enquête commence, le premier indice brille au panier.
+func _liste_enquete_choisie(n: int) -> void:
+	if n <= 0 or ecole == null:
+		figer(false)
+		return
+	if enquete.commencer(n, ecole.panier):
+		Sons.jouer("niveau")
+		ecole.maitresse.parler(enquete.phrase("premier"))
+		ecole.faire_dire_eleves(["Bonne chance !"])
+	figer(false)
+
+
+## « Regarder l'indice » : la question de la liste dans la carte d'Interrogation (monde figé) ; près de
+## Noisette : « Réveiller Noisette ».
+func regarder_indice() -> bool:
+	if enquete == null or en_transition or get_tree().paused or enquete.point_repere() == Vector3.INF:
+		return false
+	if enquete.a_noisette():
+		reveiller_noisette()
+		return true
+	if carte_rappel.est_ouverte() or not enquete.ouvrir_question():
+		return false
+	figer(true)
+	carte_rappel.ouvrir_rappel(enquete.liste, enquete.question(), "", enquete.niveau, enquete.motif_question(), "", enquete.entete())
+	return true
+
+
+## La réponse à la question de l'indice : les règles de l'Interrogation, puis le dessin et la phrase de
+## l'indice (CarteEnquete), qui mène au suivant.
+func _verdict_enquete(points: float) -> void:
+	var indice := enquete.repondre(points, carte_rappel.derniere_reponse)
+	if points >= 1.0:
+		compagnons.rejouir()
+	if indice.is_empty():
+		figer(false)
+		return
+	if ecole:
+		ecole.maitresse.bulle.visible = false
+	carte_enquete.ouvrir_indice(str(indice["icone"]), str(indice["phrase"]))
+
+
+## « Réveiller Noisette » : une petite scène (le monde figé, Noisette saute de joie, « Noisette ! Te voilà ! »),
+## puis on la ramène à l'école, où la maîtresse remercie.
+func reveiller_noisette() -> void:
+	if not enquete.a_noisette() or en_transition:
+		return
+	figer(true)
+	Sons.jouer("coucou")
+	enquete.retrouver()
+	Voix.dire(enquete.phrase("retrouvee"))
+	compagnons.rejouir()
+	if duree_fondu > 0.0:
+		await get_tree().create_timer(2.2, true, false, true).timeout
+	figer(false)
+	if maison_actuelle != 0:
+		await sortir()
+	entrer(Enquete.NUMERO_ECOLE)
+
+
+## La fin, dans la classe : Noisette dans son panier, la maîtresse remercie, les élèves applaudissent, puis
+## le panneau de fin (étoiles, minutes, badge).
+func _fin_enquete() -> void:
+	if ecole == null or enquete.etat != "retrouvee":
+		return
+	# Elle se retrouve près du panier, tournée vers Noisette et la maîtresse.
+	var panier := interieur.to_global(Vector3(ecole.panier.x, 0.0, ecole.panier.y))
+	var place := panier + (interieur.to_global(Vector3(0.0, 0.0, 0.6)) - panier).normalized() * 1.7
+	var vers := panier - place
+	_placer(Vector3(place.x, panier.y + 0.05, place.z), atan2(vers.x, vers.z))
+	# La caméra un peu sur le côté : Noisette se voit à côté d'elle, pas cachée derrière.
+	camera.lacet = joueuse.rotation.y + PI + 0.6
+	camera.placer_immediatement()
+	ecole.montrer_noisette(true)
+	ecole.maitresse.parler(enquete.phrase("merci"))
+	ecole.faire_dire_eleves(enquete.reglages.get("bravo_eleves", ["Bravo !"]))
+	var r := enquete.terminer()
+	figer(true)
+	# Le temps de voir Noisette dans son panier et d'entendre la maîtresse, puis la fin.
+	if duree_fondu > 0.0:
+		await get_tree().create_timer(2.5, true, false, true).timeout
+	carte_enquete.ouvrir_fin(r)
+
+
+## « Arrêter l'enquête » (auprès de la maîtresse) : tout ce qui a été gagné reste.
+func arreter_enquete() -> void:
+	enquete.abandonner()
+	if ecole:
+		ecole.maitresse.parler("D'accord. Tu pourras reprendre une autre fois !")
+	figer(false)
+
+
+## Le point (monde) et le nom que montre le guide : l'indice s'il est ici, sinon la porte de l'école (du
+## village) ou celle du lieu où elle est. {} sans enquête en cours.
+func guide_enquete() -> Dictionary:
+	var l := enquete.lieu_actuel() if enquete else {}
+	if l.is_empty():
+		return {}
+	if int(l["lieu"]) == maison_actuelle:
+		var p := enquete.point_repere()
+		if p == Vector3.INF:
+			return {}
+		return {"point": p, "nom": str(l["nom"])}
+	if maison_actuelle == 0:
+		var m := village.maison(int(l["lieu"]))
+		return {"point": m.point_porte(), "nom": m.nom} if m else {}
+	if interieur:
+		return {"point": interieur.to_global(interieur.point_porte), "nom": "Dehors"}
+	return {}
+
+
+func _guider_enquete() -> void:
+	if panneau_enquete == null:
+		return
+	var g := guide_enquete()
+	if enquete == null or enquete.etat != "en_cours" or g.is_empty():
+		panneau_enquete.visible = false
+		return
+	panneau_enquete.afficher(enquete.types, enquete.etape, str(g["nom"]))
+	var cam := camera.camera
+	var vers: Vector3 = g["point"] - joueuse.global_position
+	vers.y = 0.0
+	var avant := -cam.global_basis.z
+	avant.y = 0.0
+	var droite := cam.global_basis.x
+	droite.y = 0.0
+	var pres := vers.length() < enquete.portee() + 0.6
+	panneau_enquete.orienter(atan2(vers.dot(droite.normalized()), vers.dot(avant.normalized())), pres)

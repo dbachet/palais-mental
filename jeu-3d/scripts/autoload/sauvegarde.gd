@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 10 :
+## Schéma 11 :
 ##   {
-##     "schema": 10,
+##     "schema": 11,
 ##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
 ##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -62,6 +62,13 @@ extends Node
 ##         "dehors": [{ "cle": "deco:mug", "lieu": 0, village (lieu 0) : clé, place (x, z) et angle
 ##                      "position": [3.2, -1.5],     (radians). Un objet de Décorer est toujours à un
 ##                      "angle": 1.57 }] }           seul endroit : posé, en réserve, dans un sac, dehors
+##     "enquetes": {                                  lot 12 (schéma 11, Enquete) : les enquêtes « Le
+##         "finies": 2,                               mystère de la mascotte » finies (dès 1 : le badge
+##         "derniers_lieux": ["mare", "fontaine"] }   de détective), et les lieux des indices de la
+##                                                    dernière (la suivante en prend d'autres). Une
+##                                                    enquête en cours n'est pas gardée : on la perd en
+##                                                    quittant le jeu (les étoiles et les boîtes, elles,
+##                                                    sont écrites à chaque réponse).
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -89,6 +96,8 @@ extends Node
 ## (rien de pris au magasin) ; rien d'autre ne change.
 ## Migration du schéma 9 (sac à dos, valise, cuisine et salle de bain) : « bagages » est ajoutée, vide
 ## (aucun bagage pris, rien dedans, rien dehors) ; rien d'autre ne change.
+## Migration du schéma 10 (école et enquête, lot 12) : « enquetes » est ajoutée, vide (aucune enquête
+## finie, aucun lieu) ; rien d'autre ne change.
 ## par_lot() : plusieurs changements écrits d'un seul coup (un objet qui passe de Ma maison à un sac
 ## n'est jamais à moitié déplacé dans le fichier).
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
@@ -104,7 +113,7 @@ signal compagnons_changes
 ## Émis quand les bagages changent (pris, laissés, remplis, vidés ; objets dehors).
 signal bagages_changes
 
-const SCHEMA := 10
+const SCHEMA := 11
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -148,7 +157,8 @@ static func vide() -> Dictionary:
 			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0},
 			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}},
 			"magasin": {"pris": {}},
-			"bagages": {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []}}
+			"bagages": {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []},
+			"enquetes": {"finies": 0, "derniers_lieux": []}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -251,6 +261,8 @@ func _adopter(lu: Dictionary) -> void:
 	donnees["magasin"] = magasin_propre(lu.get("magasin"))
 	# Schéma 10 : les bagages (absents avant : aucun, rien dedans, rien dehors).
 	donnees["bagages"] = bagages_propres(lu.get("bagages"))
+	# Schéma 11 (lot 12) : les enquêtes de l'école (absentes avant : aucune finie).
+	donnees["enquetes"] = enquetes_propres(lu.get("enquetes"))
 	donnees["schema"] = SCHEMA
 
 
@@ -285,6 +297,18 @@ static func compagnons_propres(brut: Variant) -> Dictionary:
 		for e: String in v:
 			propres[cle][e] = str(v[e])
 	return propres
+
+
+## Les enquêtes relues proprement (lot 12) : { finies (0 ou plus), derniers_lieux (des noms, sans
+## doublon) } ; le reste est oublié.
+static func enquetes_propres(brut: Variant) -> Dictionary:
+	var d := _dico(brut)
+	var lieux: Array = []
+	for l in (d.get("derniers_lieux") if d.get("derniers_lieux") is Array else []):
+		if l is String and not lieux.has(l):
+			lieux.append(l)
+	var finies: Variant = d.get("finies", 0)
+	return {"finies": maxi(0, int(finies)) if finies is int or finies is float else 0, "derniers_lieux": lieux}
 
 
 ## Les bagages relus proprement : { possedes, portes (seulement parmi les possédés), contenus (pour
@@ -450,6 +474,25 @@ func garder_bagages(b: Dictionary) -> void:
 	donnees["bagages"] = bagages_propres(b)
 	enregistrer()
 	bagages_changes.emit()
+
+
+# --- Enquêtes de l'école (lot 12) ------------------------------------------------------------
+
+## Les enquêtes telles qu'enregistrées (copie) : { finies, derniers_lieux }.
+func enquetes() -> Dictionary:
+	return donnees["enquetes"].duplicate(true)
+
+
+## Une enquête est finie : une de plus, et ses lieux (la suivante en prendra d'autres). Écrit tout de suite.
+func finir_enquete(lieux: Array) -> void:
+	var e := enquetes_propres({"finies": int(donnees["enquetes"]["finies"]) + 1, "derniers_lieux": lieux})
+	donnees["enquetes"] = e
+	enregistrer()
+
+
+## Le badge de détective : gagné dès la première enquête finie.
+func a_le_badge() -> bool:
+	return int(donnees["enquetes"]["finies"]) > 0
 
 
 # --- Ma maison et temps de jeu (étape 7) --------------------------------------------------

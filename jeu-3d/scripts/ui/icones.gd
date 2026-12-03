@@ -7,7 +7,8 @@ extends RefCounted
 ##   flèche qui tourne, haut-parleur ;
 ## - dessinées ici, en formes simples (champs de distance, bords lissés) : appareil photo, image,
 ##   crayon, globe, livre, échanger, effacer, question ; lune et soleil (lot 7 : « Nuit » / « Jour ») ;
-##   robe et fauteuil (lot 8 : les enseignes des magasins).
+##   robe et fauteuil (lot 8 : les enseignes des magasins) ; cloche, loupe, patte, graine, noisette,
+##   hamster, badge et flèche (lot 12 : l'école et l'enquête).
 ##
 ##   bouton.icon = Icones.texture("appareil_photo")
 
@@ -19,7 +20,7 @@ const KENNEY := {
 	"son": "res://assets/kenney/mobile-controls/icon_sound.png",
 }
 const DESSINEES := ["appareil_photo", "image", "crayon", "globe", "livre", "echanger", "effacer", "question", "lune", "soleil",
-		"robe", "fauteuil"]
+		"robe", "fauteuil", "cloche", "loupe", "patte", "graine", "noisette", "hamster", "badge", "fleche"]
 ## Pictogramme de chaque type de liste (au lieu de 📖 ✏️ 🌍).
 const PAR_TYPE := {"revision": "livre", "mots": "crayon", "langue": "globe"}
 ## Côté des icônes dessinées, en pixels (comme les icônes Kenney « Large »).
@@ -244,3 +245,79 @@ static func _fauteuil(p: Vector2) -> float:
 	var corps := minf(minf(dossier, accoudoirs), assise)
 	corps = maxf(corps, -_boite(p, 32, 51, 64, 55, 1))
 	return minf(corps, pieds)
+
+
+# Cloche (lot 12, plaque de l'école) : une cloche évasée, son anneau et son battant.
+static func _cloche(p: Vector2) -> float:
+	var corps := _polygone(p, PackedVector2Array([Vector2(34, 30), Vector2(62, 30), Vector2(70, 62), Vector2(80, 72),
+			Vector2(16, 72), Vector2(26, 62)]))
+	corps = minf(corps, _cercle(p, Vector2(48, 32), 14))
+	var anneau := _anneau(p, Vector2(48, 16), 6, 5)
+	var battant := _cercle(p, Vector2(48, 80), 7)
+	return minf(minf(corps, anneau), battant)
+
+
+# Loupe (lot 12, l'enquête) : un verre rond (anneau) et un manche penché.
+static func _loupe(p: Vector2) -> float:
+	var verre := _anneau(p, Vector2(40, 40), 24, 9)
+	var manche := _trait(p, Vector2(58, 58), Vector2(82, 82), 14)
+	return minf(verre, manche)
+
+
+# Patte (lot 12, un indice) : un coussinet et quatre doigts ronds.
+static func _patte(p: Vector2) -> float:
+	var d := _ellipse(p, Vector2(48, 62), 20, 16)
+	d = minf(d, _cercle(p, Vector2(22, 40), 8))
+	d = minf(d, _cercle(p, Vector2(37, 26), 8.5))
+	d = minf(d, _cercle(p, Vector2(59, 26), 8.5))
+	d = minf(d, _cercle(p, Vector2(74, 40), 8))
+	return d
+
+
+# Graines (lot 12, un indice) : trois graines de tournesol (ellipses penchées), une raie au milieu.
+static func _graine(p: Vector2) -> float:
+	var d := INF
+	for g in [[Vector2(30, 56), 0.5], [Vector2(62, 40), -0.4], [Vector2(56, 74), 1.2]]:
+		var c: Vector2 = g[0]
+		var q := (p - c).rotated(-float(g[1]))
+		var e := _ellipse(q, Vector2.ZERO, 10, 18)
+		e = maxf(e, -_trait(q, Vector2(0, -10), Vector2(0, 10), 2.5))
+		d = minf(d, e)
+	return d
+
+
+# Noisette (lot 12, un indice) : une noisette ronde, son chapeau et sa petite queue.
+static func _noisette(p: Vector2) -> float:
+	var fruit := _cercle(p, Vector2(48, 58), 26)
+	var chapeau := maxf(_ellipse(p, Vector2(48, 38), 30, 16), -_ellipse(p, Vector2(48, 50), 30, 8))
+	chapeau = minf(maxf(chapeau, p.y - 44.0), _trait(p, Vector2(48, 24), Vector2(54, 12), 6))
+	return minf(maxf(fruit, -_ellipse(p, Vector2(48, 40), 32, 9)), chapeau)
+
+
+# Hamster (lot 12, la mascotte) : un corps rond, deux oreilles, deux yeux et un nez évidés.
+static func _hamster(p: Vector2) -> float:
+	var corps := _ellipse(p, Vector2(48, 58), 38, 26)
+	var oreilles := minf(_cercle(p, Vector2(28, 34), 7.5), _cercle(p, Vector2(68, 34), 7.5))
+	var d := minf(corps, oreilles)
+	d = maxf(d, -_cercle(p, Vector2(36, 50), 4.5))
+	d = maxf(d, -_cercle(p, Vector2(60, 50), 4.5))
+	d = maxf(d, -_ellipse(p, Vector2(48, 60), 5, 3.5))
+	return d
+
+
+# Badge (lot 12, le badge de détective) : une étoile à cinq branches dans un rond évidé.
+static func _badge(p: Vector2) -> float:
+	var points := PackedVector2Array()
+	for k in 10:
+		var a := -PI * 0.5 + TAU * k / 10.0
+		var r := 26.0 if k % 2 == 0 else 11.0
+		points.append(Vector2(48, 50) + Vector2(cos(a), sin(a)) * r)
+	var rond := maxf(_cercle(p, Vector2(48, 48), 42), -_cercle(p, Vector2(48, 48), 34))
+	return minf(rond, _polygone(p, points))
+
+
+# Flèche (lot 12, le guide de l'enquête) : une flèche épaisse vers le haut.
+static func _fleche(p: Vector2) -> float:
+	var pointe := _polygone(p, PackedVector2Array([Vector2(48, 8), Vector2(84, 46), Vector2(60, 46), Vector2(60, 88),
+			Vector2(36, 88), Vector2(36, 46), Vector2(12, 46)]))
+	return pointe

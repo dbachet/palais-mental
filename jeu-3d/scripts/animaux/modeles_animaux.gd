@@ -4,7 +4,8 @@ extends RefCounted
 ## code (aucun pack d'animaux CC0 n'est joignable depuis le cloud) dans le style des compagnons
 ## (Compagnon) : formes rondes et douces, couleurs pastel, grands yeux noirs à reflets blancs, joues
 ## roses ; mais de vrais animaux, reconnaissables : chat, chien, lapin, canard et caneton, poule et
-## poussin, hérisson, écureuil ; et ceux de la montagne (lot 11) : marmotte, chamois, mésange.
+## poussin, hérisson, écureuil ; et ceux de la montagne (lot 11) : marmotte, chamois, mésange ; et
+## Noisette, le hamster de la classe (lot 12, la mascotte de l'enquête).
 ##
 ## plan(espece, robe) rend les morceaux de chaque partie qui bouge à part (Animal les fusionne en un
 ## maillage chacune, à couleurs de sommets) :
@@ -48,6 +49,9 @@ const ROBES := {
 			"cornes": Color(0.36, 0.30, 0.34), "sabots": Color(0.44, 0.38, 0.40)}},
 	"mesange": {"bleue": {"base": Color(1.0, 0.88, 0.45), "calotte": Color(0.50, 0.72, 1.0), "joues": Color(1.0, 1.0, 1.0),
 			"ailes": Color(0.56, 0.74, 0.98), "bec": Color(0.40, 0.36, 0.42), "pattes": Color(0.62, 0.58, 0.68)}},
+	# Lot 12 (la mascotte de l'école).
+	"hamster": {"dore": {"base": Color(1.0, 0.78, 0.5), "clair": Color(1.0, 0.97, 0.92), "interieur": Color(1.0, 0.74, 0.78),
+			"pattes": Color(1.0, 0.8, 0.8)}},
 }
 
 static var _spheres := {}
@@ -96,6 +100,8 @@ static func plan(espece: String, robe := "") -> Dictionary:
 			_chamois(p, pal)
 		"mesange":
 			_mesange(p, pal)
+		"hamster":
+			_hamster(p, pal)
 		_:
 			_chat(p, pal, robe)
 	return p
@@ -438,6 +444,36 @@ static func _marmotte(p: Dictionary, pal: Dictionary) -> void:
 	p["assis"] = Vector3(0, 0.02, -0.08)
 	p["ombre"] = 0.16
 	p["haut"] = 0.3
+	p["allure"] = "trottine"
+
+
+## Hamster (lot 12, Noisette, la mascotte de la classe) : une boule dorée au ventre blanc, de grosses
+## joues blanches, de petites oreilles rondes (intérieur rose), des pattes roses toutes petites et une
+## queue minuscule ; il trottine.
+static func _hamster(p: Dictionary, pal: Dictionary) -> void:
+	var base: Color = pal["base"]
+	var clair: Color = pal["clair"]
+	var c: Array = p["corps"]
+	_ellipsoide(c, Vector3(0, 0.085, -0.01), Vector3(0.1, 0.082, 0.11), base, Basis(), 18, 10)
+	_ellipsoide(c, Vector3(0, 0.07, 0.04), Vector3(0.075, 0.062, 0.07), clair)
+	for s in [-1.0, 1.0]:
+		_ellipsoide(c, Vector3(0.05 * s, 0.012, -0.05), Vector3(0.022, 0.012, 0.03), pal["pattes"])  # pattes arrière
+		_ellipsoide(c, Vector3(0.04 * s, 0.014, 0.07), Vector3(0.016, 0.014, 0.018), pal["pattes"])  # pattes avant
+	_ellipsoide(c, Vector3(0, 0.07, -0.12), Vector3(0.015, 0.015, 0.015), base)  # queue minuscule
+	p["pivot_tete"] = Vector3(0, 0.12, 0.08)
+	var t: Array = p["tete"]
+	var ct := Vector3(0, 0.03, 0.03)
+	var rt := Vector3(0.078, 0.07, 0.07)
+	_ellipsoide(t, ct, rt, base, Basis(), 18, 10)
+	for s in [-1.0, 1.0]:
+		_ellipsoide(t, ct + Vector3(0.045 * s, -0.025, 0.035), Vector3(0.042, 0.036, 0.036), clair)  # grosses joues
+		_ellipsoide(t, ct + Vector3(0.052 * s, 0.062, -0.01), Vector3(0.022, 0.022, 0.009), base)  # oreilles
+		_ellipsoide(t, ct + Vector3(0.052 * s, 0.062, -0.002), Vector3(0.013, 0.013, 0.004), pal["interieur"])
+	_ellipsoide(t, ct + Vector3(0, -0.004, 0.072), Vector3(0.011, 0.008, 0.007), ROSE_NEZ)
+	_yeux(t, ct, rt, 0.42, 0.2, 0.022, base)
+	p["assis"] = Vector3(0, 0.02, -0.06)
+	p["ombre"] = 0.15
+	p["haut"] = 0.24
 	p["allure"] = "trottine"
 
 

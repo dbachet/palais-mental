@@ -375,18 +375,28 @@ func element_a_montrer(k: int) -> int:
 
 ## Le mot à écrire de l'élément `i` (la traduction pour une liste de langue).
 func mot_a_ecrire(i: int) -> String:
-	var item: Dictionary = liste["items"][i]
-	return str(item.get("vers", "")) if type_liste() == "langue" else str(item.get("mot", ""))
+	return mot_de(liste, i)
+
+
+## Le mot à écrire de l'élément `i` de la liste `l` (lot 12 : l'enquête de l'école s'en sert aussi).
+static func mot_de(l: Dictionary, i: int) -> String:
+	var item: Dictionary = l["items"][i]
+	return str(item.get("vers", "")) if str(l.get("type", "")) == "langue" else str(item.get("mot", ""))
 
 
 ## Les cases de la dictée (createWordPattern()) pour l'élément `i`, au niveau de la session.
 ## Il porte aussi de quoi écrire la ligne du niveau : niveau, niveau_max, complet, etoiles (par mot).
 func motif(i: int) -> Dictionary:
-	var m := ReglesRappel.motif_mot(mot_a_ecrire(i), niveau_depart, niveau_max, alea, complet)
-	m["niveau"] = niveau_depart
-	m["niveau_max"] = niveau_max
-	m["complet"] = complet
-	m["etoiles"] = ReglesRappel.etoiles_par_mot(niveau_depart, complet)
+	return motif_de(mot_a_ecrire(i), niveau_depart, niveau_max, alea, complet)
+
+
+## Les cases de la dictée du mot `mot`, au niveau `niveau` (lot 12 : partagé avec l'enquête).
+static func motif_de(mot: String, niveau: int, maximum: int, hasard: RandomNumberGenerator, entier := false) -> Dictionary:
+	var m := ReglesRappel.motif_mot(mot, niveau, maximum, hasard, entier)
+	m["niveau"] = niveau
+	m["niveau_max"] = maximum
+	m["complet"] = entier
+	m["etoiles"] = ReglesRappel.etoiles_par_mot(niveau, entier)
 	return m
 
 
@@ -399,22 +409,16 @@ func motif(i: int) -> Dictionary:
 func verdict(i: int, pts: float, reponse: Dictionary = {}) -> Dictionary:
 	if faits.has(i) or finie:
 		return {}
-	var id := id_de(i)
-	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(numero, id), pts)
-	if Listes.regler_boite(numero, id, boite):
+	var note := noter(numero, id_de(i), type_liste(), pts, niveau_depart, complet)
+	var boite: int = note["boite"]
+	var gain: int = note["etoiles"]
+	if note["ninja"]:
 		devenue_ninja = true
-	if type_liste() != "revision":
-		Listes.noter_mot(numero, id, pts >= 1.0)
 	points += pts
 	total += 1
-	var gain := 0
 	if pts >= 1.0:
 		justes += 1
-		if type_liste() != "revision":
-			# starsPerWord() : chaque mot su rapporte 1 étoile, plus le niveau de la liste.
-			gain = ReglesRappel.etoiles_par_mot(niveau_depart, complet)
-			etoiles_gagnees += gain
-			Sauvegarde.ajouter_etoiles(gain)
+		etoiles_gagnees += gain
 	else:
 		a_revoir.append(i)
 		if not reponse.is_empty():
@@ -425,6 +429,23 @@ func verdict(i: int, pts: float, reponse: Dictionary = {}) -> Dictionary:
 	_mettre_a_jour_reperes()
 	compteur_change.emit(faits_paquet(), total_paquet())
 	return {"boite": boite, "etoiles": gain}
+
+
+## La réponse `pts` à l'élément `id` de la liste de la maison `n` (de type `type`) : sa boîte change
+## (Ninja quand toute la liste y arrive), un mot note son essai, et un mot juste rapporte tout de suite
+## starsPerWord() (1 étoile, plus le niveau de la liste). Tout est écrit tout de suite. Partagé avec
+## l'enquête de l'école (lot 12), pour que les règles soient les mêmes partout.
+## Renvoie { boite, ninja (la liste vient de passer Ninja), etoiles (gagnées) }.
+static func noter(n: int, id: int, type: String, pts: float, niveau: int, entier := false) -> Dictionary:
+	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(n, id), pts)
+	var ninja := Listes.regler_boite(n, id, boite)
+	var gain := 0
+	if type != "revision":
+		Listes.noter_mot(n, id, pts >= 1.0)
+		if pts >= 1.0:
+			gain = ReglesRappel.etoiles_par_mot(niveau, entier)
+			Sauvegarde.ajouter_etoiles(gain)
+	return {"boite": boite, "ninja": ninja, "etoiles": gain}
 
 
 ## finishInterrogationLevel() : un paquet de mots sans faute (5 mots au moins) donne

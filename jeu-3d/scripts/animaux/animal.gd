@@ -46,6 +46,9 @@ const ESPECES := {
 			"gestes": ["renifle", "renifle", "couche", ""]},
 	"mesange": {"nom": "Mésange", "action": "Saluer", "son": "piou", "vitesse": 0.4, "rayon": 0.14,
 			"gestes": ["picore", "picore", "toilette", ""]},
+	# Lot 12 : Noisette, la mascotte de l'école (elle ne se promène pas : elle dort, puis dans son panier).
+	"hamster": {"nom": "Noisette", "action": "Caresser", "son": "piou", "vitesse": 0.4, "rayon": 0.2,
+			"gestes": ["grignote", "renifle", "toilette"]},
 }
 
 ## Distance (m) à la caméra en dessous de laquelle toutes les parties sont montrées et animées.

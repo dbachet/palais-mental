@@ -111,7 +111,12 @@ extends SceneTree
 ##   enfant=Léa                         lot 9 : la joueuse devant cet enfant (nom, ou rang), tournée vers lui, à « recul » m
 ##   jouer=chat|cache                   …puis elle joue avec lui (« Jouer à chat » ou « à cache-cache ») ; capture « apres » s
 ##                                       plus tard ; « touche=1 » : puis « Touché ! » (chat), le chat compte et la poursuit
-##   enfants=0                          cache les enfants (pour mesurer ce qu'ils coûtent)
+##   enfants=0                          cache les enfants (pour mesurer ce qu'ils coûtent ; ceux de la piscine aussi)
+##   piscine=vue|plonger|ballon|bord    lot 10 : entre dans la piscine ; « plonger » : la joueuse au pied du plongeoir,
+##                                       qui plonge (capture « apres » s plus tard : environ 2,6 s pour monter et
+##                                       s'élancer, puis le vol) ; « ballon » : dans le petit bain, « Jouer au ballon »
+##                                       (capture « apres » s plus tard) ; « bord » : assise au bord ; « vue » : rien de
+##                                       plus (avec pos=, rot=, lacet=…). « maillot=1 » : « Mettre mon maillot » d'abord
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -133,7 +138,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
 		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
 		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0",
-		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1"}
+		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1", "piscine": "", "maillot": "0"}
 
 
 func _initialize() -> void:
@@ -200,6 +205,10 @@ func _capturer() -> void:
 		await _coffre(principal)
 	if _options["entrer"] != "":
 		await principal.entrer(int(_options["entrer"]))
+	if _options["piscine"] != "":
+		await principal.entrer(9)  # Piscine.NUMERO (sans type : compilé avant les autoloads)
+		if _options["maillot"] == "1":
+			principal.mettre_maillot()
 	if _options["magasin"] != "":
 		await principal.entrer(int(_options["magasin"]))
 	if _options["decouvrir"] != "":
@@ -293,10 +302,15 @@ func _capturer() -> void:
 	if _options["enfants"] == "0" and principal.village.enfants:
 		principal.village.enfants.visible = false
 		principal.village.enfants.process_mode = Node.PROCESS_MODE_DISABLED
+	if _options["enfants"] == "0" and principal.piscine:
+		principal.piscine.enfants.visible = false
+		principal.piscine.enfants.process_mode = Node.PROCESS_MODE_DISABLED
 	if _options["aire"] != "":
 		await _aire(principal)
 	if _options["enfant"] != "":
 		await _pres_enfant(principal)
+	if _options["piscine"] != "" and _options["piscine"] != "vue":
+		await _a_la_piscine(principal)
 	if _options["animal"] != "":
 		await _pres_animal(principal)
 	if _options["monstre"] != "":
@@ -518,6 +532,49 @@ func _aire(principal: Node) -> void:
 	var regard := -PI * 0.5 if poste["type"] == "toboggan" else joueuse.rotation.y  # la glissade va vers l'ouest
 	camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
 	await _attendre_jeu(maxf(float(_options["apres"]) - 0.6, 0.0))
+
+
+## Lot 10 : à la piscine, `piscine=plonger|ballon|bord` ; capture « apres » s plus tard.
+func _a_la_piscine(principal: Node) -> void:
+	# Sans type : Piscine dépend d'autoloads qui n'existent pas encore quand ce script est compilé.
+	var piscine = principal.piscine
+	var joueuse: Joueuse = principal.joueuse
+	var camera: CameraSuivi = principal.camera
+	camera.recentrage_auto = false
+	var place := Vector3.ZERO
+	var regard := 0.0
+	match _options["piscine"]:
+		"plonger":
+			place = piscine.pied_plongeoir() + Vector3(0.5, 0.05, 0)
+			regard = -PI * 0.5
+		"ballon":
+			var c: Vector2 = piscine.enfants.centre_jeu()
+			place = Vector3(c.x - 0.3, piscine.hauteur_sol(c + Vector2(-0.3, 1.9)) + 0.05, c.y + 1.9)
+			regard = PI
+		"bord":
+			place = Vector3(-2.6, 0.05, 1.0 + 0.45)  # le bord sud du bassin (Piscine.BASSIN)
+			regard = PI
+	joueuse.global_position = piscine.to_global(place)
+	joueuse.rotation.y = regard
+	joueuse.velocity = Vector3.ZERO
+	joueuse.reset_physics_interpolation()
+	camera.placer_immediatement()
+	# La caméra derrière elle (« cote » degrés sur le côté), ou au « lacet » demandé.
+	camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI) if _options["lacet"] == "" \
+			else deg_to_rad(float(_options["lacet"]))
+	principal.compagnons.replacer()
+	await _attendre_jeu(0.4)
+	match _options["piscine"]:
+		"plonger":
+			if not principal.agir_piscine(0):  # Piscine.PLONGER
+				print("ÉCHEC : elle ne plonge pas")
+		"ballon":
+			if not principal.jouer_ballon(0):  # EnfantsPiscine.JOUER
+				print("ÉCHEC : pas de jeu de ballon")
+		"bord":
+			if not principal.agir_piscine(1):  # Piscine.BORD
+				print("ÉCHEC : elle ne s'assied pas au bord")
+	await _attendre_jeu(float(_options["apres"]))
 
 
 ## Lot 9 : la joueuse devant un enfant (`enfant=nom` ou rang), tournée vers lui ; `jouer=chat|cache`.

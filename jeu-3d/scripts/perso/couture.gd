@@ -1,7 +1,8 @@
 class_name Couture
 extends RefCounted
 ## Les vêtements faits par code (lot 3 de la feuille de route 2, demande de l'enfant : « nouveaux
-## vêtements ») : robe, jupe plissée, T-shirt, sweat, pyjama, short, salopette, baskets, ballerines.
+## vêtements ») : robe, jupe plissée, T-shirt, sweat, pyjama, short, salopette, baskets, ballerines ;
+## et pour la piscine (lot 10) : maillot de bain une pièce, short de bain, tongs.
 ## Le pack Quaternius gratuit n'a que deux tenues (Peasant, Ranger) : le reste est cousu ici, sur le
 ## corps de base du pack (Superhero_Female_FullBody), dans son repère de liaison (adulte, pose en T).
 ##
@@ -46,6 +47,12 @@ const PIECES := {
 	"salopette": {"emplacement": "bas", "jambes": Vector2(0.13, 2.0)},
 	"baskets": {"emplacement": "chaussures", "jambes": Vector2(-1.0, 0.145)},
 	"ballerines": {"emplacement": "chaussures"},
+	# Lot 10 (la piscine) : le maillot une pièce (une « robe » : le bas ne se voit pas ; échancré sur les
+	# hanches, au-dessus de la première zone des jambes), le short de bain, les tongs (la peau des pieds
+	# se voit dessus).
+	"maillot": {"emplacement": "haut", "jambes": Vector2(0.86, 2.0), "robe": true, "dessous": 0.004},
+	"short_bain": {"emplacement": "bas", "jambes": Vector2(0.80, 2.0)},
+	"tongs": {"emplacement": "chaussures"},
 }
 
 ## Zones de la peau : limites des jambes (hauteurs) et des bras (|x|), repère de liaison.
@@ -1066,6 +1073,37 @@ static func construire(id: String) -> ArrayMesh:
 				var c := plus_proche(Vector3(cote * 0.11, 0.07, 0.1))
 				petit_noeud(noeuds, corps().pos[c] + corps().nor[c] * 0.012, corps().nor[c], 0.022, TISSU)
 			morceaux.append(noeuds)
+		"maillot":
+			# Une pièce sans manches : tout le tronc (il n'a pas de peau dessous), un liseré clair au col et aux
+			# emmanchures, les jambes échancrées (plus haut sur les côtés), un petit nœud sur la poitrine.
+			morceaux.append(coordonnees(coque([col(0.12), sans_bras(0.2),
+					func(mm: Maille, i: int) -> float:
+						var p := mm.pos[i]
+						return p.y - (0.775 + 0.075 * _lisse(0.03, 0.15, absf(p.x)))],
+					func(p: Vector3) -> float: return 0.006 + 0.004 * _lisse(1.2, 1.0, p.y),
+					func(p: Vector3) -> Color:
+						if p.y > 1.15 and absf(p.x) > 0.175:
+							return CLAIR
+						return CLAIR if p.y < 0.79 + 0.075 * _lisse(0.03, 0.15, absf(p.x)) else TISSU)))
+			var n := Maille.new()
+			var c := plus_proche(Vector3(0.0, 1.36, 0.2))
+			petit_noeud(n, corps().pos[c] + corps().nor[c] * 0.016, corps().nor[c], 0.03, BLANC)
+			morceaux.append(n)
+		"short_bain":
+			# Un short ample et court, une bande claire sur les côtés et une ceinture côtelée.
+			morceaux.append(coordonnees(coque([sous(1.02), dessus(0.75), sans_bras()],
+					func(p: Vector3) -> float: return 0.01 + 0.018 * _lisse(0.9, 0.75, p.y),
+					func(p: Vector3) -> Color:
+						if p.y > 0.985:
+							return COTES
+						return CLAIR if absf(p.x) > 0.13 and absf(p.z) < 0.03 else TISSU)))
+		"tongs":
+			# Une semelle sous le pied et une bride en V sur le dessus : la peau du pied se voit.
+			morceaux.append(coordonnees(coque([sous(0.016)], 0.007, TISSU)))
+			morceaux.append(coordonnees(coque([sous(0.075), func(mm: Maille, i: int) -> float:
+						var p := mm.pos[i]
+						return 0.012 - absf(p.z - 0.07 + 0.25 * absf(absf(p.x) - 0.11))],
+					0.008, COTES)))
 		_:
 			push_warning("Pièce cousue inconnue : %s" % id)
 			return null

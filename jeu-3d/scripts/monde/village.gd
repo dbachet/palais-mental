@@ -28,6 +28,10 @@ extends Node3D
 ## L'aire de jeux (lot 9, demande de l'enfant : « enfants (balançoire, toboggan) ») : AireDeJeux (section
 ## [aire_de_jeux]), au bout d'un chemin au sud-est, et les enfants qui y jouent (EnfantsVillage, section
 ## [enfants]) ; la nuit, ils rentrent chez eux.
+##
+## La piscine (lot 10, demande de l'enfant : « piscine ») : un portail dans la clôture du nord (section
+## [piscine]), au bout d'un chemin ; la piscine elle-même est un lieu à part (Piscine, chargée comme une
+## maison). Le jour, les battants sont ouverts ; la nuit, ils sont fermés et un panneau dit « Fermée la nuit ».
 
 const FICHIER := "res://donnees/village.cfg"
 const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
@@ -40,6 +44,8 @@ const PORTEE_HERBE := 30.0
 const HAUTEUR_CLOTURE_SAUT := 2.5
 const HAUTEUR_FONTAINE_SAUT := 1.9
 ## Un transat (m) : longueur, largeur, hauteur du matelas.
+## Lot 10 : la demi-largeur du passage du portail de la piscine (m).
+const DEMI_PORTAIL := 1.55
 const TRANSAT := {"longueur": 1.85, "largeur": 0.66, "dessus": 0.38}
 ## Son coussin : épaisseur et longueur (y, z), hauteur de son centre au-dessus du matelas (x),
 ## et sa pente (radians, autour de x) : il part du matelas et monte vers la tête, comme l'oreiller du
@@ -127,6 +133,10 @@ var lanternes: Array[Vector2] = []
 ## Lot 9 : l'aire de jeux (balançoires, toboggan, tape-cul, bac à sable) et les enfants qui y jouent.
 var aire: AireDeJeux
 var enfants: EnfantsVillage
+## Lot 10 : le portail de la piscine (x, z sur la clôture du nord ; Vector2.INF sans piscine).
+var portail_piscine := Vector2.INF
+var _battants: Array[Node3D] = []
+var _panneau_ferme: Node3D
 var _environnement: Environment
 var _ciel: ProceduralSkyMaterial
 var _soleil: DirectionalLight3D
@@ -158,6 +168,7 @@ func _ready() -> void:
 	_construire_aire_de_jeux()
 	_construire_vegetation()
 	_construire_objets_de_ville()
+	_construire_portail_piscine()
 	_construire_murs_invisibles()
 	_finir()
 	_construire_animaux()
@@ -289,11 +300,24 @@ func _nuit_changee(nuit: bool) -> void:
 		enfants.regler_nuit(nuit, cycle.nuit == cycle.cible)
 	if monstres:
 		monstres.regler_nuit(nuit, cycle.nuit == cycle.cible)
+	_regler_portail(nuit)
 
 
 # --- Ciel, sol, place, chemins --------------------------------------------------
 
 func _construire_ciel_et_soleil() -> void:
+	var noeuds := ciel_et_soleil()
+	var monde := noeuds[0] as WorldEnvironment
+	add_child(monde)
+	_environnement = monde.environment
+	_ciel = _environnement.sky.sky_material as ProceduralSkyMaterial
+	_soleil = noeuds[1] as DirectionalLight3D
+	add_child(_soleil)
+
+
+## Le ciel du jour et le soleil du village : [WorldEnvironment « Environnement », DirectionalLight3D
+## « Soleil »], à ajouter au lieu (la piscine du lot 10 a les mêmes, sans la nuit).
+static func ciel_et_soleil() -> Array:
 	var ciel := ProceduralSkyMaterial.new()
 	ciel.sky_top_color = Color(0.5, 0.72, 0.95)
 	ciel.sky_horizon_color = Color(0.88, 0.91, 0.98)
@@ -316,9 +340,6 @@ func _construire_ciel_et_soleil() -> void:
 	var monde := WorldEnvironment.new()
 	monde.name = "Environnement"
 	monde.environment = env
-	add_child(monde)
-	_environnement = env
-	_ciel = ciel
 	var soleil := DirectionalLight3D.new()
 	soleil.name = "Soleil"
 	soleil.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
@@ -329,8 +350,7 @@ func _construire_ciel_et_soleil() -> void:
 	soleil.directional_shadow_max_distance = 30.0
 	soleil.shadow_blur = 1.5
 	soleil.shadow_opacity = 0.7
-	add_child(soleil)
-	_soleil = soleil
+	return [monde, soleil]
 
 
 func _construire_sol() -> void:
@@ -687,17 +707,172 @@ func _construire_objets_de_ville() -> void:
 	echelle = _cfg.get_value("clotures", "echelle", 2.2)
 	if _cfg.get_value("clotures", "bordure", false):
 		var d := cote * 0.5 - 0.15
-		for s in [[Vector2(-d, -d), Vector2(d, -d)], [Vector2(d, -d), Vector2(d, d)], [Vector2(d, d), Vector2(-d, d)],
-				[Vector2(-d, d), Vector2(-d, -d)]]:
+		var cotes := [[Vector2(d, -d), Vector2(d, d)], [Vector2(d, d), Vector2(-d, d)], [Vector2(-d, d), Vector2(-d, -d)]]
+		# Au nord, la clôture s'ouvre pour le portail de la piscine (lot 10).
+		var portail: Vector2 = _cfg.get_value("piscine", "portail", Vector2.INF)
+		if portail != Vector2.INF:
+			cotes.append([Vector2(-d, -d), Vector2(portail.x - DEMI_PORTAIL - 0.2, -d)])
+			cotes.append([Vector2(portail.x + DEMI_PORTAIL + 0.2, -d), Vector2(d, -d)])
+		else:
+			cotes.append([Vector2(-d, -d), Vector2(d, -d)])
+		for s: Array in cotes:
 			_cloture(s[0], s[1], echelle, false)
 	for s: Array in _cfg.get_value("clotures", "segments", []):
 		_cloture(Vector2(s[0], s[1]), Vector2(s[2], s[3]), echelle, true)
 
 
+
+# --- Lot 10 : le portail de la piscine ------------------------------------------------
+
+## Le portail de la piscine dans la clôture du nord (section [piscine]) : deux piliers blancs, une arche
+## bleue « Piscine », deux battants à barreaux (ouverts le jour, fermés la nuit avec le panneau
+## « Fermée la nuit »), un seuil carrelé de l'autre côté ; la zone qu'on touche pour entrer.
+func _construire_portail_piscine() -> void:
+	if not _cfg.has_section("piscine"):
+		return
+	portail_piscine = _cfg.get_value("piscine", "portail", Vector2.INF)
+	if portail_piscine == Vector2.INF:
+		return
+	var p := Vector3(portail_piscine.x, 0.0, portail_piscine.y)
+	var blanc := Color(1.0, 0.99, 0.97)
+	var bleu := Color(0.55, 0.82, 0.95)
+	for cote_portail: float in [-1.0, 1.0]:
+		var pilier := BoxMesh.new()
+		pilier.size = Vector3(0.4, 2.6, 0.4)
+		_decor_ville.ajouter_forme(pilier, Transform3D(Basis.IDENTITY, p + Vector3(cote_portail * (DEMI_PORTAIL + 0.2), 1.3, 0)), blanc)
+		var boule := SphereMesh.new()
+		boule.radial_segments = 8
+		boule.rings = 4
+		boule.radius = 0.2
+		boule.height = 0.4
+		_decor_ville.ajouter_forme(boule, Transform3D(Basis.IDENTITY, p + Vector3(cote_portail * (DEMI_PORTAIL + 0.2), 3.15, 0)), bleu)
+		_boite(Vector2(p.x + cote_portail * (DEMI_PORTAIL + 0.2), p.z), Vector2(0.2, 0.2), 0.0, 2.6)
+	var arche := BoxMesh.new()
+	arche.size = Vector3(DEMI_PORTAIL * 2.0 + 0.8, 0.5, 0.3)
+	_decor_ville.ajouter_forme(arche, Transform3D(Basis.IDENTITY, p + Vector3(0, 2.75, 0)), bleu)
+	for k in 5:
+		var vague := SphereMesh.new()
+		vague.radial_segments = 8
+		vague.rings = 4
+		vague.radius = 0.09
+		vague.height = 0.12
+		_decor_ville.ajouter_forme(vague, Transform3D(Basis.IDENTITY, p + Vector3(-1.2 + k * 0.6, 3.05, 0)), blanc)
+	var enseigne := Label3D.new()
+	enseigne.name = "EnseignePiscine"
+	enseigne.text = "Piscine"
+	enseigne.font_size = 64
+	enseigne.pixel_size = 0.006
+	enseigne.modulate = Color(1.0, 1.0, 1.0)
+	enseigne.outline_modulate = Color(0.3, 0.5, 0.75)
+	enseigne.outline_size = 12
+	enseigne.position = p + Vector3(0, 2.75, 0.17)
+	enseigne.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(enseigne)
+	# Le seuil carrelé de l'autre côté (on l'aperçoit par le portail ouvert).
+	for i in 7:
+		for k in 3:
+			var x0 := p.x - DEMI_PORTAIL + i * DEMI_PORTAIL * 2.0 / 7.0
+			var z0 := p.z - 0.05 - (k + 1) * 0.5
+			var c := Color(1.0, 0.92, 0.9) if (i + k) % 2 == 0 else Color(0.99, 0.82, 0.86)
+			_sol.ajouter_quad(Vector3(x0, 0.02, z0), Vector3(x0, 0.02, z0 + 0.5), Vector3(x0 + DEMI_PORTAIL * 2.0 / 7.0, 0.02, z0 + 0.5),
+					Vector3(x0 + DEMI_PORTAIL * 2.0 / 7.0, 0.02, z0), c)
+	# Les deux battants (un maillage chacun, tournés autour de leur pilier).
+	for cote_portail: float in [-1.0, 1.0]:
+		var a := Assembleur.new()
+		var largeur := DEMI_PORTAIL
+		for y: float in [0.25, 1.45]:
+			var barre := BoxMesh.new()
+			barre.size = Vector3(largeur, 0.08, 0.06)
+			a.ajouter_forme(barre, Transform3D(Basis.IDENTITY, Vector3(-cote_portail * largeur * 0.5, y, 0)), bleu)
+		for k in 6:
+			var barreau := CylinderMesh.new()
+			barreau.top_radius = 0.025
+			barreau.bottom_radius = 0.025
+			barreau.height = 1.35
+			barreau.radial_segments = 6
+			barreau.rings = 1
+			a.ajouter_forme(barreau, Transform3D(Basis.IDENTITY, Vector3(-cote_portail * (0.1 + k * (largeur - 0.15) / 5.0), 0.85, 0)), blanc)
+		var battant := Node3D.new()
+		battant.name = "Battant%s" % ("Ouest" if cote_portail < 0.0 else "Est")
+		battant.position = p + Vector3(cote_portail * DEMI_PORTAIL, 0, 0)
+		battant.add_child(a.instance("Barreaux"))
+		add_child(battant)
+		_battants.append(battant)
+	# Le panneau « Fermée la nuit », accroché aux battants fermés.
+	_panneau_ferme = Node3D.new()
+	_panneau_ferme.name = "PanneauFerme"
+	_panneau_ferme.position = p + Vector3(0, 1.0, 0.07)
+	var planche := MeshInstance3D.new()
+	var boite := BoxMesh.new()
+	boite.size = Vector3(2.0, 0.42, 0.04)
+	planche.mesh = boite
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.97, 0.9)
+	planche.material_override = m
+	_panneau_ferme.add_child(planche)
+	var texte := Label3D.new()
+	texte.name = "Texte"
+	texte.text = "Fermée la nuit"
+	texte.font_size = 44
+	texte.pixel_size = 0.005
+	texte.modulate = Color(0.45, 0.3, 0.55)
+	texte.outline_size = 0
+	texte.position = Vector3(0, 0, 0.03)
+	texte.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_panneau_ferme.add_child(texte)
+	add_child(_panneau_ferme)
+	var zone_portail := Area3D.new()
+	zone_portail.name = "PortailPiscine"
+	zone_portail.collision_layer = MaisonExterieure.COUCHE_INTERACTIFS
+	zone_portail.collision_mask = 0
+	zone_portail.monitoring = false
+	zone_portail.monitorable = false
+	zone_portail.set_meta("maison", Piscine.NUMERO)
+	var forme := CollisionShape3D.new()
+	var boite_zone := BoxShape3D.new()
+	boite_zone.size = Vector3(DEMI_PORTAIL * 2.0, 2.4, 0.6)
+	forme.shape = boite_zone
+	forme.position = p + Vector3(0, 1.2, 0.2)
+	zone_portail.add_child(forme)
+	add_child(zone_portail)
+	_regler_portail(false)
+
+
+## Le portail ouvert (le jour) ou fermé avec son panneau (la nuit).
+func _regler_portail(nuit: bool) -> void:
+	for i in _battants.size():
+		var cote_portail := -1.0 if i == 0 else 1.0
+		_battants[i].rotation.y = 0.0 if nuit else cote_portail * deg_to_rad(-100.0)
+	if _panneau_ferme:
+		_panneau_ferme.visible = nuit
+
+
+## Vrai si la piscine est ouverte (il y a un portail, et il fait jour).
+func piscine_ouverte() -> bool:
+	return portail_piscine != Vector2.INF and not (cycle and cycle.est_nuit())
+
+
+## Le point du portail (au sol, côté village) : « Entrer » à moins de principal.DISTANCE_PORTE.
+func point_portail() -> Vector3:
+	return Vector3(portail_piscine.x, 0.0, portail_piscine.y + 0.6)
+
+
+## Où elle revient en sortant de la piscine, et la direction où elle regarde (vers le village).
+func point_devant_portail() -> Vector3:
+	return Vector3(portail_piscine.x, 0.05, portail_piscine.y + 1.9)
+
 ## Un transat (chaise longue de jardin, à plat) en quelques boîtes : pieds, cadre de bois blanc,
 ## matelas à rayures de `couleur` et de blanc, petit coussin relevé côté tête. `p` : centre au sol ;
 ## `angle` : direction de la tête (0 = vers le nord, -z ; en radians, sens trigonométrique vu du ciel).
 func _transat(p: Vector2, angle: float, couleur: Color) -> void:
+	sieges.append(transat(_decor_ville, p, angle, couleur, "transat:%d" % sieges.size()))
+	_boite(p, Vector2(TRANSAT["largeur"], TRANSAT["longueur"]) * 0.5, angle, TRANSAT["dessus"])
+
+
+## Le transat dans l'assembleur `a` (repère du lieu) ; renvoie le siège pour ActionsMaison (identifiant
+## `id`). La collision (une boîte de TRANSAT, haute de son dessus) est à poser par le lieu (le village, la
+## piscine du lot 10).
+static func transat(a: Assembleur, p: Vector2, angle: float, couleur: Color, id: String) -> Dictionary:
 	var base := Basis(Vector3.UP, angle)
 	var centre := Vector3(p.x, 0.0, p.y)
 	var bois := Color(1.0, 0.97, 0.92)
@@ -705,10 +880,10 @@ func _transat(p: Vector2, angle: float, couleur: Color) -> void:
 	var ajouter := func(taille: Vector3, position_locale: Vector3, c: Color, penche := 0.0) -> void:
 		var b := boite.duplicate() as BoxMesh
 		b.size = taille
-		_decor_ville.ajouter_forme(b, Transform3D(base * Basis(Vector3.RIGHT, penche), centre + base * position_locale), c)
+		a.ajouter_forme(b, Transform3D(base * Basis(Vector3.RIGHT, penche), centre + base * position_locale), c)
 	# Le repère local : x en largeur, -z vers la tête.
-	var demi_l := TRANSAT["longueur"] * 0.5
-	var demi_w := TRANSAT["largeur"] * 0.5
+	var demi_l: float = TRANSAT["longueur"] * 0.5
+	var demi_w: float = TRANSAT["largeur"] * 0.5
 	for x: float in [-demi_w + 0.05, demi_w - 0.05]:
 		for z: float in [-demi_l + 0.1, demi_l - 0.1]:
 			ajouter.call(Vector3(0.06, 0.26, 0.06), Vector3(x, 0.13, z), bois)
@@ -723,12 +898,11 @@ func _transat(p: Vector2, angle: float, couleur: Color) -> void:
 	# Le petit coussin, côté tête, qui monte vers le bout (comme l'oreiller du lit : la tête s'y pose).
 	ajouter.call(Vector3(TRANSAT["largeur"] - 0.14, COUSSIN.y, COUSSIN.z), Vector3(0, TRANSAT["dessus"] + COUSSIN.x, -demi_l + 0.2),
 			couleur.lightened(0.35), PENTE_COUSSIN)
-	_boite(p, Vector2(demi_w, demi_l), angle, TRANSAT["dessus"])
 	var tete := base * Vector3.FORWARD
-	sieges.append({"id": "transat:%d" % sieges.size(), "action": "s_allonger", "modele": "transat", "objet": -1,
+	return {"id": id, "action": "s_allonger", "modele": "transat", "objet": -1,
 			"sur_meuble": false, "boite": Transform3D(base, centre) * AABB(Vector3(-demi_w, 0, -demi_l), Vector3(demi_w * 2.0, TRANSAT["dessus"], demi_l * 2.0)),
 			"devant": -tete, "tete": tete, "dessus": TRANSAT["dessus"], "taille": Vector2(TRANSAT["largeur"], TRANSAT["longueur"]),
-			"profil": profil_transat()})
+			"profil": profil_transat()}
 
 
 ## Le dessus réel d'un transat le long de son milieu, des pieds à la tête, tous les

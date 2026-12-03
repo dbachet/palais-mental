@@ -72,6 +72,13 @@ extends Node3D
 ## près d'un jeu, le gros bouton propose « Se balancer », « Glisser » ou « Faire du tape-cul » (AireDeJeux),
 ## puis « Descendre » (ou le joystick) ; près d'un enfant (EnfantsVillage), « Jouer à chat » ou « Jouer à
 ## cache-cache », puis « Touché ! » ou « Trouvé ! ».
+##
+## La piscine (lot 10 de la feuille de route 2, demande de l'enfant : « piscine ») : par le portail du nord
+## du village (le jour seulement), un lieu à part (Piscine, numéro 9) chargé comme une maison, en plein air
+## (caméra du dehors). Le gros bouton propose « Plonger » au pied du plongeoir, « S'asseoir au bord »,
+## « Sortir de l'eau », « S'allonger » sur un transat, et près des enfants « Jouer au ballon » puis
+## « Renvoyer le ballon » (EnfantsPiscine). « Mettre mon maillot » (au-dessus du gros bouton) l'habille
+## pour la baignade sans rien garder : sa tenue revient en sortant (ou avec « Remettre ma tenue »).
 
 signal lieu_change(numero: int)
 
@@ -147,6 +154,11 @@ var bouton_nuit: Button
 ## Lot 8 : le magasin où elle est (null ailleurs), et « Remettre ma tenue » pendant un essai.
 var magasin: Boutique
 var bouton_remettre: Button
+## Lot 10 : la piscine où elle est (null ailleurs), « Mettre mon maillot » / « Remettre ma tenue », et vrai
+## pendant qu'elle porte le maillot prêté (sa tenue gardée revient en sortant).
+var piscine: Piscine
+var bouton_maillot: Button
+var en_maillot := false
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
@@ -234,6 +246,11 @@ func _notification(quoi: int) -> void:
 func demander_entree(numero: int) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
+	if numero == Piscine.NUMERO:
+		# Lot 10 : la piscine n'ouvre que le jour (la nuit, le portail est fermé).
+		if village.piscine_ouverte():
+			entrer(numero)
+		return
 	var l = Listes.liste_de_maison(numero) if numero >= Reglages.MAISON_MIN and numero <= Reglages.MAISON_MAX else null
 	if numero == MAISON_LIBRE and not TempsJeu.peut_jouer():
 		figer(true)
@@ -262,7 +279,7 @@ func _choix_fait(mode: String) -> void:
 func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
-	var nouvel_interieur := Interieur.creer(numero)
+	var nouvel_interieur: Interieur = Piscine.creer_piscine() if numero == Piscine.NUMERO else Interieur.creer(numero)
 	if nouvel_interieur == null:
 		return
 	en_transition = true
@@ -293,7 +310,14 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		var place := interieur.place_coffre()
 		coffre = Coffre.creer(Transform3D(Basis(Vector3.UP, place["angle"]), place["position"]))
 		interieur.add_child(coffre)
-	if numero == MAISON_LIBRE:
+	if interieur is Piscine:
+		# Lot 10 : la piscine, ses gestes, ses enfants ; on s'allonge sur ses transats.
+		piscine = interieur as Piscine
+		piscine.joueuse = joueuse
+		piscine.enfants.camera = camera.camera
+		actions_maison = ActionsMaison.creer_lieu(piscine.sieges, Piscine.TERRAIN.grow(-1.0), joueuse)
+		interieur.add_child(actions_maison)
+	elif numero == MAISON_LIBRE:
 		ma_maison = MaMaison.creer(interieur)
 		interieur.add_child(ma_maison)
 		compagnons.ma_maison = ma_maison
@@ -303,7 +327,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		actions_maison = ActionsMaison.creer_maison(interieur, joueuse)
 		if actions_maison:
 			interieur.add_child(actions_maison)
-	magasin = Boutique.creer(interieur)
+	magasin = Boutique.creer(interieur) if piscine == null else null
 	if magasin:
 		magasin.joueuse = joueuse
 		magasin.modele = joueuse.get_node_or_null("Modele") as ModelePersonnage
@@ -317,7 +341,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		await magasin.preparer()
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
 	_placer(interieur.point_entree, interieur.regard_entree)
-	_regler_camera(CAMERA_DEDANS)
+	_regler_camera(CAMERA_DEHORS if piscine else CAMERA_DEDANS)
 	sons_pas.surface = "bois"
 	_mettre_a_jour_boutons(true)
 	lieu_change.emit(numero)
@@ -337,9 +361,16 @@ func sortir(vers_place := false) -> void:
 		meubler.fermer()
 	if magasin:
 		magasin.quitter()
+	if piscine:
+		piscine.arreter()
+		piscine.enfants.arreter_jeu()
 	Sons.jouer("sortir")
 	await _fondre(1.0)
 	var numero := maison_actuelle
+	# Lot 10 : le maillot prêté est rendu, sa tenue revient.
+	if en_maillot:
+		remettre_maillot()
+	piscine = null
 	remove_child(interieur)
 	interieur.queue_free()
 	interieur = null
@@ -363,6 +394,8 @@ func sortir(vers_place := false) -> void:
 	if maison:
 		var dehors := maison.direction_facade()
 		_placer(maison.point_devant() + Vector3(0, 0.05, 0), atan2(dehors.x, dehors.z))
+	elif numero == Piscine.NUMERO:
+		_placer(village.point_devant_portail(), 0.0)
 	if vers_place:
 		_placer(village.depart, deg_to_rad(village.regard_depart))
 	_regler_camera(CAMERA_DEHORS)
@@ -430,7 +463,19 @@ func porte_proche() -> int:
 	for maison in village.maisons:
 		if _distance_sol(p, maison.point_porte()) < DISTANCE_PORTE:
 			return maison.numero
+	# Lot 10 : le portail de la piscine (le jour seulement).
+	if village.piscine_ouverte() and _distance_sol(p, village.point_portail()) < DISTANCE_PORTE:
+		return Piscine.NUMERO
 	return 0
+
+
+## Le point de la porte `numero` (-1 : la sortie du lieu où elle est ; Piscine.NUMERO : le portail).
+func _point_porte(numero: int) -> Vector3:
+	if numero == -1:
+		return interieur.point_porte
+	if numero == Piscine.NUMERO:
+		return village.point_portail()
+	return village.maison(numero).point_porte()
 
 
 func _distance_sol(a: Vector3, b: Vector3) -> float:
@@ -443,7 +488,7 @@ func cible_proche() -> Dictionary:
 	var cible := {}
 	var distance := INF
 	if proche != 0:
-		var p: Vector3 = interieur.point_porte if proche == -1 else village.maison(proche).point_porte()
+		var p := _point_porte(proche)
 		cible = {"type": "porte", "valeur": proche}
 		distance = _distance_sol(joueuse.global_position, p)
 	var c := {}
@@ -464,6 +509,10 @@ func cible_proche() -> Dictionary:
 		if not g.is_empty() and g["distance"] < distance:
 			cible = {"type": "magasin", "valeur": g["indice"], "texte": g["texte"]}
 			distance = g["distance"]
+	# Lot 10 : pendant un plongeon ou une sortie de l'eau, rien ; assise au bord, seulement « Se lever ».
+	if piscine and piscine.en_cours():
+		var geste := piscine.cible_proche(joueuse.global_position)
+		return {} if geste.is_empty() else {"type": "piscine", "valeur": geste["indice"], "texte": geste["texte"]}
 	# Lot 9 : sur une balançoire ou le tape-cul, seulement « Descendre » (rien pendant la glissade).
 	if maison_actuelle == 0 and village.aire and village.aire.en_cours():
 		var en_jeu := village.aire.cible_proche(joueuse.global_position)
@@ -476,6 +525,17 @@ func cible_proche() -> Dictionary:
 			distance = u["distance"]
 			if u["indice"] < 0:
 				return cible  # assise ou allongée : seulement « Se lever »
+	# Lot 10 : à la piscine, « Plonger », « S'asseoir au bord », « Sortir de l'eau » ; près des enfants
+	# « Jouer au ballon » ; « Renvoyer le ballon » passe avant tout le reste.
+	if piscine:
+		var g := piscine.cible_proche(joueuse.global_position)
+		if not g.is_empty() and g["distance"] < distance:
+			cible = {"type": "piscine", "valeur": g["indice"], "texte": g["texte"]}
+			distance = g["distance"]
+		var b := piscine.enfants.cible_proche(joueuse.global_position)
+		if not b.is_empty() and (b["distance"] < distance or b["indice"] == EnfantsPiscine.RENVOYER):
+			cible = {"type": "ballon", "valeur": b["indice"], "texte": b["texte"]}
+			distance = -1.0 if b["indice"] == EnfantsPiscine.RENVOYER else b["distance"]
 	# Lot 6 : dehors, un animal tout près (« Caresser le chat », « Nourrir les canards »).
 	if maison_actuelle == 0 and village.animaux and not (actions and actions.en_cours()):
 		var a := village.animaux.cible_proche(joueuse.global_position)
@@ -533,13 +593,16 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre", "magasin", "aire", "enfant":
+		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 	bouton_decorer.visible = ma_maison != null and not get_tree().paused
 	bouton_temps.visible = ma_maison != null and not get_tree().paused
 	bouton_remettre.visible = magasin != null and magasin.essai != "" and not get_tree().paused
+	bouton_maillot.visible = piscine != null and not piscine.en_cours() and not get_tree().paused \
+			and (en_maillot or GardeRobe.tenue_portee()["haut"] != "maillot")
+	bouton_maillot.text = "Remettre ma tenue" if en_maillot else "Mettre mon maillot"
 	_afficher_temps()
 	_afficher_bouton_nuit()
 
@@ -570,6 +633,58 @@ func _action() -> void:
 			utiliser_aire(_cible["valeur"])
 		"enfant":
 			jouer_enfant(_cible["valeur"])
+		"piscine":
+			agir_piscine(_cible["valeur"])
+		"ballon":
+			jouer_ballon(_cible["valeur"])
+
+
+## Lot 10 : « Plonger », « S'asseoir au bord », « Se lever » ou « Sortir de l'eau » à la piscine.
+func agir_piscine(k: int) -> bool:
+	if piscine == null or en_transition:
+		return false
+	var fait := piscine.agir(k)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## Lot 10 : « Jouer au ballon » ou « Renvoyer le ballon » avec les enfants de la piscine ; elle se tourne
+## vers eux.
+func jouer_ballon(k: int) -> bool:
+	if piscine == null or en_transition or not piscine.enfants.agir(k):
+		return false
+	var centre := piscine.to_global(Vector3(piscine.enfants.centre_jeu().x, 0.0, piscine.enfants.centre_jeu().y))
+	var vers := centre - joueuse.global_position
+	if k == EnfantsPiscine.JOUER and Vector2(vers.x, vers.z).length() > 0.05 and not joueuse.occupee:
+		var angle := atan2(vers.x, vers.z)
+		var t := create_tween()
+		t.tween_method(func(u: float) -> void: joueuse.rotation.y = lerp_angle(joueuse.rotation.y, angle, u), 0.0, 1.0, 0.25)
+	_mettre_a_jour_boutons(true)
+	return true
+
+
+## Lot 10 : « Mettre mon maillot » (sa tenue avec le maillot de bain, sans rien garder) ou « Remettre ma
+## tenue ».
+func mettre_maillot() -> void:
+	if piscine == null or en_transition:
+		return
+	if en_maillot:
+		remettre_maillot()
+	else:
+		var modele := joueuse.get_node_or_null("Modele") as ModelePersonnage
+		if modele:
+			modele.essayer_tenue(GardeRobe.avec_tenue_complete(GardeRobe.tenue_portee(), "maillot"))
+		en_maillot = true
+		Sons.jouer("bouton")
+	_mettre_a_jour_boutons(true)
+
+
+## Lot 10 : sa tenue gardée revient (le maillot prêté est rendu).
+func remettre_maillot() -> void:
+	var modele := joueuse.get_node_or_null("Modele") as ModelePersonnage
+	if modele:
+		modele.remettre_tenue_gardee()
+	en_maillot = false
 
 
 ## Lot 9 : se sert du poste `k` de l'aire de jeux (-1 : descendre).
@@ -679,6 +794,9 @@ func figer(oui: bool) -> void:
 		actions_en_cours().arreter()
 	if oui and village and village.aire and maison_actuelle == 0:
 		village.aire.arreter()
+	if oui and piscine:
+		piscine.arreter()
+		piscine.enfants.arreter_jeu()
 	get_tree().paused = oui
 	joystick.relacher()
 	joystick.visible = not oui
@@ -687,6 +805,7 @@ func figer(oui: bool) -> void:
 		bouton_sortir.visible = false
 		bouton_tableau.visible = false
 		bouton_remettre.visible = false
+		bouton_maillot.visible = false
 		bouton_decorer.visible = false
 		bouton_temps.visible = false
 	else:
@@ -935,6 +1054,8 @@ func cibles_actives() -> Array:
 		cibles = cibles + actions_maison.cibles()
 	if magasin:
 		cibles = cibles + magasin.cibles()
+	if piscine:
+		cibles = cibles + piscine.cibles()
 	for c: Dictionary in cibles:
 		c["position"] = interieur.global_transform * (c["position"] as Vector3)
 	return cibles
@@ -1001,6 +1122,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				utiliser_aire(choisie["indice"])
 			"enfant":
 				jouer_enfant(choisie["indice"])
+			"piscine":
+				agir_piscine(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -1093,6 +1216,19 @@ func _creer_interface() -> void:
 	bouton_remettre.pressed.connect(remettre_tenue)
 	bouton_remettre.visible = false
 	interface.add_child(bouton_remettre)
+	# Lot 10 : « Mettre mon maillot » (« Remettre ma tenue »), à la même place, à la piscine.
+	bouton_maillot = _gros_bouton("Mettre mon maillot", 30)
+	bouton_maillot.name = "BoutonMaillot"
+	bouton_maillot.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bouton_maillot.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bouton_maillot.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_maillot.offset_left = -220
+	bouton_maillot.offset_right = 220
+	bouton_maillot.offset_bottom = -40 - 120 - 18
+	bouton_maillot.offset_top = -40 - 120 - 18 - 92
+	bouton_maillot.pressed.connect(mettre_maillot)
+	bouton_maillot.visible = false
+	interface.add_child(bouton_maillot)
 	bouton_sortir = _gros_bouton("Sortir", 34)
 	bouton_sortir.name = "BoutonSortir"
 	bouton_sortir.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

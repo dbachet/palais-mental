@@ -30,7 +30,7 @@ const DOSSIER := "res://assets/sons/"
 ## Les sons du jeu (assets/sons/<nom>.wav).
 const NOMS: PackedStringArray = ["carte", "trouve", "bouton", "juste", "a_revoir", "reveler", "niveau",
 		"ninja", "etoiles", "coffre", "entrer", "sortir", "saut", "croquer", "lampe", "minutes", "bonbon",
-		"plouf", "ronron", "ouaf", "coin", "piou", "caresse", "rire", "coucou", "nuit", "matin"]
+		"plouf", "ronron", "ouaf", "coin", "piou", "caresse", "rire", "coucou", "nuit", "matin", "boing"]
 const SURFACES: PackedStringArray = ["herbe", "bois"]
 ## Variantes de chaque bruit de pas (pas_herbe_1.wav à pas_herbe_4.wav).
 const VARIANTES_PAS := 4
@@ -213,3 +213,6 @@ func arreter() -> void:
 func _exit_tree() -> void:
 	# Un son encore en cours quand le jeu se ferme resterait en mémoire (fuite signalée par Godot).
 	arreter()
+	# Le mélangeur ne libère un son arrêté qu'à son passage suivant (quelques ms) : on lui en laisse le
+	# temps, sinon un son lancé juste avant la fermeture (un enfant qui glisse…) resterait en mémoire.
+	OS.delay_msec(60)

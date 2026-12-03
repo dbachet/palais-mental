@@ -8,9 +8,10 @@ extends SceneTree
 ##   geste=coucou       tous font coucou de la main (sinon ils sont au repos) ; « joie » : petits bonds
 ##   phrase=1           chacun dit une petite phrase (sa bulle)
 ##   temps=0.6          secondes d'animation avant l'image
+##   lieu=piscine       les enfants de la piscine (lot 10, donnees/piscine.cfg : en tenue de bain)
 
 var _options := {"sortie": "build/captures/lot9/planche.png", "angle": "15", "geste": "", "phrase": "0",
-		"recul": "", "haut": "", "temps": "0.6"}
+		"recul": "", "haut": "", "temps": "0.6", "lieu": "village"}
 
 
 func _initialize() -> void:
@@ -26,7 +27,7 @@ func _dessiner() -> void:
 	# n'existent pas encore quand ce script est compilé.
 	var EnfantScript: GDScript = load("res://scripts/enfants/enfant.gd")
 	var cfg := ConfigFile.new()
-	cfg.load("res://donnees/village.cfg")
+	cfg.load("res://donnees/piscine.cfg" if _options["lieu"] == "piscine" else "res://donnees/village.cfg")
 	var liste: Array = cfg.get_value("enfants", "liste", [])
 	var monde := Node3D.new()
 	root.add_child(monde)

@@ -23,7 +23,7 @@ static func texture(categorie: String, id: String, couleur := Color(1, 0.74, 0.8
 static func formes(categorie: String, id: String, c: Color, c2: Color, c3: Color) -> Array:
 	var f: Array = []
 	match categorie:
-		"haut" when id in ["robe", "robe_ete"]:
+		"haut" when id in ["robe", "robe_ete", "maillot"]:
 			f.append_array(_robe(id, c))
 		"haut" when id in ["sweat", "pyjama_haut"]:
 			# Manches longues.
@@ -50,6 +50,12 @@ static func formes(categorie: String, id: String, c: Color, c2: Color, c3: Color
 			for k in 5:
 				var x := 0.3 + 0.1 * k
 				f.append(["trait", c.darkened(0.15), Vector2(lerpf(0.4, 0.6, k / 4.0), 0.32), Vector2(x - 0.02 + (k - 2) * 0.05, 0.76), 0.012])
+		"bas" when id == "short_bain":
+			f.append(["poly", c, [Vector2(0.24, 0.3), Vector2(0.76, 0.3), Vector2(0.84, 0.66), Vector2(0.56, 0.68), Vector2(0.5, 0.5),
+					Vector2(0.44, 0.68), Vector2(0.16, 0.66)]])
+			f.append(["trait", c.darkened(0.2), Vector2(0.24, 0.33), Vector2(0.76, 0.33), 0.035])
+			f.append(["trait", c.lerp(Color.WHITE, 0.6), Vector2(0.27, 0.4), Vector2(0.2, 0.62), 0.03])
+			f.append(["trait", c.lerp(Color.WHITE, 0.6), Vector2(0.73, 0.4), Vector2(0.8, 0.62), 0.03])
 		"bas" when id == "short":
 			f.append(["poly", c, [Vector2(0.26, 0.24), Vector2(0.74, 0.24), Vector2(0.8, 0.68), Vector2(0.55, 0.7), Vector2(0.5, 0.46),
 					Vector2(0.45, 0.7), Vector2(0.2, 0.68)]])
@@ -76,6 +82,11 @@ static func formes(categorie: String, id: String, c: Color, c2: Color, c3: Color
 			f.append(["poly", Color.WHITE, [Vector2(0.18, 0.74), Vector2(0.92, 0.74), Vector2(0.9, 0.86), Vector2(0.2, 0.86)]])
 			for k in 3:
 				f.append(["trait", Color.WHITE, Vector2(0.4 + k * 0.07, 0.42 + k * 0.05), Vector2(0.5 + k * 0.07, 0.4 + k * 0.05), 0.02])
+		"chaussures" when id == "tongs":
+			f.append(["ellipse", c, Vector2(0.5, 0.56), Vector2(0.18, 0.34)])
+			f.append(["ellipse", c.lerp(Color.WHITE, 0.5), Vector2(0.5, 0.58), Vector2(0.12, 0.27)])
+			f.append(["trait", c.darkened(0.25), Vector2(0.5, 0.36), Vector2(0.38, 0.56), 0.035])
+			f.append(["trait", c.darkened(0.25), Vector2(0.5, 0.36), Vector2(0.62, 0.56), 0.035])
 		"chaussures" when id == "ballerines":
 			f.append(["poly", c, [Vector2(0.14, 0.56), Vector2(0.4, 0.62), Vector2(0.62, 0.56), Vector2(0.88, 0.62), Vector2(0.9, 0.76),
 					Vector2(0.14, 0.76)]])
@@ -293,6 +304,14 @@ static func _petit_motif(motif: String, c: Color, pt: Vector2, r: float) -> Arra
 ## Une robe (vignettes de la robe et des tenues à robe), couleur c.
 static func _robe(id: String, c: Color) -> Array:
 	var f: Array = []
+	if id == "maillot":
+		# Le maillot une pièce : bretelles, échancré sur les hanches, un petit nœud.
+		f.append(["trait", c, Vector2(0.38, 0.1), Vector2(0.39, 0.26), 0.04])
+		f.append(["trait", c, Vector2(0.62, 0.1), Vector2(0.61, 0.26), 0.04])
+		f.append(["poly", c, [Vector2(0.34, 0.22), Vector2(0.66, 0.22), Vector2(0.62, 0.5), Vector2(0.7, 0.72), Vector2(0.56, 0.84),
+				Vector2(0.44, 0.84), Vector2(0.3, 0.72), Vector2(0.38, 0.5)]])
+		f.append(["cercle", Color.WHITE, Vector2(0.5, 0.3), 0.04])
+		return f
 	if id == "robe_ete":
 		f.append(["trait", c, Vector2(0.38, 0.06), Vector2(0.4, 0.2), 0.03])
 		f.append(["trait", c, Vector2(0.62, 0.06), Vector2(0.6, 0.2), 0.03])

@@ -86,6 +86,9 @@ signal plouf(force: float, ou: Vector3)
 ## Vrai pendant une action du jeu libre (ActionsMaison) : elle ne bouge plus, ne tombe pas, ne
 ## saute pas ; le joystick (ou « Sauter ») émet veut_bouger.
 var occupee := false
+## Vrai quand un geste mène aussi l'allure du modèle pendant qu'elle est occupée (le plongeon de la
+## piscine, lot 10 : elle marche sur la planche) : _pas_occupee() ne remet plus sa vitesse à 0.
+var allure_menee := false
 
 ## Vrai entre le décollage d'un saut et l'atterrissage.
 var en_saut := false
@@ -260,7 +263,7 @@ func _pas_occupee() -> void:
 	if lire_entree().length() > 0.35:
 		veut_bouger.emit()
 	var modele := get_node_or_null("Modele")
-	if modele and modele.has_method("definir_vitesse"):
+	if modele and modele.has_method("definir_vitesse") and not allure_menee:
 		modele.definir_vitesse(0.0)
 
 
@@ -326,7 +329,9 @@ func _changer_eau(voulu: String) -> void:
 		en_saut = false
 		a_atterri.emit()
 	var vitesse := Vector3(velocity.x, 0.0, velocity.z).length() + maxf(0.0, -velocity.y) * 0.5
-	if avant == "" and zone_eau:
+	if occupee:
+		pass  # un geste la mène (le plongeon de la piscine) : il fait lui-même son éclaboussure
+	elif avant == "" and zone_eau:
 		# Elle entre dans l'eau : une éclaboussure, plus forte si elle arrive vite (ou en sautant).
 		plouf.emit(clampf(0.35 + vitesse * 0.25, 0.35, 1.0), _point_surface())
 	elif voulu == "nage" and avant == "patauge":

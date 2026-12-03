@@ -22,7 +22,10 @@
 #   l'aire de jeux et les enfants (lot 9) : l'aire avec ses quatre enfants et trois compagnons (de
 #   l'entrée, de haut, elle sur la balançoire, en haut du toboggan, en jouant à chat), dans les limites
 #   du dehors ; et les enfants seuls (même vue avec et sans eux) : 30 appels de dessin et 100 000
-#   primitives au plus (sans ombre portée : une seule passe).
+#   primitives au plus (sans ombre portée : une seule passe) ;
+#   la piscine (lot 10) : le portail du village (jour et nuit), la piscine avec ses quatre enfants et trois
+#   compagnons (de l'entrée, de haut, vers le sud, pendant un plongeon, en jouant au ballon), dans les
+#   limites du dehors ; et ses enfants seuls (ballon compris), dans les mêmes limites que ceux de l'aire.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -266,6 +269,19 @@ mesurer_enfants() { # nom options...
 	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 30 "$prims" 100000 "$etat" | tee -a "$TABLEAU"
 }
 mesurer_enfants enfants_seuls pos=15.4,16.4 rot=45 interface=0 images=120
+
+# Lot 10 : la piscine (un lieu à part, en plein air : limites du dehors). Devant le portail du village (de
+# jour, et la nuit fermé) ; dans la piscine avec ses quatre enfants et trois compagnons : de l'entrée, de
+# haut, vers le sud (transats, cabines, pataugeoire), pendant le plongeon, en jouant au ballon (en
+# maillot) ; et ses enfants seuls (même vue avec et sans eux, ballon compris).
+mesurer portail_piscine 250 300000 pos=-13,-25.5 rot=180 compagnons=fee,lapin,dragon images=60
+mesurer nuit_portail_piscine 250 300000 nuit=1 pos=-13,-26.5 rot=180 compagnons=fee,lapin,dragon images=120
+mesurer piscine_entree 250 300000 piscine=vue compagnons=fee,lapin,dragon images=120
+mesurer piscine_de_haut 250 300000 piscine=vue pos=0,4 rot=180 distance=7 tangage=-45 compagnons=mouton,licorne,lapin images=120
+mesurer piscine_vers_le_sud 250 300000 piscine=vue pos=2,-8 rot=0 compagnons=fee,lapin,dragon images=120
+mesurer piscine_plongeon 250 300000 piscine=plonger apres=3.8 compagnons=mouton,licorne,lapin
+mesurer piscine_ballon 250 300000 piscine=ballon maillot=1 apres=1.5 compagnons=fee,lapin,dragon
+mesurer_enfants enfants_piscine_seuls piscine=vue pos=-3,4 rot=180 interface=0 images=120
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

@@ -228,6 +228,20 @@ static func creer_village(v: Village, j: Joueuse) -> ActionsMaison:
 	return a
 
 
+## Les actions d'un lieu du dehors fait de sièges donnés (la piscine du lot 10 : ses transats), repère du
+## lieu ; `zone` : où elle peut se relever.
+static func creer_lieu(sieges: Array[Dictionary], zone_lieu: Rect2, j: Joueuse) -> ActionsMaison:
+	var a := ActionsMaison.new()
+	a.name = "ActionsLieu"
+	a.joueuse = j
+	a.zone = zone_lieu
+	a.portee = PORTEE_DEHORS
+	for e: Dictionary in sieges:
+		a.externes.append(e.duplicate())
+	a._construire_elements()
+	return a
+
+
 ## Où elle peut se relever : toutes les pièces (le rectangle qui les contient ; place_libre() vérifie
 ## aussi qu'elle est bien dans une pièce, loin de ses murs).
 func _zone_piece() -> void:

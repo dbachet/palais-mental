@@ -388,6 +388,15 @@ def sons():
         p = poser(p, note(f, 0.45, 0.55, CLOCHETTE, attaque=0.02), debut)
     s["matin"] = finir(p, -26, 1.0)
 
+    # Boing (lot 10, la piscine : le ballon de plage) : un « boing » rond et grave qui remonte un peu,
+    # comme un ballon gonflé qu'on tape doucement, puis un tout petit rebond. Très doux : on l'entend à
+    # chaque passe.
+    p = silence(0.5)
+    p = poser(p, glisse([(0, 190), (0.05, 300), (0.22, 250)], 0.9, forme="triangle", attaque=0.024), 0.0)
+    p = poser(p, bruit_feutre(0.05, 700, 0.18, graine=81, attaque=0.024, extinction=0.03), 0.0)
+    p = poser(p, glisse([(0, 260), (0.04, 330), (0.12, 300)], 0.35, forme="triangle", attaque=0.014), 0.24)
+    s["boing"] = finir(p, -28, 0.5, reverb=0.08)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

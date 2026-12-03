@@ -723,7 +723,7 @@ func cible_proche(position_monde: Vector3) -> Dictionary:
 	var meilleur := {}
 	for k in elements.size():
 		var d := distance_a(elements[k], p)
-		if d >= portee:
+		if d >= portee or not _proposable(elements[k], p):
 			continue
 		# Une gourmandise ou un petit objet posé sur un meuble passe avant le meuble qui le porte
 		# (sa boîte est dans celle du meuble, qui serait toujours aussi proche).
@@ -731,6 +731,12 @@ func cible_proche(position_monde: Vector3) -> Dictionary:
 		if meilleur.is_empty() or rang < meilleur["rang"]:
 			meilleur = {"indice": k, "distance": d, "texte": libelle(k), "rang": rang}
 	return meilleur
+
+
+## Montagne agrandie : un élément qui a un « dedans » (la tente : Callable(p) -> bool) n'est proposé
+## que si elle y est (`p`, repère du nœud) ; on ne s'assoit pas sous la tente à travers la toile.
+static func _proposable(e: Dictionary, p: Vector3) -> bool:
+	return not e.has("dedans") or bool((e["dedans"] as Callable).call(p))
 
 
 ## Distance à plat de `p` (repère du nœud) à l'élément `e` : à sa boîte, ou, s'il est tourné (banc,
@@ -754,7 +760,11 @@ func cibles() -> Array:
 	var liste: Array = []
 	if action != "":
 		return liste
+	var p := to_local(joueuse.global_position) if is_instance_valid(joueuse) and joueuse.is_inside_tree() and is_inside_tree() \
+			else Vector3.INF
 	for k in elements.size():
+		if p != Vector3.INF and not _proposable(elements[k], p):
+			continue
 		var b: AABB = elements[k]["boite"]
 		var centre := b.get_center()
 		if elements[k]["action"] == "s_allonger":
@@ -963,6 +973,9 @@ func place_libre(place: Vector3, objets_poses := true) -> bool:
 	if not zone.has_point(Vector2(place.x, place.z)):
 		return false
 	if interieur and not interieur.dans_la_piece(Vector3(place.x, 0.0, place.z), MARGE_MUR):
+		return false
+	# Sous la tente (montagne agrandie) : elle se relève sous la toile.
+	if element.has("dedans") and not _proposable(element, place):
 		return false
 	if objets_poses:
 		for e: Dictionary in elements:

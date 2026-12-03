@@ -44,7 +44,9 @@ const ROBES := {
 	"herisson": {"brun": {"base": Color(0.98, 0.90, 0.80), "piquants": Color(0.70, 0.56, 0.48), "pointes": Color(0.90, 0.80, 0.72)}},
 	"ecureuil": {"roux": {"base": Color(0.96, 0.62, 0.40), "clair": Color(1.0, 0.93, 0.82), "queue": Color(0.98, 0.68, 0.44)}},
 	# Lot 11 (la montagne).
-	"marmotte": {"miel": {"base": Color(0.86, 0.68, 0.50), "clair": Color(0.99, 0.90, 0.78), "fonce": Color(0.62, 0.48, 0.42)}},
+	# Retours iPad (« la marmotte ressemble à un chat ») : brun-gris comme la vraie, plus le roux du chat.
+	"marmotte": {"brune": {"base": Color(0.68, 0.59, 0.52), "dos": Color(0.55, 0.48, 0.45), "clair": Color(0.90, 0.83, 0.74),
+			"fonce": Color(0.34, 0.28, 0.28)}},
 	"chamois": {"noisette": {"base": Color(0.88, 0.70, 0.54), "clair": Color(1.0, 0.95, 0.88), "raies": Color(0.48, 0.38, 0.40),
 			"cornes": Color(0.36, 0.30, 0.34), "sabots": Color(0.44, 0.38, 0.40)}},
 	"mesange": {"bleue": {"base": Color(1.0, 0.88, 0.45), "calotte": Color(0.50, 0.72, 1.0), "joues": Color(1.0, 1.0, 1.0),
@@ -410,39 +412,50 @@ static func _ecureuil(p: Dictionary, pal: Dictionary) -> void:
 	p["allure"] = "bonds"
 
 
-## Marmotte (lot 11) : grosse boule couleur miel en forme de poire, ventre crème, petites oreilles
-## rondes, museau crème avec deux petites dents blanches, courte queue foncée au bout ; elle trottine en
-## roulant et se dresse debout pour guetter (geste « debout »).
+## Marmotte (lot 11 ; refaite après les retours iPad : « la marmotte ressemble à un chat ») : une grosse
+## poire brun-gris toute basse (le dos plus foncé, le ventre crème), sans cou, la tête large et un peu
+## aplatie posée sur le corps, de toutes petites oreilles rondes collées à la tête, de petits yeux, un
+## large museau crème et une truffe foncée, deux grandes dents blanches bien visibles, de grosses joues,
+## des pattes courtes et foncées, une queue courte et plate au bout foncé ; ni moustaches, ni oreilles
+## pointues. Elle trottine en roulant, se dresse debout sur ses pattes arrière, les pattes avant contre
+## le ventre, et siffle doucement (Animal).
 static func _marmotte(p: Dictionary, pal: Dictionary) -> void:
 	var base: Color = pal["base"]
 	var clair: Color = pal["clair"]
+	var fonce: Color = pal["fonce"]
 	var c: Array = p["corps"]
-	_ellipsoide(c, Vector3(0, 0.1, -0.02), Vector3(0.1, 0.09, 0.13), base, Basis(), 18, 10)
-	_ellipsoide(c, Vector3(0, 0.085, 0.06), Vector3(0.07, 0.07, 0.06), clair)
+	_ellipsoide(c, Vector3(0, 0.112, -0.035), Vector3(0.118, 0.106, 0.15), base, Basis(), 18, 10)  # la poire
+	_ellipsoide(c, Vector3(0, 0.1, -0.1), Vector3(0.124, 0.095, 0.09), base, Basis(), 14, 8)  # le gros derrière
+	_ellipsoide(c, Vector3(0, 0.165, -0.05), Vector3(0.088, 0.055, 0.125), pal["dos"])  # le dos plus foncé
+	_ellipsoide(c, Vector3(0, 0.1, 0.05), Vector3(0.08, 0.085, 0.07), clair)  # le ventre
 	for s in [-1.0, 1.0]:
-		_ellipsoide(c, Vector3(0.065 * s, 0.06, -0.07), Vector3(0.04, 0.05, 0.06), base)  # cuisses
-		_ellipsoide(c, Vector3(0.06 * s, 0.014, -0.03), Vector3(0.026, 0.014, 0.05), pal["fonce"])  # pieds
-		_ellipsoide(c, Vector3(0.045 * s, 0.025, 0.08), Vector3(0.02, 0.025, 0.022), pal["fonce"])  # pattes avant
-	p["pivot_tete"] = Vector3(0, 0.15, 0.09)
+		_ellipsoide(c, Vector3(0.078 * s, 0.055, -0.09), Vector3(0.045, 0.05, 0.065), base)  # cuisses
+		_ellipsoide(c, Vector3(0.068 * s, 0.014, -0.06), Vector3(0.03, 0.014, 0.055), fonce)  # pieds arrière
+		_ellipsoide(c, Vector3(0.045 * s, 0.035, 0.095), Vector3(0.022, 0.035, 0.022), fonce)  # pattes avant
+		_ellipsoide(c, Vector3(0.045 * s, 0.006, 0.105), Vector3(0.022, 0.008, 0.026), fonce)
+	p["pivot_tete"] = Vector3(0, 0.16, 0.1)
 	var t: Array = p["tete"]
-	var ct := Vector3(0, 0.035, 0.03)
-	var rt := Vector3(0.075, 0.066, 0.07)
+	var ct := Vector3(0, 0.022, 0.035)
+	var rt := Vector3(0.074, 0.06, 0.07)
 	_ellipsoide(t, ct, rt, base, Basis(), 18, 10)
-	_ellipsoide(t, ct + Vector3(0, -0.022, 0.05), Vector3(0.04, 0.032, 0.03), clair)  # museau
-	_ellipsoide(t, ct + Vector3(0, -0.005, 0.075), Vector3(0.013, 0.01, 0.008), Color(0.45, 0.32, 0.36))  # truffe
+	_ellipsoide(t, ct + Vector3(0, 0.03, -0.01), Vector3(0.06, 0.03, 0.055), pal["dos"])  # le dessus de la tête
 	for s in [-1.0, 1.0]:
-		_ellipsoide(t, ct + Vector3(0.006 * s, -0.05, 0.068), Vector3(0.006, 0.01, 0.004), BLANC)  # deux dents
-		_ellipsoide(t, ct + Vector3(0.058 * s, 0.045, -0.015), Vector3(0.018, 0.017, 0.01), pal["fonce"])  # oreilles
-	_yeux(t, ct, rt, 0.48, 0.18, 0.02, base)
-	p["pivot_queue"] = Vector3(0, 0.07, -0.14)
-	var pts: Array[Vector3] = []
-	for i in 6:
-		var u := i / 5.0
-		pts.append(Vector3(0, u * 0.03, -u * 0.08))
-	p["queue"].append([_tube(pts, 0.024, 0.018, 8), Transform3D(), base])
-	_ellipsoide(p["queue"], pts[-1], Vector3(0.02, 0.02, 0.024), pal["fonce"])
-	p["assis"] = Vector3(0, 0.02, -0.08)
-	p["ombre"] = 0.16
+		_ellipsoide(t, ct + Vector3(0.042 * s, -0.022, 0.035), Vector3(0.036, 0.032, 0.034), clair)  # grosses joues
+		# Toutes petites oreilles rondes, collées sur les côtés.
+		_ellipsoide(t, ct + Vector3(0.062 * s, 0.03, -0.022), Vector3(0.012, 0.016, 0.016), fonce)
+	_ellipsoide(t, ct + Vector3(0, -0.012, 0.06), Vector3(0.042, 0.03, 0.026), clair)  # museau large
+	_ellipsoide(t, ct + Vector3(0, 0.004, 0.084), Vector3(0.017, 0.011, 0.009), fonce)  # truffe
+	var dent := BoxMesh.new()
+	dent.size = Vector3(0.011, 0.024, 0.006)
+	for s in [-1.0, 1.0]:
+		t.append([dent, Transform3D(Basis(Vector3.RIGHT, -0.15), ct + Vector3(0.0065 * s, -0.045, 0.073)), BLANC])  # deux grandes dents
+	_yeux(t, ct, rt, 0.62, 0.32, 0.016, base)
+	p["pivot_queue"] = Vector3(0, 0.075, -0.18)
+	# Queue courte et plate, le bout foncé.
+	_ellipsoide(p["queue"], Vector3(0, 0.004, -0.035), Vector3(0.032, 0.014, 0.05), pal["dos"], Basis(Vector3.RIGHT, -0.25))
+	_ellipsoide(p["queue"], Vector3(0, 0.016, -0.08), Vector3(0.028, 0.013, 0.025), fonce, Basis(Vector3.RIGHT, -0.25))
+	p["assis"] = Vector3(0, 0.02, -0.09)
+	p["ombre"] = 0.17
 	p["haut"] = 0.3
 	p["allure"] = "trottine"
 

@@ -830,9 +830,11 @@ func agir_montagne(k: int) -> bool:
 	return fait
 
 
-## Lot 11 : « Faire griller une guimauve » (le bouton au-dessus du gros bouton, assise sur une bûche).
+## Lot 11 : « Faire griller une guimauve » (le bouton au-dessus du gros bouton, assise sur une bûche) ;
+## sous la tente, « Sortir de la tente ».
 func griller_guimauve() -> void:
-	agir_montagne(Montagne.GUIMAUVE)
+	if montagne:
+		agir_montagne(montagne.indice_secondaire() if montagne.indice_secondaire() >= 0 else Montagne.GUIMAUVE)
 
 
 ## Lot 10 : « Jouer au ballon » ou « Renvoyer le ballon » avec les enfants de la piscine ; elle se tourne

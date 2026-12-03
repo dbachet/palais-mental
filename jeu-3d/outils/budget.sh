@@ -28,6 +28,8 @@
 #   limites du dehors ; et ses enfants seuls (ballon compris), dans les mêmes limites que ceux de l'aire ;
 #   la montagne (lot 11) : son portail du village, le bas du sentier, le camp de jour et la nuit (feu,
 #   étoiles, lucioles), une guimauve et le belvédère, avec trois compagnons, dans les limites du dehors ;
+#   la montagne agrandie : la forêt, le sommet et son sentier, un rocher, le chemin de pierres, la
+#   longue-vue et la tente la nuit, dans les mêmes limites ;
 #   le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») : Ma maison avec sa
 #   cuisine et sa salle de bain (dans le bain, sous la douche), elle avec ses deux bagages et trois
 #   compagnons, des objets sortis dans le village, et l'annexe du Magasin de meubles ;
@@ -300,6 +302,16 @@ mesurer montagne_camp 250 300000 montagne=camp compagnons=mouton,licorne,lapin i
 mesurer nuit_montagne_camp 250 300000 montagne=camp nuit=1 compagnons=fee,lapin,dragon images=120
 mesurer montagne_guimauve 250 300000 montagne=guimauve apres=2 compagnons=mouton,licorne,lapin
 mesurer montagne_belvedere 250 300000 montagne=sommet compagnons=fee,lapin,dragon images=120
+# Montagne agrandie : la forêt de sapins (sa clairière), le sommet de la montagne blanche (cairn, drapeau,
+# vue), le sentier qui y monte, debout sur un rocher, sur le chemin de pierres de la forêt, dans la
+# longue-vue, sous la tente ; toujours avec trois compagnons.
+mesurer montagne_foret 250 300000 montagne=foret compagnons=fee,lapin,dragon images=120
+mesurer montagne_cime 250 300000 montagne=cime compagnons=mouton,licorne,lapin images=120
+mesurer montagne_vers_cime 250 300000 montagne=vue pos=-35.8,-21 rot=0 lacet=180 compagnons=fee,lapin,dragon images=120
+mesurer montagne_rocher 250 300000 montagne=rocher compagnons=fee,lapin,dragon images=120
+mesurer montagne_pierres 250 300000 montagne=pierres compagnons=mouton,licorne,lapin images=120
+mesurer montagne_longue_vue 250 300000 montagne=longue_vue apres=4.5 compagnons=fee,lapin,dragon
+mesurer nuit_montagne_tente 250 300000 montagne=tente_allongee nuit=1 apres=1.5 compagnons=fee,lapin,dragon
 
 # Lot « Sac à dos, valise, cuisine et salle de bain » : Ma maison avec sa cuisine et sa salle de bain
 # (outils/capture_sac.gd), elle avec son sac à dos et sa valise et trois compagnons : vue de la cuisine,

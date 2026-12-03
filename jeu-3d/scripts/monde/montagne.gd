@@ -12,16 +12,23 @@ extends Interieur
 ##   jamais) ; au loin, la vallée, un lac, des sommets enneigés et le village tout petit ;
 ## - un sentier qui serpente (un ruban de terre claire), des sapins, des rochers, des fleurs et de l'herbe ;
 ## - un petit étang où l'on patauge (ZoneEau, jamais assez profond pour nager), sa cascade sur une butte ;
-## - le camp : la tente, le sac de couchage (« Dormir près du feu »), trois bûches autour du feu (on s'y
+## - le camp : la tente (on y entre), le sac de couchage (« Dormir près du feu »), trois bûches autour du feu (on s'y
 ##   assoit ; deux enfants sont déjà assis sur les deux autres, EnfantsCamp), un tas de bois ;
 ## - le feu de camp (FeuDeCamp) : « Allumer le feu », puis « Faire griller une guimauve » (elle s'assoit
 ##   sur la bûche libre, tend son bâton au-dessus des flammes, la guimauve dore, elle la croque : toujours
 ##   réussi) ; assise sur la bûche, le bouton au-dessus du gros bouton propose une autre guimauve ;
 ## - « Dormir près du feu » : elle s'allonge dans le sac de couchage, la nuit tombe doucement (étoiles,
 ##   lune, lucioles, le feu qui éclaire le camp), puis le matin revient et elle se relève ;
-## - le banc du belvédère (on s'y assoit face à la vallée), une longue-vue ;
+## - le banc du belvédère (on s'y assoit face à la vallée), une longue-vue (« Regarder dans la longue-vue ») ;
 ## - des animaux de montagne (AnimauxVillage sur une CartePassage de la montagne : marmottes, chamois,
 ##   mésanges, donnees/montagne.cfg).
+## Montagne agrandie (retours iPad) : une forêt de sapins à l'est (sentier, champignons, clairière et sa
+## souche) ; à l'ouest, un sentier en lacets jusqu'au sommet de la montagne blanche (neige, cairn,
+## drapeau, vue) ; les rochers proches ont leur vraie forme (on y monte d'un saut), des chemins de pierres
+## (sur l'étang, et jusqu'au rocher aux fleurs de la forêt, avec une petite aide à l'atterrissage) ; on
+## entre sous la tente (TenteMontagne : s'asseoir, s'allonger) ; on regarde dans la longue-vue
+## (LongueVue). Des murs invisibles le long des cases où l'on marche, et un filet de secours (on revient
+## au dernier endroit sûr) : on ne tombe jamais.
 ## La nuit (bouton « Nuit ») : un cycle du jour à elle (CycleJour, DecorNuit), réglé comme celui du village
 ## en entrant ; le village prend celui de la montagne en sortant. La nuit, le feu s'allume tout seul.
 ##
@@ -36,11 +43,13 @@ const NOM := "Montagne"
 const FICHIER := "res://donnees/montagne.cfg"
 ## Hauteur du nœud dans le monde (m) : l'entrée (BAS) arrive à 0.
 const DECALAGE := 5.5
-## La grille du terrain (x, z, pas de 1 m) et le rectangle où l'on marche (murs invisibles autour).
-const GRILLE := Rect2(-36.0, -44.0, 72.0, 88.0)
+## La grille du terrain (x, z, pas de 1 m) et le rectangle du premier lot (l'entrée, le camp, le belvédère),
+## où l'on marche toujours ; « Montagne agrandie » : on marche aussi dans la forêt de sapins (FORET, à
+## l'est) et jusqu'en haut de la montagne blanche (CIME, à l'ouest, par PASSAGE_CIME) : zone_de_marche().
+const GRILLE := Rect2(-108.0, -64.0, 172.0, 108.0)
 const MARCHE := Rect2(-23.0, -39.4, 46.0, 78.3)
 ## Joueuse.limite_terrain dans la montagne.
-const LIMITE := 45.0
+const LIMITE := 110.0
 ## Le relief le long de z : l'entrée (BAS), la pente, le camp à plat (0), la pente, le sommet (SOMMET), la
 ## falaise au-delà de Z_BORD (CHUTE m plus bas, la vallée).
 const Z_ENTREE := 29.0
@@ -78,7 +87,7 @@ const ECHELLE_BUCHE := 2.2
 ## Le sac de couchage : centre (x, z), direction de la tête, taille (largeur, longueur), épaisseur.
 const SAC := {"centre": Vector2(3.9, 1.6), "tete": Vector2(0.6, 0.8), "taille": Vector2(0.72, 1.5), "dessus": 0.09}
 ## La tente (centre, largeur, profondeur, hauteur).
-const TENTE := {"centre": Vector2(8.2, -4.4), "largeur": 2.4, "profondeur": 2.6, "hauteur": 1.75}
+const TENTE := {"centre": Vector2(8.2, -4.4)}
 ## Le banc du belvédère (il regarde la vallée, au nord) et la longue-vue.
 const BANC := Vector2(-1.0, -37.9)
 const LONGUE_VUE := Vector2(2.6, -38.5)
@@ -87,6 +96,49 @@ const Z_BARRIERE := -39.75
 const VILLAGE_LOIN := Vector2(-10.0, -122.0)
 const LAC := Vector2(24.0, -100.0)
 const RAYON_LAC := 13.0
+## « Montagne agrandie » (retours iPad : « agrandis un peu la partie montagne pour pouvoir aller marcher
+## un peu plus loin et même pouvoir aller tout en haut des montagnes blanches et dans la forêt de sapins »).
+## La forêt de sapins, à l'est du camp (la crête de l'est recule derrière elle) : où l'on marche, sa
+## clairière (champignons en rond, une souche) et, sur la pente du nord, le rocher aux fleurs.
+const FORET := Rect2(23.0, -22.0, 33.0, 34.0)
+const CLAIRIERE_FORET := Vector2(44.0, -4.0)
+const RAYON_CLAIRIERE_FORET := 5.0
+## La montagne blanche, à l'ouest : un sommet arrondi (CIME, HAUTEUR_CIME m au-dessus du camp) sur un massif
+## de RAYON_MASSIF m de rayon, enneigé au-dessus de NEIGE m ; on y marche dans un disque de RAYON_CIME m (au
+## nord de Z_CIME_SUD), rejoint depuis le haut du sentier du belvédère par PASSAGE_CIME.
+const CIME := Vector2(-70.0, -24.0)
+const HAUTEUR_CIME := 24.0
+const RAYON_MASSIF := 60.0
+const RAYON_CIME := 33.0
+const Z_CIME_SUD := -5.0
+const PASSAGE_CIME := Rect2(-41.0, -37.0, 19.0, 25.0)
+const NEIGE := Vector2(15.0, 19.0)
+## Les nouveaux sentiers : vers la forêt (du camp à la clairière) et jusqu'au sommet (en lacets doux, depuis
+## le sentier du belvédère).
+const SENTIER_FORET := [Vector2(8.5, 1.5), Vector2(14.0, 3.0), Vector2(20.0, 1.0), Vector2(26.0, -2.0), Vector2(32.0, -1.0),
+		Vector2(38.0, -3.5), Vector2(41.0, -4.0)]
+const SENTIER_CIME := [Vector2(-9.5, -14.0), Vector2(-14.0, -20.0), Vector2(-18.5, -24.5), Vector2(-20.5, -29.0),
+		Vector2(-21.5, -32.5), Vector2(-24.5, -33.0), Vector2(-29.0, -27.0), Vector2(-33.0, -20.0), Vector2(-35.0, -16.5),
+		Vector2(-35.8, -21.0), Vector2(-36.3, -28.0), Vector2(-37.3, -32.8), Vector2(-40.0, -29.0), Vector2(-42.5, -21.3),
+		Vector2(-46.9, -14.7), Vector2(-52.5, -9.5), Vector2(-52.0, -14.0), Vector2(-51.6, -19.5), Vector2(-53.4, -25.1),
+		Vector2(-56.5, -30.0), Vector2(-61.4, -33.8), Vector2(-67.0, -35.2), Vector2(-72.4, -32.5), Vector2(-73.0, -28.0),
+		Vector2(-71.5, -25.0)]
+## Des gros rochers plats où grimper, au bord des sentiers : [centre, échelle, angle, modèle].
+const ROCHERS_PLATS := [[Vector2(-5.5, 13.5), 2.6, 0.3, "rock_largeA"], [Vector2(13.5, -9.5), 2.4, 1.1, "rock_largeC"],
+		[Vector2(-14.5, -6.5), 2.8, 2.0, "rock_largeA"], [Vector2(17.0, 8.0), 2.5, 0.7, "rock_largeC"],
+		[Vector2(30.0, -9.0), 2.6, 1.6, "rock_largeA"], [Vector2(35.0, 5.0), 2.8, 0.2, "rock_largeC"],
+		[Vector2(-47.0, -27.0), 2.5, 2.4, "rock_largeA"], [Vector2(14.0, -30.0), 2.4, 0.9, "rock_largeA"]]
+## Les chemins de pierres : nom -> [départ (au sol), puis chaque pierre : [centre, rayon, hauteur du dessus]] ;
+## la hauteur est comptée au-dessus du sol du départ (« etang » : au-dessus de l'eau). « etang » traverse
+## l'étang d'est en ouest jusqu'à sa rive haute ; « fleurs » monte de 0,5 m à chaque pierre jusqu'au rocher
+## aux fleurs (son dernier élément), un petit pré caché sur la pente de la forêt, trop haut pour y sauter
+## depuis le sol.
+const CHEMINS_PIERRES := {
+	"etang": [Vector2(-11.3, 1.3), [Vector2(-12.55, 1.15), 0.42, 0.27], [Vector2(-13.75, 1.45), 0.44, 0.27],
+			[Vector2(-14.95, 1.1), 0.42, 0.27]],
+	"fleurs": [Vector2(44.0, -10.3), [Vector2(44.3, -11.6), 0.42, 0.5], [Vector2(43.8, -12.75), 0.42, 1.0],
+			[Vector2(44.3, -13.9), 0.42, 1.5], [Vector2(43.85, -15.05), 0.44, 2.0], [Vector2(44.2, -17.3), 1.55, 2.5]],
+}
 ## Taille des tranches du décor (m) et portées (m) des arbres, des fleurs et de l'herbe.
 const TRANCHE := 24.0
 const PORTEE_ARBRES := 120.0
@@ -99,9 +151,19 @@ const PORTEE_FEU := 2.6
 ## (comme les clôtures du village) : même d'un saut (0,9 m), elle ne monte ni sur une bûche, ni dans le
 ## feu, ni sur le tas de bois, le banc ou un rocher.
 const HAUTEUR_SAUT := 1.7
-const TEXTES := {"allumer": "Allumer le feu", "guimauve": "Faire griller une guimauve"}
+const TEXTES := {"allumer": "Allumer le feu", "guimauve": "Faire griller une guimauve", "arreter": "Arrêter",
+		"entrer": "Entrer dans la tente", "sortir": "Sortir de la tente"}
 const ALLUMER := 0
 const GUIMAUVE := 1
+## Montagne agrandie : la longue-vue (« Regarder dans la longue-vue », « Arrêter ») et la tente.
+const REGARDER := 2
+const ARRETER := 3
+const ENTRER := 4
+const SORTIR := 5
+## Le filet de secours : si elle se retrouve sous le terrain (de tant, m) ou hors de là où l'on marche,
+## elle revient au dernier endroit sûr (relevé toutes les DELAI_SUR s).
+const SOUS_TERRAIN := 1.5
+const DELAI_SUR := 0.5
 const DUREES := {"allumer": 1.4, "flamme": 0.5, "griller": 3.0, "porter": 0.5, "bouchee": 0.4, "miam": 1.6, "endort": 1.2,
 		"nuit": 3.5}
 ## Ce qui reste de la guimauve après chaque bouchée.
@@ -110,17 +172,27 @@ const COULEURS := {
 	"herbe": Color(0.6, 0.82, 0.5), "herbe_b": Color(0.54, 0.78, 0.52), "herbe_haut": Color(0.58, 0.8, 0.62),
 	"roche": Color(0.78, 0.76, 0.86), "neige": Color(0.97, 0.97, 1.0), "terre": Color(0.8, 0.76, 0.6),
 	"sable": Color(0.9, 0.85, 0.72), "sentier": Color(0.87, 0.74, 0.58), "bois": Color(0.78, 0.6, 0.47),
-	"bois_clair": Color(0.92, 0.78, 0.62), "tente": Color(1.0, 0.66, 0.6), "tente_b": Color(1.0, 0.82, 0.72),
-	"tente_dedans": Color(0.76, 0.56, 0.64), "sac": Color(0.5, 0.58, 0.95), "sac_b": Color(0.68, 0.74, 1.0),
+	"bois_clair": Color(0.92, 0.78, 0.62), "sac": Color(0.5, 0.58, 0.95), "sac_b": Color(0.68, 0.74, 1.0),
 	"oreiller": Color(1.0, 0.98, 0.95), "panneau": Color(0.98, 0.9, 0.76), "lac": Color(0.6, 0.84, 0.97),
 	"sapin_loin": Color(0.42, 0.66, 0.54), "toits": [Color(1.0, 0.6, 0.7), Color(0.72, 0.62, 0.95), Color(0.55, 0.8, 0.95), Color(1.0, 0.8, 0.5)],
-	"murs": Color(1.0, 0.96, 0.9), "longue_vue": Color(0.62, 0.72, 0.95),
+	"murs": Color(1.0, 0.96, 0.9), "neige_ombre": Color(0.8, 0.86, 0.98),
+	"mousse": Color(0.44, 0.68, 0.5), "pierre": Color(0.84, 0.82, 0.88), "pierre_b": Color(0.76, 0.75, 0.84),
+	"drapeau": Color(1.0, 0.55, 0.62),
 }
 const GUIMAUVE_CRUE := Color(1.0, 0.99, 0.96)
 const GUIMAUVE_DOREE := Color(0.93, 0.66, 0.36)
 
 ## Le feu, le cycle du jour, le décor de la nuit, les animaux, les enfants, l'étang.
 var feu: FeuDeCamp
+## Montagne agrandie : la tente (on y entre, on s'y assoit, on s'y allonge) et la longue-vue du belvédère.
+var tente: TenteMontagne
+var longue_vue: LongueVue
+## Combien de fois le filet de secours l'a ramenée (tests) ; le dernier endroit sûr (repère de la montagne).
+var secours := 0
+var _dernier_sur := Vector3.INF
+## La pierre plate d'où elle a sauté (-1 : d'ailleurs) : l'aide à l'atterrissage vise les autres.
+var _pierre_du_saut := -1
+var _temps_sur := 0.0
 var cycle: CycleJour
 var decor_nuit: DecorNuit
 var animaux: AnimauxVillage
@@ -136,8 +208,12 @@ var buches_enfants: Array[Dictionary] = []
 ## Retours iPad : ce qu'on ne traverse pas (tests) : { nom, obstacle } (format de Interieur.obstacles),
 ## chacun avec sa collision « pour sauter seulement ».
 var bloquants: Array[Dictionary] = []
-## Les deux traces du sentier, lissées (x, z).
+## Les traces du sentier, lissées (x, z) : de l'entrée au camp, du camp au belvédère, vers la forêt, vers
+## la cime.
 var sentier: Array = []
+## Les bouts de sentier par case de 4 m (distance_sentier()).
+var _index_sentier := {}
+const PORTEE_INDEX := 6.0
 ## Ce qu'elle fait : « » (rien), « allumer », « guimauve », « dormir » ; la phase et son temps.
 var geste := ""
 var phase := ""
@@ -146,14 +222,32 @@ var temps_phase := 0.0
 var guimauves := 0
 var nuits := 0
 
+## Les rochers où l'on peut monter (vraie forme en collision) : { centre, dessus (m), dessus_sol (m au-dessus
+## du sol en son milieu), chemin, obstacle } ; les pierres plates des chemins de pierres : { centre, rayon
+## (du dessus, un peu moins que la pierre), dessus } ; les chemins : nom -> { depart, pierres (indices) }.
+var rochers: Array[Dictionary] = []
+var pierres_plates: Array[Dictionary] = []
+var chemins_pierres := {}
+
 var _decor: Assembleur
 var _sol: Assembleur
+## Enveloppes des modèles de rochers (points uniques), les sapins de la forêt (chemin -> tranche -> poses),
+## les petits sapins lointains (grande tranche -> poses), les obstacles rangés par cases de 4 m.
+var _enveloppes := {}
+var _sapins := {}
+var _sapins_loin := {}
+var _index_obstacles := {}
+var _obstacles_indexes := 0
+var _drapeau: MeshInstance3D
 var _collisions_saut: StaticBody3D
 ## Les rochers ajustés à leur modèle : des obstacles ajoutés après la nature (ils ne changent pas où
 ## elle a été posée).
 var _obstacles_rochers: Array[Dictionary] = []
 var _hauteurs := PackedFloat32Array()
 var _faces := PackedVector3Array()
+## Les cases de 1 m de la grille où l'on marche (1) et leur distance (m) à la plus proche (_construire_cases).
+var _cases_marche := PackedByteArray()
+var _distance_cases := PackedFloat32Array()
 var _tranches := {}
 var _herbe := {}
 var _fleurs := {}
@@ -181,7 +275,7 @@ func charger(n: int) -> bool:
 	numero = n
 	nom = NOM
 	position = Vector3(0.0, DECALAGE, 0.0)
-	taille = Vector3(MARCHE.size.x, 30.0, MARCHE.size.y)
+	taille = Vector3(MARCHE.size.x, 30.0, MARCHE.size.y)  # le premier lot (le camp, le belvédère)
 	salles = [{"section": "montagne", "nom": NOM, "centre": Vector3(MARCHE.get_center().x, 0.0, MARCHE.get_center().y),
 			"taille": taille, "ouvertures": []}]
 	point_porte = PORTE
@@ -202,7 +296,7 @@ func charger(n: int) -> bool:
 	var ciel := Village.ciel_et_soleil()
 	for noeud in ciel:
 		add_child(noeud)
-	sentier = [_lisser(SENTIER_BAS), _lisser(SENTIER_HAUT)]
+	sentier = [_lisser(SENTIER_BAS), _lisser(SENTIER_HAUT), _lisser(SENTIER_FORET), _lisser(SENTIER_CIME)]
 	_construire_terrain()
 	_construire_lointain()
 	_construire_sentier()
@@ -230,9 +324,13 @@ func _ready() -> void:
 		_construire_animaux()
 
 
-## Un point est « dans la montagne » s'il est dans le rectangle où l'on marche (pas de plafond).
+## Un point est « dans la montagne » s'il est là où l'on marche (pas de plafond).
 func piece_de(p: Vector3, marge := 0.0) -> int:
-	return 0 if MARCHE.grow(-marge).has_point(Vector2(p.x, p.z)) and p.y > BAS - 2.0 and p.y < 30.0 else -1
+	var q := Vector2(p.x, p.z)
+	for d: Vector2 in [Vector2.ZERO, Vector2(marge, 0), Vector2(-marge, 0), Vector2(0, marge), Vector2(0, -marge)]:
+		if not zone_de_marche(q + d):
+			return -1
+	return 0 if p.y > BAS - 2.0 and p.y < HAUTEUR_CIME + 8.0 else -1
 
 
 func montrer_murs(_p: Vector3) -> void:
@@ -257,9 +355,21 @@ static func hauteur_base(x: float, z: float) -> float:
 	else:
 		h = SOMMET
 	if z < Z_BORD:
-		h -= CHUTE * smoothstep(0.0, 1.0, (Z_BORD - z) / 6.0)
-	# Les crêtes de chaque côté (elles s'ouvrent sur la vallée, loin au nord).
-	h += CRETES * smoothstep(0.0, 1.0, (absf(x) - 20.0) / 14.0) * smoothstep(-80.0, -50.0, z)
+		# La falaise sur la vallée (pas sous la montagne blanche, à l'ouest).
+		h -= CHUTE * smoothstep(0.0, 1.0, (Z_BORD - z) / 6.0) * smoothstep(-46.0, -32.0, x)
+	# Les crêtes de chaque côté (elles s'ouvrent sur la vallée, loin au nord) ; celle de l'est recule derrière
+	# la forêt de sapins.
+	var nord := smoothstep(-80.0, -50.0, z)
+	if x < 0.0:
+		# Plus douce où le passage monte vers la montagne blanche.
+		var passage := smoothstep(PASSAGE_CIME.position.y - 7.0, PASSAGE_CIME.position.y - 1.0, z) \
+				* smoothstep(PASSAGE_CIME.end.y + 6.0, PASSAGE_CIME.end.y, z)
+		h += CRETES * smoothstep(0.0, 1.0, (-x - 20.0) / lerpf(14.0, 26.0, passage)) * nord
+	else:
+		var bande := smoothstep(FORET.position.y - 8.0, FORET.position.y - 2.0, z) * smoothstep(FORET.end.y + 8.0, FORET.end.y + 2.0, z)
+		h += CRETES * smoothstep(0.0, 1.0, (x - lerpf(20.0, FORET.end.x + 2.0, bande)) / 14.0) * nord
+		# Le sol de la forêt ondule un peu.
+		h += 0.5 * smoothstep(FORET.position.x - 2.0, FORET.position.x + 6.0, x) * bande * sin(x * 0.23 + 1.0) * sin(z * 0.19 + 0.4)
 	# Des ondulations douces, sur les pentes seulement.
 	h += 0.45 * _pente(z) * sin(x * 0.29 + z * 0.13) * sin(z * 0.21 - x * 0.07)
 	# La butte de la cascade, et le creux de l'étang.
@@ -267,7 +377,29 @@ static func hauteur_base(x: float, z: float) -> float:
 	var r := Vector2(x, z).distance_to(ETANG)
 	if r < RAYON_ETANG:
 		h -= FOND_ETANG * smoothstep(RAYON_ETANG, RAYON_ETANG - 1.0, r)
-	return h
+	# La montagne blanche, par-dessus (un maximum adouci : pas d'arête au pied).
+	return _max_doux(h, hauteur_massif(x, z), 2.0)
+
+
+## Le massif de la montagne blanche (m) : un dôme en cosinus (pente au plus 32°, sommet arrondi), un peu
+## ridé sur ses flancs ; au-delà de son pied, il continue de descendre (vers la vallée, au nord).
+static func hauteur_massif(x: float, z: float) -> float:
+	var t := Vector2(x, z).distance_to(CIME) / RAYON_MASSIF
+	if t >= 1.0:
+		return -(t - 1.0) * RAYON_MASSIF * 1.2
+	var h := HAUTEUR_CIME * 0.5 * (1.0 + cos(PI * t))
+	return h + 0.6 * sin(x * 0.17 + z * 0.05) * sin(z * 0.13 - x * 0.04) * 4.0 * t * (1.0 - t)
+
+
+static func _max_doux(a: float, b: float, k: float) -> float:
+	var u := clampf(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+	return lerpf(a, b, u) + k * u * (1.0 - u)
+
+
+## Vrai si l'on marche en `p` (x, z) : le premier lot, la forêt, le passage et le dôme de la cime.
+static func zone_de_marche(p: Vector2) -> bool:
+	return MARCHE.has_point(p) or FORET.has_point(p) or PASSAGE_CIME.has_point(p) \
+			or (p.distance_to(CIME) < RAYON_CIME and p.y < Z_CIME_SUD and p.x < -39.0 and (p.y > PASSAGE_CIME.position.y - 1.5 or p.x < -52.0))
 
 
 ## Une rampe douce de 0 à 1 (moitié droite, moitié en S : on ne sent pas les raccords).
@@ -289,13 +421,15 @@ static func _pente(z: float) -> float:
 ## et des collines au sud ; la vallée au nord, à plat, autour du lac et du village.
 static func hauteur_loin(x: float, z: float) -> float:
 	var h := hauteur_base(x, z)
-	h += 34.0 * smoothstep(42.0, 120.0, absf(x)) * (0.75 + 0.25 * sin(z * 0.045 + x * 0.02))
+	# Les montagnes des côtés commencent au bord de la grille (le dessus de la grille ne change pas).
+	var dehors_x := maxf(GRILLE.position.x - x, x - GRILLE.end.x)
+	h += 34.0 * smoothstep(0.0, 80.0, dehors_x) * (0.75 + 0.25 * sin(z * 0.045 + x * 0.02))
 	h += 48.0 * smoothstep(-145.0, -182.0, z) * (0.6 + 0.4 * sin(x * 0.05 + 0.7))
 	h += 12.0 * smoothstep(50.0, 120.0, z) * (0.7 + 0.3 * sin(x * 0.06))
-	if z < -50.0:
+	if z < GRILLE.position.y:
 		var calme := smoothstep(RAYON_LAC + 4.0, RAYON_LAC + 14.0, Vector2(x, z).distance_to(LAC)) \
 				* smoothstep(18.0, 30.0, Vector2(x, z).distance_to(VILLAGE_LOIN))
-		h += 1.2 * sin(x * 0.11) * sin(z * 0.09) * calme * smoothstep(-50.0, -70.0, z)
+		h += 1.2 * sin(x * 0.11) * sin(z * 0.09) * calme * smoothstep(GRILLE.position.y, GRILLE.position.y - 20.0, z)
 	return h
 
 
@@ -326,14 +460,30 @@ func sol_monde(p: Vector2) -> float:
 	return hauteur_sol(p) + global_position.y if is_inside_tree() else hauteur_sol(p) + DECALAGE
 
 
-## Distance (m, à plat) au sentier le plus proche.
+## Distance (m, à plat) au sentier le plus proche ; au-delà de PORTEE_INDEX m, INF (les bouts de sentier
+## sont rangés par cases de 4 m : _indexer_sentier()).
 func distance_sentier(p: Vector2) -> float:
+	if _index_sentier.is_empty():
+		_indexer_sentier()
 	var d := INF
-	for trace: Array in sentier:
-		for i in trace.size() - 1:
-			var q := Geometry2D.get_closest_point_to_segment(p, trace[i], trace[i + 1])
-			d = minf(d, p.distance_to(q))
+	for bout: Vector2i in _index_sentier.get(Vector2i(floori(p.x / 4.0), floori(p.y / 4.0)), []):
+		var trace: Array = sentier[bout.x]
+		var q := Geometry2D.get_closest_point_to_segment(p, trace[bout.y], trace[bout.y + 1])
+		d = minf(d, p.distance_to(q))
 	return d
+
+
+func _indexer_sentier() -> void:
+	for t in sentier.size():
+		var trace: Array = sentier[t]
+		for i in trace.size() - 1:
+			var boite := Rect2(trace[i], Vector2.ZERO).expand(trace[i + 1]).grow(PORTEE_INDEX)
+			for k in range(floori(boite.position.y / 4.0), floori(boite.end.y / 4.0) + 1):
+				for j in range(floori(boite.position.x / 4.0), floori(boite.end.x / 4.0) + 1):
+					var cle := Vector2i(j, k)
+					if not _index_sentier.has(cle):
+						_index_sentier[cle] = []
+					_index_sentier[cle].append(Vector2i(t, i))
 
 
 static func _lisser(points: Array) -> Array[Vector2]:
@@ -365,38 +515,107 @@ static func _normale(x: float, z: float, pas: float, loin := false) -> Vector3:
 # Construction
 # ---------------------------------------------------------------------------------------
 
-## Le terrain : une grille de 1 m (normales lisses, couleurs des sommets), et son maillage de collision là
-## où l'on marche.
+## Le terrain : une grille de 1 m (normales lisses, couleurs des sommets), en carreaux de TRANCHE m (ceux
+## qui sont hors de l'écran ne sont pas dessinés), et son maillage de collision là où l'on marche (et 2 m
+## autour). D'abord la carte des cases où l'on marche (cases de 1 m entièrement dans zone_de_marche()) et
+## la distance (m) de chaque case à la plus proche.
 func _construire_terrain() -> void:
 	var nx := int(GRILLE.size.x)
 	var nz := int(GRILLE.size.y)
+	_construire_cases()
+	for k in nz + 1:
+		for i in nx + 1:
+			_hauteurs.append(hauteur_base(GRILLE.position.x + i, GRILLE.position.y + k))
 	var sommets := PackedVector3Array()
 	var normales := PackedVector3Array()
 	var couleurs := PackedColorArray()
-	var indices := PackedInt32Array()
+	sommets.resize((nx + 1) * (nz + 1))
+	normales.resize(sommets.size())
+	couleurs.resize(sommets.size())
 	for k in nz + 1:
 		for i in nx + 1:
 			var x := GRILLE.position.x + i
 			var z := GRILLE.position.y + k
-			var h := hauteur_base(x, z)
-			_hauteurs.append(h)
-			var n := _normale(x, z, 1.0)
-			sommets.append(Vector3(x, h, z))
-			normales.append(n)
-			couleurs.append(_couleur_sol(x, z, h, n))
+			var h := _hauteurs[k * (nx + 1) + i]
+			# La normale par différences sur la grille (la même que _normale(x, z, 1.0) à l'intérieur).
+			var gauche := _hauteurs[k * (nx + 1) + i - 1] if i > 0 else hauteur_base(x - 1.0, z)
+			var droite := _hauteurs[k * (nx + 1) + i + 1] if i < nx else hauteur_base(x + 1.0, z)
+			var haut := _hauteurs[(k - 1) * (nx + 1) + i] if k > 0 else hauteur_base(x, z - 1.0)
+			var bas := _hauteurs[(k + 1) * (nx + 1) + i] if k < nz else hauteur_base(x, z + 1.0)
+			var n := Vector3(gauche - droite, 2.0, haut - bas).normalized()
+			sommets[k * (nx + 1) + i] = Vector3(x, h, z)
+			normales[k * (nx + 1) + i] = n
+			couleurs[k * (nx + 1) + i] = _couleur_sol(x, z, h, n)
+	var carreau := int(TRANCHE)
+	var terrain := Node3D.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
+	for k0 in range(0, nz, carreau):
+		for i0 in range(0, nx, carreau):
+			var i1 := mini(i0 + carreau, nx)
+			var k1 := mini(k0 + carreau, nz)
+			var s_carreau := PackedVector3Array()
+			var n_carreau := PackedVector3Array()
+			var c_carreau := PackedColorArray()
+			var indices := PackedInt32Array()
+			var largeur := i1 - i0 + 1
+			for k in range(k0, k1 + 1):
+				for i in range(i0, i1 + 1):
+					s_carreau.append(sommets[k * (nx + 1) + i])
+					n_carreau.append(normales[k * (nx + 1) + i])
+					c_carreau.append(couleurs[k * (nx + 1) + i])
+			for k in range(k0, k1):
+				for i in range(i0, i1):
+					var a := (k - k0) * largeur + (i - i0)
+					indices.append_array([a, a + 1, a + largeur + 1, a, a + largeur + 1, a + largeur])
+					if distance_marche(Vector2(GRILLE.position.x + i + 0.5, GRILLE.position.y + k + 0.5)) <= 2.0:
+						var g := k * (nx + 1) + i
+						_faces.append_array([sommets[g], sommets[g + 1], sommets[g + nx + 2], sommets[g], sommets[g + nx + 2], sommets[g + nx + 1]])
+			terrain.add_child(_instance_maillage("Carreau_%d_%d" % [i0 / carreau, k0 / carreau], s_carreau, n_carreau, c_carreau, indices))
+
+
+## Les cases de 1 m où l'on marche (entièrement dans zone_de_marche(), ou leur milieu dans MARCHE :
+## l'entrée), et la distance (m, en chanfrein 1 et 1,41) de chaque case à la plus proche d'entre elles
+## (0 dedans).
+func _construire_cases() -> void:
+	var nx := int(GRILLE.size.x)
+	var nz := int(GRILLE.size.y)
+	_cases_marche.resize(nx * nz)
+	_distance_cases.resize(nx * nz)
 	for k in nz:
 		for i in nx:
-			var a := k * (nx + 1) + i
-			var b := a + 1
-			var c := a + nx + 2
-			var d := a + nx + 1
-			indices.append_array([a, b, c, a, c, d])
 			var x := GRILLE.position.x + i
 			var z := GRILLE.position.y + k
-			if MARCHE.grow(2.0).has_point(Vector2(x + 0.5, z + 0.5)):
-				_faces.append_array([sommets[a], sommets[b], sommets[c], sommets[a], sommets[c], sommets[d]])
-	var mi := _instance_maillage("Terrain", sommets, normales, couleurs, indices)
-	add_child(mi)
+			var dedans := zone_de_marche(Vector2(x + 0.02, z + 0.02)) and zone_de_marche(Vector2(x + 0.98, z + 0.02)) \
+					and zone_de_marche(Vector2(x + 0.02, z + 0.98)) and zone_de_marche(Vector2(x + 0.98, z + 0.98)) \
+					or MARCHE.has_point(Vector2(x + 0.5, z + 0.5))
+			_cases_marche[k * nx + i] = 1 if dedans else 0
+			_distance_cases[k * nx + i] = 0.0 if dedans else 1e6
+	# Deux passages : de haut en bas, puis de bas en haut.
+	for passe in 2:
+		var ks := range(nz) if passe == 0 else range(nz - 1, -1, -1)
+		var is_ := range(nx) if passe == 0 else range(nx - 1, -1, -1)
+		var s := 1 if passe == 0 else -1
+		for k: int in ks:
+			for i: int in is_:
+				var d := _distance_cases[k * nx + i]
+				for v: Vector3 in [Vector3(-s, 0, 1.0), Vector3(0, -s, 1.0), Vector3(-s, -s, 1.414), Vector3(s, -s, 1.414)]:
+					var ii := i + int(v.x)
+					var kk := k + int(v.y)
+					if ii >= 0 and ii < nx and kk >= 0 and kk < nz:
+						d = minf(d, _distance_cases[kk * nx + ii] + v.z)
+				_distance_cases[k * nx + i] = d
+
+
+## Distance (m, à plat, à la case près) de `p` (x, z) à l'endroit le plus proche où l'on marche (0 dedans ;
+## loin hors de la grille).
+func distance_marche(p: Vector2) -> float:
+	var i := floori(p.x - GRILLE.position.x)
+	var k := floori(p.y - GRILLE.position.y)
+	var nx := int(GRILLE.size.x)
+	if _distance_cases.is_empty() or i < 0 or k < 0 or i >= nx or k >= int(GRILLE.size.y):
+		return 1e6
+	return _distance_cases[k * nx + i]
 
 
 func _couleur_sol(x: float, z: float, h: float, n: Vector3) -> Color:
@@ -406,6 +625,15 @@ func _couleur_sol(x: float, z: float, h: float, n: Vector3) -> Color:
 	c = c.lerp(COULEURS["roche"], smoothstep(0.82, 0.62, n.y))
 	c = c.lerp(COULEURS["terre"], smoothstep(RAYON_CLAIRIERE, RAYON_CLAIRIERE - 2.2, p.distance_to(CLAIRIERE)) * 0.55)
 	c = c.lerp(COULEURS["sable"], smoothstep(RAYON_ETANG + 0.9, RAYON_ETANG, p.distance_to(ETANG)))
+	# La forêt : un sol de mousse plus sombre ; sa clairière, plus claire.
+	var foret := smoothstep(FORET.position.x - 4.0, FORET.position.x + 4.0, x) * smoothstep(FORET.position.y - 12.0, FORET.position.y - 2.0, z) \
+			* smoothstep(FORET.end.y + 12.0, FORET.end.y + 2.0, z)
+	c = c.lerp(COULEURS["mousse"], foret * 0.7 * smoothstep(RAYON_CLAIRIERE_FORET - 1.0, RAYON_CLAIRIERE_FORET + 2.0, p.distance_to(CLAIRIERE_FORET)))
+	# La neige, en haut de la montagne blanche (son bord un peu ondulé).
+	# Un peu bleutée dans les creux et sur les pentes à l'ombre (au nord), pour qu'on voie son relief.
+	var neige := (COULEURS["neige"] as Color).lerp(COULEURS["neige_ombre"],
+			clampf(0.35 + 0.35 * sin(x * 0.21 + z * 0.13) * sin(z * 0.17 - x * 0.07) - n.z * 0.9 + (1.0 - n.y) * 0.6, 0.0, 1.0))
+	c = c.lerp(neige, smoothstep(NEIGE.x, NEIGE.y, h + 1.2 * sin(x * 0.31 + z * 0.17) * sin(z * 0.23 - x * 0.11)))
 	return c
 
 
@@ -619,7 +847,7 @@ func _construire_etang() -> void:
 		var angle := _hasard.randf() * TAU
 		var t := Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * _hasard.randf_range(1.8, 2.6)), Vector3(p.x, hauteur_sol(p) - 0.08, p.y))
 		_decor.ajouter_modele("res://assets/kenney/nature-kit/rock_smallA.glb", t)
-		_rocher("res://assets/kenney/nature-kit/rock_smallA.glb", t, angle)
+		_rocher("res://assets/kenney/nature-kit/rock_smallA.glb", t, angle, true)
 
 
 ## Le camp : le foyer, les trois bûches, la tente, le sac de couchage, un tas de bois.
@@ -701,42 +929,13 @@ func _construire_sac() -> void:
 			"devant": -tete, "tete": tete, "dessus": dessus, "taille": taille_sac, "profil": profil, "texte": "Dormir près du feu"})
 
 
-## La tente, tournée vers le feu : deux pans, le fond, l'entrée ouverte (deux rabats relevés), un tapis.
+## La tente, tournée vers le feu (TenteMontagne : on y entre, on s'y assoit, on s'y allonge).
 func _construire_tente() -> void:
 	var c: Vector2 = TENTE["centre"]
-	var vers := (Vector2(FEU.x, FEU.z) - c).normalized()
-	var base := Basis(Vector3.UP, atan2(vers.x, vers.y))
-	var o := Vector3(c.x, 0.0, c.y)
-	var l: float = TENTE["largeur"] * 0.5
-	var p: float = TENTE["profondeur"] * 0.5
-	var h: float = TENTE["hauteur"]
-	var pt := func(x: float, y: float, z: float) -> Vector3:
-		return o + base * Vector3(x, y, z)
-	# Les deux pans (le long de z local, l'entrée en +z, vers le feu).
-	_quad(_decor, pt.call(-l, 0.02, p), pt.call(-l, 0.02, -p), pt.call(0, h, -p), pt.call(0, h, p), COULEURS["tente"], base * Vector3(-1, 1, 0))
-	_quad(_decor, pt.call(l, 0.02, p), pt.call(0, h, p), pt.call(0, h, -p), pt.call(l, 0.02, -p), COULEURS["tente"], base * Vector3(1, 1, 0))
-	# Le dedans des pans (on voit l'intérieur par l'entrée), un peu plus sombre.
-	_quad(_decor, pt.call(-l + 0.02, 0.03, p), pt.call(0, h - 0.03, p), pt.call(0, h - 0.03, -p), pt.call(-l + 0.02, 0.03, -p),
-			COULEURS["tente_dedans"], base * Vector3(1, -1, 0))
-	_quad(_decor, pt.call(l - 0.02, 0.03, p), pt.call(l - 0.02, 0.03, -p), pt.call(0, h - 0.03, -p), pt.call(0, h - 0.03, p),
-			COULEURS["tente_dedans"], base * Vector3(-1, -1, 0))
-	# Le fond fermé (dehors et dedans), le tapis de sol.
-	_quad(_decor, pt.call(-l, 0.02, -p), pt.call(l, 0.02, -p), pt.call(0, h, -p), pt.call(0, h, -p), COULEURS["tente_b"], base * Vector3(0, 0, -1))
-	_quad(_decor, pt.call(-l, 0.02, -p + 0.02), pt.call(0, h, -p + 0.02), pt.call(l, 0.02, -p + 0.02), pt.call(l, 0.02, -p + 0.02),
-			COULEURS["tente_dedans"], base * Vector3(0, 0, 1))
-	_quad(_decor, pt.call(-l + 0.1, 0.03, p), pt.call(l - 0.1, 0.03, p), pt.call(l - 0.1, 0.03, -p), pt.call(-l + 0.1, 0.03, -p),
-			COULEURS["sac_b"], Vector3.UP)
-	# Les rabats de l'entrée, relevés de chaque côté, et le bourrelet du faîte.
-	for s: float in [-1.0, 1.0]:
-		_quad(_decor, pt.call(0, h, p), pt.call(s * l, 0.02, p), pt.call(s * l * 1.15, 0.35, p + 0.35), pt.call(s * 0.25, h * 0.8, p + 0.3),
-				COULEURS["tente_b"], base * Vector3(0, 0, 1))
-		_quad(_decor, pt.call(0, h, p), pt.call(s * 0.25, h * 0.8, p + 0.3), pt.call(s * l * 1.15, 0.35, p + 0.35), pt.call(s * l, 0.02, p),
-				COULEURS["tente_b"].darkened(0.08), base * Vector3(0, 0, -1))
-	AireDeJeux._tube(_decor, pt.call(0, h, -p - 0.05), pt.call(0, h, p + 0.05), 0.035, COULEURS["tente_b"])
-	for z: float in [-p - 0.08, p + 0.08]:
-		AireDeJeux._tube(_decor, pt.call(0, 0.0, z), pt.call(0, h + 0.15, z), 0.025, COULEURS["bois"])
-	_boite(c, Vector2(l, p), atan2(vers.x, vers.y), h)
-	bloquants.append({"nom": "la tente", "obstacle": obstacles[obstacles.size() - 1]})
+	tente = TenteMontagne.new()
+	tente.name = "Tente"
+	add_child(tente)
+	tente.construire(self, c, Vector2(FEU.x, FEU.z) - c)
 
 
 ## Le belvédère, en haut : le banc face à la vallée, la longue-vue, la barrière de bois au bord.
@@ -758,21 +957,10 @@ func _construire_belvedere() -> void:
 	sieges.append({"id": "banc:0", "action": "s_asseoir", "modele": "banc", "objet": -1, "sur_meuble": false,
 			"boite": t * boite_banc, "chemin": banc, "modele_transformation": t, "devant": devant, "tete": -devant,
 			"dessus": sol + boite_banc.end.y * echelle, "taille": Vector2(boite_banc.size.z, boite_banc.size.x) * echelle, "sol": sol})
-	# La longue-vue : trois pieds, la lunette tournée vers la vallée.
-	var pied := Vector3(LONGUE_VUE.x, hauteur_sol(LONGUE_VUE), LONGUE_VUE.y)
-	var tete := pied + Vector3(0, 1.05, 0)
-	for k in 3:
-		var a := TAU * k / 3.0 + 0.3
-		AireDeJeux._tube(_decor, pied + Vector3(cos(a) * 0.32, 0.0, sin(a) * 0.32), tete, 0.025, COULEURS["bois"])
-	var lunette := CylinderMesh.new()
-	lunette.top_radius = 0.06
-	lunette.bottom_radius = 0.09
-	lunette.height = 0.7
-	lunette.radial_segments = 10
-	lunette.rings = 1
-	_decor.ajouter_forme(lunette, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5 + 0.25), tete + Vector3(0, 0.1, -0.1)), COULEURS["longue_vue"])
-	_cylindre(LONGUE_VUE, 0.3, 1.3, pied.y)
-	_rehausser("la longue-vue", pied.y)
+	# La longue-vue, tournée vers le village au fond de la vallée (LongueVue : on y regarde).
+	longue_vue = LongueVue.new()
+	add_child(longue_vue)
+	longue_vue.construire(self, LONGUE_VUE, Vector3(VILLAGE_LOIN.x, hauteur_loin(VILLAGE_LOIN.x, VILLAGE_LOIN.y) + 2.0, VILLAGE_LOIN.y))
 	# La barrière au bord de la falaise : des poteaux et deux lisses, tout le long.
 	var x := MARCHE.position.x
 	var precedent := Vector3.INF
@@ -814,6 +1002,8 @@ func _construire_porte() -> void:
 
 ## Les panneaux du sentier (tournés vers qui monte) : « Montagne », « Camp » et « Belvédère ».
 func _construire_panneaux() -> void:
+	_pancarte(Vector2(11.2, 4.3), "Forêt", -0.3)
+	_pancarte(Vector2(-6.6, -13.6), "Sommet", 0.5)
 	_pancarte(Vector2(5.9, 8.4), "Camp", 0.0)
 	_pancarte(Vector2(-4.2, -4.6), "Belvédère", 0.6)
 	_pancarte(Vector2(1.8, 35.0), "Montagne", 0.0)
@@ -828,13 +1018,15 @@ func _pancarte(p: Vector2, texte: String, angle: float) -> void:
 	planche.size = Vector3(1.3, 0.38, 0.06)
 	_decor.ajouter_forme(planche, Transform3D(base, pied + Vector3(0, 1.45, 0)), COULEURS["panneau"])
 	_texte(texte, pied + Vector3(0, 1.45, 0) + base * Vector3(0, 0, 0.04), angle, 44)
+	# Lisible des deux côtés (on arrive au sommet par où l'on veut).
+	_texte(texte, pied + Vector3(0, 1.45, 0) + base * Vector3(0, 0, -0.04), angle + PI, 44, "_dos")
 	_cylindre(p, 0.12, 1.6, sol)
 	_rehausser("la pancarte « %s »" % texte, sol)
 
 
-func _texte(texte: String, p: Vector3, angle: float, taille_police: int) -> void:
+func _texte(texte: String, p: Vector3, angle: float, taille_police: int, suffixe := "") -> void:
 	var l := Label3D.new()
-	l.name = "Panneau_" + texte.to_lower().replace("é", "e")
+	l.name = "Panneau_" + texte.to_lower().replace("é", "e") + suffixe
 	l.text = texte
 	l.font_size = taille_police
 	l.pixel_size = 0.005
@@ -847,73 +1039,112 @@ func _texte(texte: String, p: Vector3, angle: float, taille_police: int) -> void
 
 
 ## Les sapins, les rochers, les fleurs et l'herbe : en tranches de TRANCHE m. Les arbres où l'on marche
-## ont une collision (et un obstacle pour les animaux) ; tout autour, une forêt plus serrée cache les murs.
+## ont une collision (et un obstacle pour les animaux) ; tout autour, une forêt plus serrée cache les murs ;
+## plus loin (là où l'on ne va pas), de petits sapins tout simples. La forêt de sapins : des sapins en
+## MultiMesh (deux modèles), des champignons, une souche et sa clairière. Les rochers proches de là où l'on
+## marche ont leur vraie forme (on y grimpe d'un saut : retours iPad « c'est important de pouvoir monter
+## sur les pierres »).
 func _construire_nature() -> void:
 	var dossier := "res://assets/kenney/nature-kit/"
 	var arbres := ["tree_cone", "tree_pineRoundC", "tree_cone", "tree_default", "tree_cone", "tree_fat"]
+	var sapins := ["tree_cone", "tree_pineRoundC"]
+	_construire_pierres()
+	_construire_cime()
+	_construire_clairiere_foret()
+	# Quelques gros rochers plats où grimper, au bord des sentiers (posés avant les arbres).
+	for r: Array in ROCHERS_PLATS:
+		var p: Vector2 = r[0]
+		var t := Transform3D(Basis(Vector3.UP, float(r[2])).scaled(Vector3.ONE * float(r[1])), Vector3(p.x, hauteur_sol(p) - 0.15, p.y))
+		_ajouter_nature(dossier + str(r[3]) + ".glb", t)
+		_rocher(dossier + str(r[3]) + ".glb", t, float(r[2]), true)
 	var pas := 3.2
 	var z := GRILLE.position.y + 1.0
 	while z < GRILLE.end.y - 0.5:
 		var x := GRILLE.position.x + 1.0
 		while x < GRILLE.end.x - 0.5:
 			var p := Vector2(x + _hasard.randf_range(-1.2, 1.2), z + _hasard.randf_range(-1.2, 1.2))
-			var dedans := MARCHE.grow(-0.5).has_point(p)
-			var chance := 0.2 if dedans else 0.8
-			if p.y < Z_BORD - 1.0:
-				chance = 0.0  # la falaise
-			if _hasard.randf() < chance and _place_decor(p, 2.4 if dedans else 1.2):
-				var modele: String = arbres[_hasard.randi() % arbres.size()]
+			var d := distance_marche(p)
+			var h := hauteur_sol(p)
+			var foret := FORET.grow(12.0).has_point(p) and p.x > 18.0
+			var chance := 0.0
+			if d <= 0.0:
+				chance = 0.55 if FORET.has_point(p) else (0.2 if MARCHE.has_point(p) else 0.12)
+			elif d <= 9.0:
+				chance = 0.9 if foret else 0.8
+			if (p.y < Z_BORD - 1.0 and p.x > -46.0) or h > NEIGE.x - 1.0:
+				chance = 0.0  # la falaise, la neige
+			var tirage := _hasard.randf()
+			if d > 9.0 and h < NEIGE.x - 2.0 and not (p.y < Z_BORD - 1.0 and p.x > -46.0):
+				if tirage < 0.45:
+					_ajouter_sapin_loin(p, h)
+			elif tirage < chance and _place_decor(p, (1.7 if foret else 2.4) if d <= 0.0 else 1.2):
 				var echelle := _hasard.randf_range(2.6, 3.5)
-				var t := Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3.ONE * echelle),
-						Vector3(p.x, hauteur_sol(p) - 0.08, p.y))
-				_ajouter_nature(dossier + modele + ".glb", t)
-				if MARCHE.grow(1.0).has_point(p):
-					_cylindre(p, 0.3, 3.0, hauteur_sol(p))
+				var t := Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3.ONE * echelle), Vector3(p.x, h - 0.08, p.y))
+				if foret:
+					_ajouter_sapin(dossier + str(sapins[_hasard.randi() % sapins.size()]) + ".glb", t)
+				else:
+					_ajouter_nature(dossier + str(arbres[_hasard.randi() % arbres.size()]) + ".glb", t)
+				if d <= 1.0:
+					_cylindre(p, 0.3, 3.0, h)
 					bloquants.append({"nom": "un arbre", "obstacle": obstacles[obstacles.size() - 1]})
 			x += pas
 		z += pas
-	# Des rochers : petits au bord du sentier (sans collision), gros sur les pentes.
-	var rochers := ["rock_largeA", "rock_largeC", "rock_tallB", "rock_smallG"]
+	# Des rochers, petits et gros, près de là où l'on marche (et sur la montagne blanche, même dans la neige).
+	var modeles := ["rock_largeA", "rock_largeC", "rock_tallB", "rock_smallG", "rock_largeA", "rock_largeC"]
 	var poses := 0
 	var essais := 0
-	while poses < 34 and essais < 2000:
+	while poses < 110 and essais < 5000:
 		essais += 1
-		var p := Vector2(_hasard.randf_range(GRILLE.position.x + 2.0, GRILLE.end.x - 2.0), _hasard.randf_range(Z_BORD + 1.0, GRILLE.end.y - 2.0))
-		if not _place_decor(p, 2.0):
+		var p := Vector2(_hasard.randf_range(GRILLE.position.x + 2.0, GRILLE.end.x - 2.0), _hasard.randf_range(GRILLE.position.y + 2.0, GRILLE.end.y - 2.0))
+		var d := distance_marche(p)
+		if d > 8.0 or (p.y < Z_BORD - 1.0 and p.x > -46.0) or not _place_decor(p, 2.0):
 			continue
-		var gros := poses % 2 == 0
-		var modele: String = rochers[_hasard.randi() % rochers.size()] if gros else ["rock_smallA", "rock_smallG"][(poses >> 1) & 1]
+		var gros := poses % 3 != 2
+		var modele: String = modeles[_hasard.randi() % modeles.size()] if gros else ["rock_smallA", "rock_smallG"][poses % 2]
 		var echelle := _hasard.randf_range(2.2, 3.2) if gros else _hasard.randf_range(1.4, 2.2)
 		var angle := _hasard.randf() * TAU
 		var t := Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * echelle), Vector3(p.x, hauteur_sol(p) - 0.15, p.y))
 		_ajouter_nature(dossier + modele + ".glb", t)
-		if gros and MARCHE.grow(1.0).has_point(p):
-			_cylindre(p, 0.35 * echelle, 1.2, hauteur_sol(p))
-		# Retours iPad : chaque rocher (petits compris) bloque à la taille de son modèle, même d'un saut.
-		if MARCHE.grow(1.0).has_point(p):
-			_rocher(dossier + modele + ".glb", t, angle, 0.35 * echelle if gros else 0.0)
+		_rocher(dossier + modele + ".glb", t, angle, d <= 2.5)
 		poses += 1
-	# Les fleurs et l'herbe (MultiMesh), sur les prés.
+	# Les champignons de la forêt (sans collision), entre les sapins.
 	poses = 0
 	essais = 0
-	while poses < 280 and essais < 6000:
+	while poses < 34 and essais < 1500:
 		essais += 1
-		var p := Vector2(_hasard.randf_range(MARCHE.position.x, MARCHE.end.x), _hasard.randf_range(MARCHE.position.y, MARCHE.end.y))
-		if _place_decor(p, 0.9) and distance_sentier(p) > LARGEUR_SENTIER:
-			_ajouter_point(_fleurs, p)
-			poses += 1
-	poses = 0
-	essais = 0
-	while poses < 700 and essais < 8000:
-		essais += 1
-		var p := Vector2(_hasard.randf_range(MARCHE.position.x, MARCHE.end.x), _hasard.randf_range(MARCHE.position.y, MARCHE.end.y))
-		if _place_decor(p, 0.4) and distance_sentier(p) > LARGEUR_SENTIER * 0.6:
-			_ajouter_point(_herbe, p)
-			poses += 1
+		var p := Vector2(_hasard.randf_range(FORET.position.x, FORET.end.x), _hasard.randf_range(FORET.position.y, FORET.end.y))
+		if not _place_decor(p, 0.6):
+			continue
+		var t := Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3.ONE * _hasard.randf_range(2.4, 3.4)),
+				Vector3(p.x, hauteur_sol(p) - 0.02, p.y))
+		_ajouter_nature(dossier + ("mushroom_redGroup" if poses % 3 == 0 else "mushroom_red") + ".glb", t)
+		poses += 1
+	# Les fleurs et l'herbe (MultiMesh), sur les prés : le camp, la forêt (sa clairière surtout), la montagne
+	# blanche sous la neige.
+	for zone: Array in [[MARCHE, 280, 700], [FORET, 70, 260], [Rect2(CIME - Vector2.ONE * RAYON_CIME, Vector2.ONE * RAYON_CIME * 2.0), 90, 360]]:
+		var rect: Rect2 = zone[0]
+		for table: Dictionary in [_fleurs, _herbe]:
+			var voulues: int = zone[1] if table == _fleurs else zone[2]
+			poses = 0
+			essais = 0
+			while poses < voulues and essais < voulues * 14:
+				essais += 1
+				var p := Vector2(_hasard.randf_range(rect.position.x, rect.end.x), _hasard.randf_range(rect.position.y, rect.end.y))
+				if table == _fleurs and rect == FORET and _hasard.randf() < 0.6:
+					p = CLAIRIERE_FORET + Vector2.from_angle(_hasard.randf() * TAU) * sqrt(_hasard.randf()) * (RAYON_CLAIRIERE_FORET + 1.0)
+				if distance_marche(p) > 0.0 or hauteur_sol(p) > NEIGE.x - 0.5:
+					continue
+				if table == _fleurs and _place_decor(p, 0.9) and distance_sentier(p) > LARGEUR_SENTIER:
+					_ajouter_point(_fleurs, p)
+					poses += 1
+				elif table == _herbe and _place_decor(p, 0.4) and distance_sentier(p) > LARGEUR_SENTIER * 0.6:
+					_ajouter_point(_herbe, p)
+					poses += 1
 
 
 ## Vrai si rien n'empêche d'y poser un arbre ou un rocher (à `marge` m près) : ni le sentier, ni la
-## clairière, ni l'étang et sa butte, ni le belvédère, ni l'entrée, ni un obstacle déjà posé.
+## clairière, ni l'étang et sa butte, ni le belvédère, ni l'entrée, ni la clairière de la forêt, ni le haut
+## de la cime, ni un chemin de pierres, ni un obstacle déjà posé.
 func _place_decor(p: Vector2, marge: float) -> bool:
 	if not GRILLE.grow(-0.5).has_point(p):
 		return false
@@ -927,10 +1158,151 @@ func _place_decor(p: Vector2, marge: float) -> bool:
 		return false
 	if p.y > Z_ENTREE + 3.0 and absf(p.x) < 6.0:
 		return false
-	for o in obstacles:
+	if p.distance_to(CLAIRIERE_FORET) < RAYON_CLAIRIERE_FORET + marge * 0.5 or p.distance_to(CIME) < 6.0 + marge * 0.5:
+		return false
+	for q: Dictionary in pierres_plates:
+		if p.distance_to(q["centre"]) < float(q["rayon"]) + 0.9 + marge * 0.5:
+			return false
+	if _obstacles_indexes < obstacles.size() + _obstacles_rochers.size():
+		_indexer_obstacles()
+	for o: Dictionary in _index_obstacles.get(Vector2i(floori(p.x / 4.0), floori(p.y / 4.0)), []):
 		if GrilleNavigation.dans_obstacle(o, p, marge * 0.4):
 			return false
 	return true
+
+
+## Range les obstacles (et ceux des rochers) par cases de 4 m, pour _place_decor().
+func _indexer_obstacles() -> void:
+	_index_obstacles.clear()
+	var tous: Array[Dictionary] = []
+	tous.append_array(obstacles)
+	tous.append_array(_obstacles_rochers)
+	for o in tous:
+		var c: Vector2 = o["centre"]
+		var r: float = float(o["rayon"]) if o["type"] == "cercle" else (o["demi"] as Vector2).length()
+		r += 2.0
+		for k in range(floori((c.y - r) / 4.0), floori((c.y + r) / 4.0) + 1):
+			for j in range(floori((c.x - r) / 4.0), floori((c.x + r) / 4.0) + 1):
+				var cle := Vector2i(j, k)
+				if not _index_obstacles.has(cle):
+					_index_obstacles[cle] = []
+				_index_obstacles[cle].append(o)
+	_obstacles_indexes = tous.size()
+
+
+## Les chemins de pierres (retours iPad : « des espèces de chemins de pierres pour essayer d'une pierre à
+## l'autre ») : des pierres plates, chacune à un petit saut de la suivante (au plus ECART_PIERRES m de bord à
+## bord, au plus MONTEE_PIERRES m plus haut) : à travers l'étang, et dans la forêt jusqu'en haut du rocher
+## aux fleurs (un petit pré caché). Collisions exactes (leur maillage), sur la couche du sol.
+func _construire_pierres() -> void:
+	for nom: String in CHEMINS_PIERRES:
+		var liste: Array = CHEMINS_PIERRES[nom]
+		var indices: Array[int] = []
+		var depart: Vector2 = liste[0]
+		var sol_depart := hauteur_sol(depart)
+		for k in range(1, liste.size()):
+			var e: Array = liste[k]
+			var c: Vector2 = e[0]
+			var rayon: float = e[1]
+			# Le dessus : au-dessus du sol du départ (l'étang : au-dessus de l'eau).
+			var dessus: float = sol_depart + float(e[2]) if nom != "etang" else NIVEAU_ETANG + float(e[2])
+			indices.append(pierres_plates.size())
+			_pierre(c, rayon, dessus, nom == "fleurs" and k == liste.size() - 1)
+		chemins_pierres[nom] = {"depart": depart, "pierres": indices}
+
+
+## Une pierre plate (`gros` : le rocher aux fleurs, avec ses fleurs sur le dessus) : un prisme à 7 ou 9
+## côtés un peu aplati, du dessus jusque sous le sol ; sa collision a la même forme.
+func _pierre(c: Vector2, rayon: float, dessus: float, gros := false) -> void:
+	var bas := INF
+	for a in 8:
+		bas = minf(bas, hauteur_sol(c + Vector2.from_angle(a * TAU / 8.0) * rayon))
+	bas = minf(bas, hauteur_sol(c)) - 0.3
+	var forme := CylinderMesh.new()
+	forme.top_radius = rayon
+	forme.bottom_radius = rayon * 1.12
+	forme.height = dessus - bas
+	forme.radial_segments = 9 if gros else 7
+	forme.rings = 1
+	forme.cap_bottom = false
+	var aplati := Basis(Vector3.UP, _hasard.randf() * TAU) * Basis.from_scale(Vector3(1.0, 1.0, _hasard.randf_range(0.86, 0.96)))
+	var t := Transform3D(aplati, Vector3(c.x, (dessus + bas) * 0.5, c.y))
+	var couleur: Color = (COULEURS["pierre"] as Color).lerp(COULEURS["pierre_b"], _hasard.randf())
+	_ajouter_forme_nature(forme, t, couleur)
+	var points := PackedVector3Array()
+	for v: Vector3 in forme.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
+		points.append(t * v)
+	var collision := ConvexPolygonShape3D.new()
+	collision.points = points
+	_forme(collision, Vector3.ZERO)
+	var o := {"type": "cercle", "centre": c, "rayon": rayon}
+	_obstacles_rochers.append(o)
+	pierres_plates.append({"centre": c, "rayon": rayon * 0.86, "dessus": dessus})
+	if gros:
+		# Le petit pré caché, sur le dessus.
+		for k in 9:
+			var q := c + Vector2.from_angle(k * TAU / 9.0 + 0.4) * rayon * (0.35 + 0.4 * float(k % 2))
+			_ajouter_point_haut(_fleurs, q, dessus)
+		_ajouter_point_haut(_fleurs, c + Vector2(0.15, -0.1), dessus)
+
+
+## La cime : un cairn (des pierres empilées), un drapeau qui flotte, une pancarte « Sommet ».
+func _construire_cime() -> void:
+	var pied := Vector2(CIME.x + 0.8, CIME.y + 1.2)
+	var sol := hauteur_sol(pied)
+	var y := sol - 0.05
+	var galet := SphereMesh.new()
+	galet.radius = 1.0
+	galet.height = 2.0
+	galet.radial_segments = 8
+	galet.rings = 4
+	for k in 6:
+		var r := 0.55 - k * 0.075
+		var h := r * 0.55
+		var decale := Vector3(_hasard.randf_range(-0.06, 0.06), 0.0, _hasard.randf_range(-0.06, 0.06))
+		_decor.ajouter_forme(galet, Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3(r, h * 0.5, r * 0.9)),
+				Vector3(pied.x, y + h * 0.5, pied.y) + decale), (COULEURS["pierre"] as Color).lerp(COULEURS["pierre_b"], float(k % 2)))
+		y += h * 0.82
+	_cylindre(pied, 0.6, y - sol, sol)
+	_rehausser("le cairn", sol)
+	# Le drapeau : un mât de bois, un fanion rose (il flotte : _process).
+	var mat := Vector2(CIME.x - 0.9, CIME.y + 0.6)
+	var bas_mat := Vector3(mat.x, hauteur_sol(mat) - 0.1, mat.y)
+	AireDeJeux._tube(_decor, bas_mat, bas_mat + Vector3(0, 2.6, 0), 0.04, COULEURS["bois"])
+	_cylindre(mat, 0.12, 2.6, hauteur_sol(mat))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(COULEURS["drapeau"])
+	for v: Vector3 in [Vector3(0, 0, 0), Vector3(0.9, -0.22, 0), Vector3(0, -0.5, 0)]:
+		st.set_normal(Vector3.BACK)
+		st.add_vertex(v)
+	_drapeau = MeshInstance3D.new()
+	_drapeau.name = "Drapeau"
+	_drapeau.mesh = st.commit()
+	var matiere := StandardMaterial3D.new()
+	matiere.vertex_color_use_as_albedo = true
+	matiere.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_drapeau.material_override = matiere
+	_drapeau.position = bas_mat + Vector3(0, 2.55, 0)
+	add_child(_drapeau)
+	_pancarte(Vector2(CIME.x + 2.6, CIME.y - 1.6), "Sommet", -PI * 0.5)
+
+
+## La clairière de la forêt : une souche au milieu (on peut y monter), des champignons en rond autour.
+func _construire_clairiere_foret() -> void:
+	var dossier := "res://assets/kenney/nature-kit/"
+	var c := CLAIRIERE_FORET
+	var t := Transform3D(Basis.from_scale(Vector3(3.6, 3.0, 3.6)), Vector3(c.x, hauteur_sol(c) - 0.05, c.y))
+	_ajouter_nature(dossier + "stump_round.glb", t)
+	var forme := CylinderShape3D.new()
+	forme.radius = 0.55
+	forme.height = 0.62
+	_forme(forme, Vector3(c.x, hauteur_sol(c) - 0.05 + 0.31, c.y))
+	_obstacles_rochers.append({"type": "cercle", "centre": c, "rayon": 0.6})
+	for k in 11:
+		var q := c + Vector2.from_angle(k * TAU / 11.0) * 2.3
+		_ajouter_nature(dossier + "mushroom_red.glb", Transform3D(Basis(Vector3.UP, k * 1.7).scaled(Vector3.ONE * (2.4 + 0.4 * float(k % 3))),
+				Vector3(q.x, hauteur_sol(q) - 0.02, q.y)))
 
 
 func _cle(p: Vector2) -> Vector2i:
@@ -951,10 +1323,45 @@ func _ajouter_nature(chemin: String, t: Transform3D) -> void:
 
 
 func _ajouter_point(table: Dictionary, p: Vector2) -> void:
+	_ajouter_point_haut(table, p, hauteur_sol(p))
+
+
+func _ajouter_point_haut(table: Dictionary, p: Vector2, y: float) -> void:
 	var cle := _cle(p)
 	if not table.has(cle):
 		table[cle] = []
-	table[cle].append(Vector3(p.x, hauteur_sol(p), p.y))
+	table[cle].append(Vector3(p.x, y, p.y))
+
+
+## Une forme simple (une pierre plate) dans la tranche du décor de son lieu.
+func _ajouter_forme_nature(forme: Mesh, t: Transform3D, couleur: Color) -> void:
+	var cle := _cle(Vector2(t.origin.x, t.origin.z))
+	if not _tranches.has(cle):
+		var a := Assembleur.new()
+		a.couleurs = Village.PALETTE
+		_tranches[cle] = a
+	(_tranches[cle] as Assembleur).ajouter_forme(forme, t.translated(-_centre_tranche(cle)), couleur)
+
+
+## Un sapin de la forêt (MultiMesh par modèle et par tranche).
+func _ajouter_sapin(chemin: String, t: Transform3D) -> void:
+	var cle := _cle(Vector2(t.origin.x, t.origin.z))
+	if not _sapins.has(chemin):
+		_sapins[chemin] = {}
+	var table: Dictionary = _sapins[chemin]
+	if not table.has(cle):
+		table[cle] = []
+	table[cle].append(t)
+
+
+## Un petit sapin tout simple, là où l'on ne va pas (une MultiMesh par grande tranche de 2 × TRANCHE m).
+func _ajouter_sapin_loin(p: Vector2, h: float) -> void:
+	var cle := Vector2i(floori(p.x / (TRANCHE * 2.0)), floori(p.y / (TRANCHE * 2.0)))
+	if not _sapins_loin.has(cle):
+		_sapins_loin[cle] = []
+	var e := _hasard.randf_range(0.9, 1.5)
+	_sapins_loin[cle].append(Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3(e, e * _hasard.randf_range(0.9, 1.2), e)),
+			Vector3(p.x, h - 0.1, p.y)))
 
 
 ## Retours iPad : la collision « pour sauter seulement » du dernier obstacle posé (`nom` pour les tests),
@@ -965,28 +1372,36 @@ func _rehausser(nom_bloquant: String, y0 := 0.0) -> void:
 	bloquants.append({"nom": nom_bloquant, "obstacle": o})
 
 
-## Un rocher (le modèle `chemin` posé en `t`, tourné de `angle`) : une boîte à la taille de son modèle (un
-## peu moins : il est arrondi), seulement pour la joueuse (couche du saut), et un obstacle pour les animaux.
-## `rayon` : son cylindre de collision (les gros), rehaussé lui aussi (on ne grimpe pas sur son bord).
-func _rocher(chemin: String, t: Transform3D, angle: float, rayon := 0.0) -> void:
+## Un rocher (le modèle `chemin` posé en `t`, tourné de `angle`) : un obstacle à la taille de son modèle
+## pour les animaux ; `solide` (près de là où l'on marche) : sa vraie forme en collision (l'enveloppe
+## convexe de son maillage, sur la couche du sol : la caméra l'évite aussi). Retours iPad (« c'est
+## important de pouvoir monter sur les pierres ») : elle y saute, s'y tient debout, marche sur le dessus
+## et en redescend (Joueuse : floor_max_angle).
+func _rocher(chemin: String, t: Transform3D, angle: float, solide := false) -> void:
 	var boite := Assembleur.boite_modele(chemin)
 	var echelle := t.basis.get_scale().x
 	var centre := t * (boite.get_center() * Vector3(1, 0, 1))
 	var o := {"type": "boite", "centre": Vector2(centre.x, centre.z), "demi": Vector2(boite.size.x, boite.size.z) * echelle * 0.45,
 			"angle": angle}
-	# Sur une pente, le haut de la collision se compte depuis le côté le plus haut du rocher.
-	var haut := t.origin.y
-	for coin: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
-		var q := Basis(Vector3.UP, angle) * Vector3(coin.x * o["demi"].x, 0.0, coin.y * o["demi"].y)
-		haut = maxf(haut, hauteur_sol(Vector2(centre.x + q.x, centre.z + q.z)))
-		if rayon > 0.0:
-			haut = maxf(haut, hauteur_sol(Vector2(t.origin.x, t.origin.z) + coin.normalized() * rayon))
-	_forme_saut(o, t.origin.y - 0.3, haut - t.origin.y + 0.3 + HAUTEUR_SAUT)
-	if rayon > 0.0:
-		_forme_saut({"type": "cercle", "centre": Vector2(t.origin.x, t.origin.z), "rayon": rayon}, t.origin.y - 0.3,
-				haut - t.origin.y + 0.3 + HAUTEUR_SAUT)
 	_obstacles_rochers.append(o)
-	bloquants.append({"nom": "un rocher", "obstacle": o})
+	if not solide:
+		return
+	if not _enveloppes.has(chemin):
+		var uniques := {}
+		for v: Vector3 in MaMaison._triangles_modele(chemin):
+			uniques[v.snappedf(0.001)] = true
+		_enveloppes[chemin] = PackedVector3Array(uniques.keys())
+	var points := PackedVector3Array()
+	var dessus := -INF
+	for v: Vector3 in _enveloppes[chemin]:
+		var q := t * v
+		points.append(q)
+		dessus = maxf(dessus, q.y)
+	var forme := ConvexPolygonShape3D.new()
+	forme.points = points
+	_forme(forme, Vector3.ZERO)
+	rochers.append({"centre": Vector2(centre.x, centre.z), "dessus": dessus, "chemin": chemin, "obstacle": o,
+			"dessus_sol": dessus - hauteur_sol(Vector2(centre.x, centre.z))})
 
 
 func _forme_saut(o: Dictionary, y0: float, hauteur := HAUTEUR_SAUT) -> void:
@@ -1007,16 +1422,45 @@ func _forme_saut(o: Dictionary, y0: float, hauteur := HAUTEUR_SAUT) -> void:
 	_collisions_saut.add_child(noeud)
 
 
-## Les murs invisibles autour du rectangle où l'on marche.
+## Les murs invisibles autour de là où l'on marche : le long de chaque bord entre une case où l'on marche et
+## une case où l'on ne marche pas (bouts de bord voisins réunis), une boîte de 1 m d'épaisseur, côté dehors.
 func _construire_murs() -> void:
-	var c := MARCHE.get_center()
-	for cote: Array in [[Vector3(MARCHE.size.x + 2.0, 40.0, 1.0), Vector3(c.x, 5.0, MARCHE.position.y - 0.5)],
-			[Vector3(MARCHE.size.x + 2.0, 40.0, 1.0), Vector3(c.x, 5.0, MARCHE.end.y + 0.5)],
-			[Vector3(1.0, 40.0, MARCHE.size.y + 2.0), Vector3(MARCHE.position.x - 0.5, 5.0, c.y)],
-			[Vector3(1.0, 40.0, MARCHE.size.y + 2.0), Vector3(MARCHE.end.x + 0.5, 5.0, c.y)]]:
-		var boite := BoxShape3D.new()
-		boite.size = cote[0]
-		_forme(boite, cote[1])
+	var nx := int(GRILLE.size.x)
+	var nz := int(GRILLE.size.y)
+	var case_ok := func(i: int, k: int) -> bool:
+		return i >= 0 and k >= 0 and i < nx and k < nz and _cases_marche[k * nx + i] == 1
+	# Les bords le long de x (entre la rangée k - 1 et la rangée k), puis le long de z.
+	for sens in 2:
+		var n_lignes := nz + 1 if sens == 0 else nx + 1
+		var n_long := nx if sens == 0 else nz
+		for ligne in n_lignes:
+			var debut := -1
+			var cote := 0
+			for j in n_long + 1:
+				var c := 0
+				if j < n_long:
+					var avant: bool = case_ok.call(j, ligne - 1) if sens == 0 else case_ok.call(ligne - 1, j)
+					var apres: bool = case_ok.call(j, ligne) if sens == 0 else case_ok.call(ligne, j)
+					c = 0 if avant == apres else (1 if avant else -1)
+				if c != cote:
+					if cote != 0:
+						_mur_invisible(sens, ligne, debut, j, cote)
+					debut = j
+					cote = c
+
+
+## Un mur le long d'un bord : `sens` 0 (le long de x, à z = ligne) ou 1 (le long de z, à x = ligne), des
+## cases j0 à j1 ; `cote` 1 : on marche avant la ligne (le mur est après), -1 : l'inverse.
+func _mur_invisible(sens: int, ligne: int, j0: int, j1: int, cote: int) -> void:
+	var boite := BoxShape3D.new()
+	var longueur := float(j1 - j0) + 1.0
+	var milieu := (j0 + j1) * 0.5
+	if sens == 0:
+		boite.size = Vector3(longueur, 60.0, 1.0)
+		_forme(boite, Vector3(GRILLE.position.x + milieu, 15.0, GRILLE.position.y + ligne + 0.5 * cote))
+	else:
+		boite.size = Vector3(1.0, 60.0, longueur)
+		_forme(boite, Vector3(GRILLE.position.x + ligne + 0.5 * cote, 15.0, GRILLE.position.y + milieu))
 
 
 func _finir() -> void:
@@ -1038,10 +1482,70 @@ func _finir() -> void:
 		nature.add_child(_multimesh("Fleurs_%d_%d" % [cle.x, cle.y], touffe, _fleurs[cle], cle, PORTEE_FLEURS, 0.8, 1.2))
 	for cle: Vector2i in _herbe:
 		nature.add_child(_multimesh("Herbe_%d_%d" % [cle.x, cle.y], brin, _herbe[cle], cle, PORTEE_HERBE, 0.8, 1.4))
+	# Les sapins de la forêt : un MultiMesh par modèle et par tranche (le modèle fusionné en une surface).
+	for chemin: String in _sapins:
+		var a := Assembleur.new()
+		a.couleurs = Village.PALETTE
+		a.ajouter_modele(chemin, Transform3D.IDENTITY)
+		var maillage := a.construire()
+		for cle: Vector2i in _sapins[chemin]:
+			var poses: Array = _sapins[chemin][cle]
+			var centre := _centre_tranche(cle)
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.mesh = maillage
+			multi.instance_count = poses.size()
+			for i in poses.size():
+				multi.set_instance_transform(i, (poses[i] as Transform3D).translated(-centre))
+			var instance := MultiMeshInstance3D.new()
+			instance.name = "Sapins_%s_%d_%d" % [chemin.get_file().get_basename(), cle.x, cle.y]
+			instance.multimesh = multi
+			instance.position = centre
+			instance.visibility_range_end = PORTEE_ARBRES
+			nature.add_child(instance)
+	# Les petits sapins lointains : un cône à six côtés et son tronc, sans ombre.
+	var cone := _maillage_sapin_loin()
+	for cle: Vector2i in _sapins_loin:
+		var poses: Array = _sapins_loin[cle]
+		var centre := Vector3((cle.x + 0.5) * TRANCHE * 2.0, 0.0, (cle.y + 0.5) * TRANCHE * 2.0)
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = cone
+		multi.instance_count = poses.size()
+		for i in poses.size():
+			multi.set_instance_transform(i, (poses[i] as Transform3D).translated(-centre))
+		var instance := MultiMeshInstance3D.new()
+		instance.name = "SapinsLoin_%d_%d" % [cle.x, cle.y]
+		instance.multimesh = multi
+		instance.position = centre
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		nature.add_child(instance)
 	var forme := ConcavePolygonShape3D.new()
 	forme.set_faces(_faces)
 	forme.backface_collision = true
 	_forme(forme, Vector3.ZERO)
+
+
+## Un petit sapin lointain : deux cônes verts à six côtés sur un tronc, en couleurs de sommets.
+static func _maillage_sapin_loin() -> ArrayMesh:
+	var a := Assembleur.new()
+	var tronc := CylinderMesh.new()
+	tronc.top_radius = 0.12
+	tronc.bottom_radius = 0.15
+	tronc.height = 1.0
+	tronc.radial_segments = 5
+	tronc.rings = 1
+	a.ajouter_forme(tronc, Transform3D(Basis.IDENTITY, Vector3(0, 0.5, 0)), Color(0.62, 0.48, 0.42))
+	for etage: Vector3 in [Vector3(1.5, 2.6, 2.0), Vector3(1.05, 2.0, 3.6)]:
+		var c := CylinderMesh.new()
+		c.top_radius = 0.0
+		c.bottom_radius = etage.x
+		c.height = etage.y
+		c.radial_segments = 6
+		c.rings = 1
+		c.cap_bottom = false
+		a.ajouter_forme(c, Transform3D(Basis.IDENTITY, Vector3(0, etage.z, 0)), COULEURS["sapin_loin"])
+	return a.construire()
 
 
 func _multimesh(nom_noeud: String, maillage: Mesh, points: Array, cle: Vector2i, portee: float, taille_min: float,
@@ -1110,8 +1614,27 @@ func _construire_animaux() -> void:
 	if cfg.load(FICHIER) != OK:
 		push_error("Montagne : impossible de lire %s" % FICHIER)
 		return
-	var carte := CartePassage.new(MARCHE.grow(1.0), 0.25)
-	carte.bloquer_hors_de(MARCHE.grow(-0.8))
+	# Toute la montagne où l'on marche (cases de 0,4 m) : une case est libre si sa case de 1 m et les huit
+	# voisines sont des cases où l'on marche (à 1 m au moins des murs).
+	var boite := Rect2(MARCHE.position, Vector2.ZERO)
+	for r: Rect2 in [MARCHE, FORET, PASSAGE_CIME, Rect2(CIME - Vector2.ONE * RAYON_CIME, Vector2.ONE * RAYON_CIME * 2.0)]:
+		boite = boite.merge(r)
+	var carte := CartePassage.new(boite.grow(1.0), 0.4)
+	var nx := int(GRILLE.size.x)
+	var nz := int(GRILLE.size.y)
+	for k in carte.nz:
+		for i in carte.nx:
+			var c := carte.centre_case(i, k)
+			var ci := floori(c.x - GRILLE.position.x)
+			var ck := floori(c.y - GRILLE.position.y)
+			var libre := ci >= 1 and ck >= 1 and ci < nx - 1 and ck < nz - 1
+			if libre:
+				for dk in [-1, 0, 1]:
+					for di in [-1, 0, 1]:
+						if _cases_marche[(ck + dk) * nx + ci + di] == 0:
+							libre = false
+			if not libre:
+				carte.cases[k * carte.nx + i] = CartePassage.BLOQUE
 	for o in obstacles:
 		carte.ajouter_obstacle(o, 0.3)
 	# Le feu et les bûches des enfants, et la butte de la cascade : personne ne s'y promène.
@@ -1212,6 +1735,13 @@ func regler_camera(camera: Camera3D) -> void:
 		decor_nuit.camera = camera
 	if feu:
 		feu.oreille = camera
+	if longue_vue:
+		longue_vue.regler_camera(camera)
+	if tente:
+		var suivi: Node = camera
+		while suivi and not suivi is CameraSuivi:
+			suivi = suivi.get_parent()
+		tente.regler_camera(suivi as CameraSuivi)
 
 
 ## Vrai pendant un geste qui l'occupe (allumer, la guimauve, dormir).
@@ -1225,12 +1755,28 @@ func assise_au_camp() -> bool:
 			and str(actions.element.get("id", "")).begins_with("buche")
 
 
-## Ce que le gros bouton propose depuis `p` (monde), près du feu : « Allumer le feu », puis « Faire
-## griller une guimauve » ; { indice, distance, texte } ou {}.
+## Ce que le gros bouton propose depuis `p` (monde) : près du feu, « Allumer le feu », puis « Faire
+## griller une guimauve » ; devant la longue-vue, « Regarder dans la longue-vue » (puis « Arrêter ») ;
+## devant la tente, « Entrer dans la tente » ; { indice, distance, texte } ou {}.
 func cible_proche(p: Vector3) -> Dictionary:
+	if longue_vue and longue_vue.phase in ["approche", "pencher", "regarde"]:
+		return {"indice": ARRETER, "distance": -1.0, "texte": TEXTES["arreter"]}
 	if joueuse == null or geste != "" or joueuse.occupee or joueuse.etat_eau != "":
 		return {}
 	var l := to_local(p)
+	var meilleur := _cible_feu(l)
+	if longue_vue and longue_vue.peut_regarder(l):
+		var d := longue_vue.distance(l)
+		if meilleur.is_empty() or d < float(meilleur["distance"]):
+			meilleur = {"indice": REGARDER, "distance": d, "texte": LongueVue.TEXTE}
+	if tente and tente.peut_entrer(l):
+		var d := tente.distance_entree(l)
+		if meilleur.is_empty() or d < float(meilleur["distance"]):
+			meilleur = {"indice": ENTRER, "distance": d, "texte": TEXTES["entrer"]}
+	return meilleur
+
+
+func _cible_feu(l: Vector3) -> Dictionary:
 	var d := Vector2(l.x, l.z).distance_to(Vector2(FEU.x, FEU.z))
 	# Feu allumé, tout près de sa bûche (même par derrière) : la guimauve plutôt que « S'asseoir ».
 	var k := _buche_libre()
@@ -1247,21 +1793,43 @@ func cible_proche(p: Vector3) -> Dictionary:
 	return {}
 
 
-## Le texte du bouton au-dessus du gros bouton : assise sur une bûche, le feu allumé, une guimauve.
+## Le texte du bouton au-dessus du gros bouton : assise sur une bûche, le feu allumé, une guimauve ; sous
+## la tente, debout, « Sortir de la tente ».
 func bouton_secondaire() -> String:
-	return TEXTES["guimauve"] if geste == "" and feu and feu.allume and assise_au_camp() else ""
+	match indice_secondaire():
+		GUIMAUVE:
+			return TEXTES["guimauve"]
+		SORTIR:
+			return TEXTES["sortir"]
+	return ""
 
 
-## Les cibles qu'on peut toucher (repère de la montagne) : le feu.
+## Ce que fait le bouton au-dessus du gros bouton (GUIMAUVE, SORTIR) ou -1.
+func indice_secondaire() -> int:
+	if geste != "" or joueuse == null or not is_instance_valid(joueuse):
+		return -1
+	if feu and feu.allume and assise_au_camp():
+		return GUIMAUVE
+	if tente and tente.dedans and tente.geste == "" and not joueuse.occupee:
+		return SORTIR
+	return -1
+
+
+## Les cibles qu'on peut toucher (repère de la montagne) : le feu, la longue-vue, l'entrée de la tente.
 func cibles() -> Array:
 	if geste != "" or joueuse == null:
 		return []
+	var liste: Array = []
 	if not feu.allume or _buche_libre() >= 0:
-		return [{"type": "montagne", "indice": ALLUMER if not feu.allume else GUIMAUVE, "position": FEU + Vector3(0, 0.4, 0)}]
-	return []
+		liste.append({"type": "montagne", "indice": ALLUMER if not feu.allume else GUIMAUVE, "position": FEU + Vector3(0, 0.4, 0)})
+	if longue_vue and longue_vue.phase == "":
+		liste.append({"type": "montagne", "indice": REGARDER, "position": longue_vue.oculaire_lunette()})
+	if tente and tente.geste == "" and not tente.dedans:
+		liste.append({"type": "montagne", "indice": ENTRER, "position": tente.point(0.0, 0.9, TenteMontagne.PROFONDEUR * 0.5)})
+	return liste
 
 
-## Fait le geste `k` (ALLUMER, GUIMAUVE). Faux si rien n'a commencé.
+## Fait le geste `k` (ALLUMER, GUIMAUVE, REGARDER, ARRETER, ENTRER, SORTIR). Faux si rien n'a commencé.
 func agir(k: int) -> bool:
 	if joueuse == null or not is_instance_valid(joueuse):
 		return false
@@ -1270,6 +1838,17 @@ func agir(k: int) -> bool:
 			return allumer_feu()
 		GUIMAUVE:
 			return griller_guimauve()
+		REGARDER:
+			return longue_vue.regarder()
+		ARRETER:
+			if not longue_vue.en_cours():
+				return false
+			longue_vue.arreter_regard()
+			return true
+		ENTRER:
+			return tente.entrer()
+		SORTIR:
+			return tente.sortir()
 	return false
 
 
@@ -1331,6 +1910,10 @@ func arreter() -> void:
 	_zzz.visible = false
 	geste = ""
 	phase = ""
+	if longue_vue:
+		longue_vue.arreter()
+	if tente:
+		tente.arreter()
 
 
 func _process(delta: float) -> void:
@@ -1340,8 +1923,17 @@ func _process(delta: float) -> void:
 ## Un pas de `delta` s : le geste en cours, le sommeil, les bulles.
 func avancer(delta: float) -> void:
 	_temps += delta
+	if _drapeau:
+		# Le fanion flotte au vent.
+		_drapeau.rotation = Vector3(0.0, 0.5 + sin(_temps * 1.7) * 0.35, sin(_temps * 2.3) * 0.06)
 	if joueuse == null or not is_instance_valid(joueuse) or not joueuse.is_inside_tree():
 		return
+	if tente:
+		tente.avancer(delta)
+	if longue_vue:
+		longue_vue.avancer(delta)
+	_garder_en_securite(delta)
+	_aider_atterrissage(delta)
 	temps_phase += delta
 	match geste:
 		"allumer":
@@ -1355,6 +1947,58 @@ func avancer(delta: float) -> void:
 		_bulle.global_position = _point_tete() + Vector3(0, 0.45, 0)
 		if _temps_bulle <= 0.0:
 			_bulle.visible = false
+
+
+## Le filet de secours (montagne agrandie : elle ne tombe jamais) : les murs invisibles et les pentes
+## suffisent ; si pourtant elle se retrouve sous le terrain ou loin de là où l'on marche, elle revient au
+## dernier endroit sûr (au sol, où l'on marche), sinon à l'entrée.
+func _garder_en_securite(delta: float) -> void:
+	if joueuse.occupee or (actions and actions.en_cours()):
+		return
+	var l := to_local(joueuse.global_position)
+	var p := Vector2(l.x, l.z)
+	var sol := hauteur_sol(p)
+	var perdue := l.y < sol - SOUS_TERRAIN or (distance_marche(p) > 2.5 and not (tente and tente.sous_la_toile(l)))
+	if perdue:
+		var retour := _dernier_sur if _dernier_sur != Vector3.INF else point_entree
+		joueuse.global_position = to_global(retour + Vector3(0, 0.05, 0))
+		joueuse.velocity = Vector3.ZERO
+		joueuse.reset_physics_interpolation()
+		secours += 1
+		return
+	_temps_sur += delta
+	if _temps_sur >= DELAI_SUR and joueuse.is_on_floor() and distance_marche(p) <= 0.0 and absf(l.y - sol) < 0.3:
+		_temps_sur = 0.0
+		_dernier_sur = Vector3(l.x, sol, l.z)
+
+
+## Les chemins de pierres : un petit coup de pouce en l'air. Au-dessus d'une pierre plate (pas celle d'où
+## elle a sauté), les pieds plus haut que son dessus, elle est freinée vers son milieu : même en courant
+## (le joystick à fond), elle s'y pose au lieu de passer par-dessus.
+func _aider_atterrissage(delta: float) -> void:
+	if not joueuse.a_saute.is_connected(_a_saute):
+		joueuse.a_saute.connect(_a_saute)
+	if not joueuse.en_saut or joueuse.etat_eau == "nage":
+		return
+	var l := to_local(joueuse.global_position)
+	for k in pierres_plates.size():
+		var q: Dictionary = pierres_plates[k]
+		var vers: Vector2 = q["centre"] - Vector2(l.x, l.z)
+		if k == _pierre_du_saut or vers.length() > float(q["rayon"]) + 0.35 or l.y < float(q["dessus"]) - 0.02:
+			continue
+		var v := Vector2(joueuse.velocity.x, joueuse.velocity.z).lerp(vers * 3.0, 1.0 - exp(-14.0 * delta))
+		joueuse.velocity.x = v.x
+		joueuse.velocity.z = v.y
+		return
+
+
+func _a_saute() -> void:
+	_pierre_du_saut = -1
+	var l := to_local(joueuse.global_position)
+	for k in pierres_plates.size():
+		var q: Dictionary = pierres_plates[k]
+		if Vector2(l.x, l.z).distance_to(q["centre"]) < float(q["rayon"]) + 0.3 and absf(l.y - float(q["dessus"])) < 0.2:
+			_pierre_du_saut = k
 
 
 func _avancer_allumer() -> void:

@@ -352,6 +352,13 @@ def sons():
     p = poser(p, glisse([(0, 990), (0.08, 1300)], 0.5, attaque=0.016), 0.16)
     s["piou"] = finir(p, -29, 0.45, reverb=0.12)
 
+    # Siffle (« Montagne agrandie » : la marmotte debout qui guette) : un petit sifflet doux qui monte puis
+    # redescend un peu (sinus, jamais au-dessus de ré 6), puis un second plus court, très bas.
+    p = silence(0.55)
+    p = poser(p, glisse([(0, 1050), (0.08, 1180), (0.2, 1120)], 0.7, attaque=0.02), 0.0)
+    p = poser(p, glisse([(0, 1080), (0.07, 1160), (0.13, 1100)], 0.45, attaque=0.02), 0.28)
+    s["siffle"] = finir(p, -31, 0.55, reverb=0.15)
+
     # Caresse (lapin, hérisson, écureuil) : un petit froissement feutré et deux notes de clochette douces.
     p = silence(0.7)
     p = poser(p, bruit_feutre(0.25, 1100, 0.18, graine=73, attaque=0.05, extinction=0.08), 0.0)

@@ -40,7 +40,7 @@ const ESPECES := {
 	"ecureuil": {"nom": "Écureuil", "action": "Caresser", "son": "caresse", "vitesse": 0.85, "rayon": 0.21,
 			"gestes": ["debout", "grignote", "renifle", "debout"]},
 	# Lot 11 : les animaux de la montagne.
-	"marmotte": {"nom": "Marmotte", "action": "Caresser", "son": "piou", "vitesse": 0.5, "rayon": 0.24,
+	"marmotte": {"nom": "Marmotte", "action": "Caresser", "son": "siffle", "vitesse": 0.5, "rayon": 0.24,
 			"gestes": ["debout", "grignote", "debout", "renifle"]},
 	"chamois": {"nom": "Chamois", "action": "Caresser", "son": "caresse", "vitesse": 0.6, "rayon": 0.36,
 			"gestes": ["renifle", "renifle", "couche", ""]},
@@ -86,6 +86,9 @@ var _joie := 0.0
 ## Fondus des gestes (0 à 1) : nom -> valeur.
 var _fondus := {}
 var _lacet_tete := 0.0
+## La marmotte : a-t-elle déjà sifflé depuis qu'elle s'est dressée ; combien de fois (tests).
+var _siffle := false
+var sifflements := 0
 var _tangage_tete := 0.0
 
 static var _materiau: StandardMaterial3D
@@ -220,6 +223,16 @@ func poser(delta: float) -> void:
 		var voulu := 1.0 if geste == nom and v < 0.08 else 0.0
 		_fondus[nom] = move_toward(float(_fondus.get(nom, 0.0)), voulu, delta / (0.8 if nom == "dort" else 0.35))
 	var f := _fondus
+	# La marmotte debout siffle doucement (une fois chaque fois qu'elle se dresse, de près).
+	if espece == "marmotte":
+		if float(f["debout"]) > 0.95 and not _siffle:
+			_siffle = true
+			sifflements += 1
+			var sons := get_node_or_null("/root/Sons")
+			if sons and de_pres and is_inside_tree():
+				sons.jouer("siffle")
+		elif float(f["debout"]) < 0.2:
+			_siffle = false
 	# Endormi : couché comme « couche » (sauf les canards, qui flottent).
 	var dodo := float(f["dort"])
 	var couche := maxf(float(f["couche"]), dodo if allure != "nage" else 0.0)
@@ -284,7 +297,7 @@ func poser(delta: float) -> void:
 	tangage += float(f["picore"]) * (0.3 + picore * 0.7)
 	tangage += float(f["grignote"]) * (0.2 + sin(_temps * 16.0) * 0.05)
 	tangage += float(f["assis"]) * 0.4  # assis, la tête reste droite malgré la bascule
-	tangage += float(f["debout"]) * 0.9
+	tangage += float(f["debout"]) * (0.75 if espece == "marmotte" else 0.9)
 	tangage += float(f["plonge"]) * 0.5
 	# Endormi : la tête posée, tournée sur le côté (le canard la glisse vers son dos).
 	tangage += dodo * (0.25 if allure == "nage" else 0.42)

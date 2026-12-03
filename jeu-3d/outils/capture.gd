@@ -124,7 +124,11 @@ extends SceneTree
 ##                                       guimauve (« guimauve »), dans le sac de couchage (« dormir » : elle s'y allonge),
 ##                                       assise sur le banc du belvédère (« sommet ») ; « vue » : rien de plus. Capture
 ##                                       « apres » s plus tard ; « pos=x,z » : ailleurs, posée sur le sol de la montagne ;
-##                                       « nuit=1 » : la nuit de la montagne
+##                                       « nuit=1 » : la nuit de la montagne. Montagne agrandie : « rocher » (debout sur
+##                                       un grand rocher plat), « pierres » (sur le chemin de pierres qui monte au
+##                                       rocher aux fleurs), « foret » (la clairière de la forêt), « cime » (au cairn),
+##                                       « longue_vue » (elle regarde dedans : capture « apres » s plus tard),
+##                                       « tente_assise », « tente_allongee » (sous la tente)
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -621,12 +625,36 @@ func _a_la_montagne(principal: Node) -> void:
 			regard = -PI * 0.5
 		"sommet":
 			place = Vector2(-1.0, -36.4)
+		"foret":
+			place = m.CLAIRIERE_FORET + Vector2(-2.6, 2.4)
+			regard = deg_to_rad(140.0)
+		"cime":
+			place = m.CIME + Vector2(-1.6, -1.4)
+			regard = deg_to_rad(50.0)
+		"longue_vue":
+			place = m.LONGUE_VUE + Vector2(0.8, 1.2)
+		"tente_assise", "tente_allongee":
+			place = Vector2(m.tente.milieu().x, m.tente.milieu().z)
+			regard = m.tente.base.get_euler().y + PI
+	var haut := NAN
+	match _options["montagne"]:
+		"rocher":
+			var r: Dictionary = m.rochers.filter(func(q: Dictionary) -> bool:
+				return (q["centre"] as Vector2).distance_to(m.ROCHERS_PLATS[1][0]) < 1.5)[0]
+			place = r["centre"]
+			haut = float(r["dessus"]) + 0.05
+			regard = deg_to_rad(200.0)
+		"pierres":
+			var p: Dictionary = m.pierres_plates[m.chemins_pierres["fleurs"]["pierres"][2]]
+			place = p["centre"]
+			haut = float(p["dessus"]) + 0.05
+			regard = PI
 	if _options["pos"] != "":
 		var xz: PackedStringArray = str(_options["pos"]).split(",")
 		place = Vector2(float(xz[0]), float(xz[1]))
 		regard = deg_to_rad(float(_options["rot"])) if _options["rot"] != "" else PI
 	if place != Vector2.INF:
-		joueuse.global_position = m.to_global(Vector3(place.x, m.hauteur_sol(place) + 0.05, place.y))
+		joueuse.global_position = m.to_global(Vector3(place.x, m.hauteur_sol(place) + 0.05 if is_nan(haut) else haut, place.y))
 		joueuse.rotation.y = regard
 		joueuse.velocity = Vector3.ZERO
 		joueuse.reset_physics_interpolation()
@@ -653,6 +681,14 @@ func _a_la_montagne(principal: Node) -> void:
 			var a = principal.actions_maison
 			if a == null or not a.utiliser(a.indice("banc:0")):
 				print("ÉCHEC : elle ne s'assoit pas sur le banc")
+		"longue_vue":
+			if not principal.agir_montagne(2):  # Montagne.REGARDER
+				print("ÉCHEC : elle ne regarde pas dans la longue-vue")
+		"tente_assise", "tente_allongee":
+			var a = principal.actions_maison
+			var id := "tente:coussin" if _options["montagne"] == "tente_assise" else "tente:sac"
+			if a == null or not a.utiliser(a.indice(id)):
+				print("ÉCHEC : elle ne s'installe pas sous la tente")
 	await _attendre_jeu(float(_options["apres"]))
 
 

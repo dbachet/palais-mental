@@ -90,6 +90,10 @@ var anime := true
 var etincelles := true
 ## Vitesse de déplacement (m/s) : penche le corps et accélère les ailes.
 var vitesse := 0.0
+## Au-dessus de l'eau (lot 5, la mare) : le lapin et le mouton ne font plus de petits bonds, ils
+## flottent doucement comme une bouée (passage en fondu, sans à-coup).
+var sur_l_eau := false
+var _eau := 0.0
 
 var _temps := 0.0
 var _corps: Node3D  # tout ce qui flotte
@@ -535,6 +539,7 @@ func _process(delta: float) -> void:
 func avancer(delta: float) -> void:
 	_temps += delta
 	_vitesse_lissee = lerpf(_vitesse_lissee, vitesse, 1.0 - exp(-5.0 * delta))
+	_eau = move_toward(_eau, 1.0 if sur_l_eau else 0.0, delta / 0.6)
 	if _joie_attente >= 0.0:
 		_joie_attente -= delta
 		if _joie_attente < 0.0:
@@ -585,14 +590,18 @@ func poser(t: float) -> void:
 		# Petits bonds sur place (plus rapides quand il avance)
 		var periode := 0.62 if espece == "lapin" else 0.9
 		var bond := absf(sin(t * PI / periode))
-		hauteur = altitude - rayon * 0.15 + bond * rayon * (0.55 if espece == "lapin" else 0.35)
+		var sautille := altitude - rayon * 0.15 + bond * rayon * (0.55 if espece == "lapin" else 0.35)
+		# Au-dessus de l'eau : une bouée qui monte et descend lentement.
+		var bouee := altitude + sin(t * TAU / 2.2) * rayon * 0.22
+		hauteur = lerpf(sautille, bouee, smoothstep(0.0, 1.0, _eau))
 	var u := 0.0
 	if _joie > 0.0:
 		u = 1.0 - _joie / DUREE_JOIE
 		hauteur += sin(u * PI) * rayon * 2.2
 	_corps.position = Vector3(0.0, hauteur, 0.0)
 	var penche := v * deg_to_rad(6.0)
-	_corps.rotation = Vector3(cos(t * TAU / 1.6) * deg_to_rad(3) + penche, 0.0, sin(t * TAU / 3.2) * deg_to_rad(5))
+	_corps.rotation = Vector3(cos(t * TAU / 1.6) * deg_to_rad(3) + penche, 0.0,
+			sin(t * TAU / 3.2) * deg_to_rad(5 + 4 * _eau))
 	if _joie > 0.0:
 		_corps.rotation.y = ease(u, -2.0) * TAU
 	var s := apparition * apparition * (3.0 - 2.0 * apparition)

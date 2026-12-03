@@ -18,12 +18,16 @@ extends SceneTree
 ##                                    des accoudoirs serrés)
 ##   motifs=haut:pois,bas:rayures     motifs des pièces cousues (lot 3) ; couleur_motif_haut=… couleur_motif_bas=…
 ##   pose=assise|allongee             avec PoseAssise (mollets avancés de `mollets` rad) ou PoseAllongee
+##   pose=nage  redresse=0.9  releve=0.5   avec PoseNage (corps redressé, tête relevée, en radians)
+##   camera=1.2:2.0:0.4               caméra à 1,2 m de haut, 2 m devant, visant 0,4 m de haut
+##   eau=0.55                         une surface d'eau à cette hauteur (m) au-dessus des pieds (lot 5)
 
 var _options := {"sortie": "build/captures/portrait.png", "cadrage": "visage", "angle": "0", "tenue": "",
 		"coiffure": "", "tete": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
 		"fard": "", "levres": "", "blush": "", "paillettes": "", "origine": "0", "animation": "Idle", "temps": "0.6",
 		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": "", "couettes": "",
-		"motifs": "", "couleur_motif_haut": "", "couleur_motif_bas": "", "pose": "", "mollets": "0"}
+		"motifs": "", "couleur_motif_haut": "", "couleur_motif_bas": "", "pose": "", "mollets": "0",
+		"redresse": "", "releve": "", "eau": "", "camera": ""}
 
 const CADRAGES := {
 	"visage": {"distance": 1.15, "hauteur": 0.66, "fov": 30.0},
@@ -98,6 +102,24 @@ func _portrait() -> void:
 		p.jouer_action("assise")
 	elif _options["pose"] == "allongee":
 		p.jouer_action("allongee")
+	elif _options["pose"] == "nage":
+		p.pose_nage.active = true
+		p.pose_nage.influence = 1.0
+		if _options["redresse"] != "":
+			p.pose_nage.redresse = float(_options["redresse"])
+		if _options["releve"] != "":
+			p.pose_nage.tete = float(_options["releve"])
+	if _options["eau"] != "":
+		var eau := MeshInstance3D.new()
+		var plan := PlaneMesh.new()
+		plan.size = Vector2(3.0, 3.0)
+		eau.mesh = plan
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.45, 0.75, 0.95, 0.55)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		eau.material_override = m
+		eau.position.y = float(_options["eau"])
+		monde.add_child(eau)
 	p.lecteur.play(_options["animation"])
 	p.lecteur.seek(float(_options["temps"]), true)
 	p.lecteur.pause()
@@ -105,11 +127,23 @@ func _portrait() -> void:
 	var camera := Camera3D.new()
 	camera.fov = c["fov"]
 	monde.add_child(camera)
-	camera.look_at_from_position(Vector3(0, c["hauteur"], c["distance"]), Vector3(0, c["hauteur"] - 0.02, 0))
+	if _options["camera"] != "":
+		var v: PackedStringArray = str(_options["camera"]).split(":")
+		camera.look_at_from_position(Vector3(0, float(v[0]), float(v[1])), Vector3(0, float(v[2]), 0))
+	else:
+		camera.look_at_from_position(Vector3(0, c["hauteur"], c["distance"]), Vector3(0, c["hauteur"] - 0.02, 0))
 	camera.make_current()
 	for i in 12:
 		await process_frame
 	await RenderingServer.frame_post_draw
+	if _options["pose"] == "nage":
+		# Hauteurs (m, au-dessus des pieds au repos) de la tête et de la bouche, pour régler la flottaison.
+		var poses := await p.poses_finales()
+		var tete := p.etendue_verticale("Tete", poses)
+		var os_tete := (p.squelette.global_transform * poses[p.squelette.find_bone("Head")]).origin
+		var v := p.visage_monde(poses)
+		print("Nage : tête de %.3f à %.3f m, os de la tête à %.3f m ; visage : bas %.3f, bouche %.3f, yeux %.3f" % [
+				tete.x, tete.y, os_tete.y, v["bas"], v["bouche"].y, v["yeux"]])
 	var mesures := p.mesures()
 	print("Personnage : %d surfaces (%d avec ombre), %d triangles" % [mesures["surfaces"], mesures["ombres"], mesures["triangles"]])
 	var image := root.get_texture().get_image()

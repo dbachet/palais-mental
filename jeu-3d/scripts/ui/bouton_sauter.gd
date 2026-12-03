@@ -8,6 +8,8 @@ extends Control
 ## - Il lit lui-même les touchers (_input) et consomme ceux qui tombent dans son cercle : ce doigt
 ##   ne fait ni tourner la caméra (moitié droite), ni choisir un objet (principal._unhandled_input).
 ##   Un doigt posé ailleurs n'est jamais pris. Le contrôle laisse passer la souris (IGNORE).
+## - Dans l'eau profonde (lot 5, la mare), il devient « Plouf » (un petit bond en nageant), le trait de
+##   sol devient une vague.
 ## - Placé en bas à droite, loin du gros bouton d'action (en bas au centre) et de « Sortir »
 ##   (en haut à droite) ; la caméra se tourne en glissant n'importe où ailleurs à droite.
 
@@ -32,6 +34,8 @@ var joystick: Joystick
 var index_toucher := -1
 ## Nombre d'appuis (tests).
 var appuis := 0
+## Vrai quand elle nage : le bouton dit « Plouf ».
+var dans_l_eau := false
 
 
 func _ready() -> void:
@@ -81,6 +85,10 @@ func _mettre_a_jour() -> void:
 		if not voulu:
 			index_toucher = -1
 	# Un peu pâle en l'air : on ne peut pas resauter avant d'être retombée.
+	var nage := joueuse != null and joueuse.etat_eau == "nage"
+	if nage != dans_l_eau:
+		dans_l_eau = nage
+		queue_redraw()
 	var pale := joueuse != null and joueuse.en_saut
 	var transparence := 0.55 if pale else 1.0
 	if not is_equal_approx(modulate.a, transparence):
@@ -144,10 +152,18 @@ func _draw() -> void:
 	draw_circle(pointe, 4.5, ENCRE)
 	draw_line(pointe + Vector2(0, 4), o + Vector2(0, 12), ENCRE, 9.0, true)
 	draw_circle(o + Vector2(0, 12), 4.5, ENCRE)
-	draw_line(o + Vector2(-20, 24), o + Vector2(20, 24), Color(ENCRE, 0.5), 5.0, true)
+	if dans_l_eau:
+		# Une petite vague à la place du sol.
+		var vague := PackedVector2Array()
+		for k in 17:
+			var x := -22.0 + k * 44.0 / 16.0
+			vague.append(o + Vector2(x, 24.0 + sin(k * TAU / 8.0) * 3.0))
+		draw_polyline(vague, Color(0.35, 0.62, 0.85), 5.0, true)
+	else:
+		draw_line(o + Vector2(-20, 24), o + Vector2(20, 24), Color(ENCRE, 0.5), 5.0, true)
 	# Le mot, sous la flèche.
 	var police := get_theme_default_font()
 	var taille := 24
-	var texte := "Sauter"
+	var texte := "Plouf" if dans_l_eau else "Sauter"
 	var largeur := police.get_string_size(texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille).x
 	draw_string(police, c + decalage + Vector2(-largeur * 0.5, 40), texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille, ENCRE)

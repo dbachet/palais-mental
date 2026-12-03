@@ -306,6 +306,15 @@ def sons():
     p = poser(p, note(SOL5, 0.4, 0.4, DOUX, attaque=0.02), 0.1)
     s["bonbon"] = finir(p, -27, 0.5)
 
+    # Plouf (lot 5, la mare) : entrer dans l'eau, un petit bond en nageant. Un « bloup » rond (une note
+    # qui glisse vers le haut, comme une bulle), un souffle d'eau très feutré, puis une petite bulle
+    # plus légère. Doux et bas : on l'entend souvent.
+    p = silence(0.5)
+    p = poser(p, bruit_feutre(0.22, 1300, 0.45, graine=61, attaque=0.02, extinction=0.06), 0.0)
+    p = poser(p, glisse([(0, 260), (0.1, 560)], 0.9), 0.01)
+    p = poser(p, glisse([(0, 420), (0.07, 760)], 0.4), 0.13)
+    s["plouf"] = finir(p, -26, 0.5, reverb=0.12)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

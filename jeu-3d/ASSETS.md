@@ -52,7 +52,7 @@ Produites par `outils/preparer_personnage.gd` (et `outils/visages.py` pour la pe
 | `pieces/<emplacement>_<tenue>.res` | les pièces des deux tenues (`haut`, `bras`, `bas`, `chaussures` × `paysanne`, `exploratrice`), chacune une surface (le haut de Ranger fusionne ses ceintures) ; `bras` en deux surfaces, manches puis mains (poids sur `hand_*` et les doigts) ; poitrine du haut aplatie (silhouette d'enfant) |
 | `pieces/skin.res` | le `Skin` commun aux pièces (les deux tenues ont les mêmes liaisons d'os) |
 | `tete_coeur.res` | la tête « en cœur » (bas du visage resserré vers le menton, pommettes un peu élargies), même nombre de triangles |
-| `animations.res` | `AnimationLibrary` : Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance, Jump_Start, Jump, Jump_Land, Sitting_Idle (copiées de `UAL1_Standard.glb`) et `Manger` (composée à partir d'Idle par `scripts/perso/animation_manger.gd`) |
+| `animations.res` | `AnimationLibrary` : Idle, Walk, Jog_Fwd, Interact, PickUp_Table, Dance, Jump_Start, Jump, Jump_Land, Sitting_Idle, Swim_Fwd, Swim_Idle (copiées de `UAL1_Standard.glb`) et `Manger` (composée à partir d'Idle par `scripts/perso/animation_manger.gd`) |
 | `T_Peasant_BaseColor_Clair.png`, `T_Ranger_BaseColor_Clair.png`, `T_Hair_1_BaseColor_Clair.png`, `T_Hair_2_BaseColor_Clair.png` | couleurs des tenues et des cheveux en niveaux de gris clairs (168 à 255), que la teinte du matériau colore en pastel |
 | `T_Peau_Claire.png`, `T_Peau_Bras_Claire.png` | la peau du corps de base, neutre et claire (relief gardé), teintée par code en 4 teintes ; faites par `outils/visages.py` |
 | `visage_couleur.png`, `visage_masques.png`, `visage_sourcils.png` | le visage kawaii (yeux, nez, bouche ; masques des joues, du fard, des lèvres et des paillettes ; sourcils), dessinés par `outils/visages.py` (Pillow) |
@@ -128,6 +128,7 @@ Aucun pack : les 25 fichiers WAV (44,1 kHz, mono, 16 bits, 1,3 Mo en tout) sont 
 | `lampe.wav` | allumer ou éteindre une lampe |
 | `minutes.wav` | « +5 min de jeu » sur l'écran de fin d'une séance (deux notes très douces) |
 | `bonbon.wav` | le petit « tinc » du couvercle de la bonbonnière (« Prendre un bonbon ») |
+| `plouf.wav` | entrer dans la mare, le petit bond en nageant (une bulle ronde et un souffle d'eau feutré) |
 | `pas_herbe_1` à `4.wav`, `pas_bois_1` à `4.wav` | bruits de pas très feutrés (désactivés par défaut, réglage dans l'espace parents) |
 
 ## Faits par nous, par code (sans licence tierce)

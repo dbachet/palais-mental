@@ -116,6 +116,12 @@ func atterrir(vitesse: float) -> void:
 		personnage.atterrir(vitesse)
 
 
+## Nage (lot 5) : la joueuse est dans l'eau profonde, ou en sort.
+func nager(oui: bool) -> void:
+	if personnage:
+		personnage.nager(oui)
+
+
 func etat() -> String:
 	return _etat
 

@@ -9,7 +9,8 @@
 #   les trois compagnons qui la suivent (lot 4) : 24 appels de dessin et 20 000 primitives au plus
 #   (sans ombre portée : une seule passe ; différence entre la même vue avec et sans eux), et les
 #   vues de la place et de Ma maison meublée avec elle et ses trois compagnons, dans les mêmes
-#   limites que sans eux (250 / 150 appels).
+#   limites que sans eux (250 / 150 appels) ;
+#   la mare (lot 5) : elle y nage avec ses trois compagnons, dans les limites du dehors.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -136,6 +137,12 @@ mesurer_compagnons() { # nom options...
 	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 24 "$prims" 20000 "$etat" | tee -a "$TABLEAU"
 }
 mesurer_compagnons trois_compagnons interface=0 distance=3
+
+# Lot 5 : la mare où l'on nage (creux, eau, ronds, gouttes) : elle nage au milieu avec trois
+# compagnons, vue de la rive, de haut, et juste après un « plouf » (les gouttes).
+mesurer mare_nage 250 300000 pos=21,-20.6 rot=200 lacet=20 compagnons=fee,lapin,dragon images=120
+mesurer mare_de_haut 250 300000 pos=21,-20.6 rot=200 lacet=20 distance=12 tangage=-45 compagnons=mouton,licorne,lapin images=120
+mesurer mare_plouf 250 300000 pos=21,-20.6 rot=200 lacet=20 compagnons=fee,lapin,dragon images=120 saut=0.12
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

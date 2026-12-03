@@ -82,6 +82,8 @@ extends SceneTree
 ##   compagnon=lapin                     atelier=compagnons : la fiche et la vitrine de ce compagnon
 ##   confirmer=1                         …et « Débloquer » touché : la question « Oui / Non »
 ##   joie=1                              les compagnons se réjouissent (bonne réponse) juste avant la capture
+##   entree=0.3,1                       lot 5 : la joueuse avance comme avec le joystick (x, y) pendant
+##                                       « images » images (avec lacet=0 : vers (x, 0, y) dans le monde)
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -99,7 +101,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
 		"meublee2": "", "piece": "", "passage": "",
 		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": "",
-		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0"}
+		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
+		"entree": ""}
 
 
 func _initialize() -> void:
@@ -206,6 +209,11 @@ func _capturer() -> void:
 		var centre := Vector2(200, root.get_visible_rect().size.y - 200)
 		joystick.toucher_debut(0, centre)
 		joystick.toucher_deplace(0, centre + Vector2(45, -70))
+	if _options["entree"] != "":
+		var e: PackedStringArray = str(_options["entree"]).split(",")
+		var j: Joueuse = principal.get_node("Joueuse")
+		j.simulation = true
+		j.entree_simulee = Vector2(float(e[0]), float(e[1]))
 	if _options["parents"] != "":
 		# Sans type : ce script est compilé avant que l'autoload « Listes » (utilisé par l'espace) existe.
 		var espace = principal.get_node("EspaceParents")

@@ -19,6 +19,9 @@ extends Node3D
 ##   même quand elle change de lieu (entrer, sortir).
 ## - Une bonne réponse (sons « juste », « etoiles », « niveau », « ninja » de l'autoload Sons) : un petit
 ##   bond de joie, l'un après l'autre (rejouir()).
+## - Dans l'eau (lot 5, la mare) : la formation se règle sur la surface de l'eau, pas sur ses pieds sous
+##   l'eau (Joueuse.niveau_eau()) : tous volent au-dessus ; au-dessus de l'eau, le lapin et le mouton
+##   flottent comme une bouée au lieu de sautiller (Compagnon.sur_l_eau).
 ## Tout tourne dans _process avec la position affichée de la joueuse (physique interpolée) : aucun
 ## tremblement entre deux pas de physique. Monde figé : ils s'arrêtent aussi.
 
@@ -152,7 +155,7 @@ func _poser_a_sa_place(i: int) -> void:
 	if joueuse == null or not joueuse.is_inside_tree():
 		return
 	var t := _transform_joueuse()
-	var base := t.origin
+	var base := _base(t)
 	if _base_avant == Vector3.INF:
 		_cap = _cap_joueuse(t)
 	var e := etats[i]
@@ -201,6 +204,16 @@ func _transform_joueuse() -> Transform3D:
 	return joueuse.global_transform
 
 
+## Le point d'où se règle la formation : ses pieds, ou la surface de l'eau si elle est dans l'eau.
+func _base(t: Transform3D) -> Vector3:
+	var base := t.origin
+	if joueuse.has_method("niveau_eau"):
+		var niveau: float = joueuse.niveau_eau()
+		if not is_nan(niveau):
+			base.y = maxf(base.y, niveau)
+	return base
+
+
 static func _cap_joueuse(t: Transform3D) -> float:
 	var avant := t.basis.z
 	return atan2(avant.x, avant.z)
@@ -212,7 +225,7 @@ func avancer(delta: float) -> void:
 		return
 	_temps += delta
 	var t := _transform_joueuse()
-	var base := t.origin
+	var base := _base(t)
 	if _base_avant == Vector3.INF:
 		_base_avant = base
 		_cap = _cap_joueuse(t)
@@ -271,6 +284,7 @@ func avancer(delta: float) -> void:
 			voulu = atan2(vers.x, vers.z)
 		c.rotation.y = lerp_angle(c.rotation.y, voulu, 1.0 - exp(-5.0 * delta))
 		c.vitesse = hv.length()
+		c.sur_l_eau = ZoneEau.zone_en(get_tree(), c.global_position) != null
 		c.avancer(delta)
 
 

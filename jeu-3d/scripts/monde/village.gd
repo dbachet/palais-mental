@@ -38,6 +38,16 @@ const TRANSAT := {"longueur": 1.85, "largeur": 0.66, "dessus": 0.38}
 const COUSSIN := Vector3(0.005, 0.07, 0.28)
 const PENTE_COUSSIN := 0.25
 
+## La mare où l'on peut entrer (lot 5 de la feuille de route 2, « pouvoir aller dans la mare ») : la
+## surface de l'eau est à `niveau` (m) ; autour du bord, une rive en pente douce sur `rive` m ; dans
+## l'eau, `bord` m de profondeur au bord, un replat où l'on patauge (jusqu'à `replat_bas` m de profondeur,
+## sur `replat` m), puis une pente sur `pente` m jusqu'au fond (`fond` m sous la surface), où l'on nage.
+## Le creux est un carré de `marge` m de plus que le rayon, de chaque côté (sol en maillage et en collision).
+const MARE := {"niveau": -0.08, "rive": 0.6, "bord": 0.06, "replat": 1.1, "replat_bas": 0.4, "pente": 0.9,
+		"fond": 0.95, "marge": 0.9, "pas": 0.2}
+const COULEURS_MARE := {"galets": Color(0.86, 0.84, 0.92), "sable": Color(0.93, 0.86, 0.72),
+		"fond": Color(0.6, 0.8, 0.74)}
+
 ## Palette pastel du décor : remplace les couleurs des matériaux Kenney (par nom).
 const PALETTE := {
 	"leafsGreen": Color(0.56, 0.83, 0.52),
@@ -90,6 +100,8 @@ var _largeur_chemin := 2.0
 var _rayon_place := 7.0
 var _mare_centre := Vector2.ZERO
 var _mare_rayon := 0.0
+## La mare (ZoneEau), si village.cfg en a une.
+var mare: ZoneEau
 
 
 func _ready() -> void:
@@ -189,26 +201,149 @@ func _construire_ciel_et_soleil() -> void:
 
 func _construire_sol() -> void:
 	var herbe: Color = _cfg.get_value("village", "herbe", Color(0.6, 0.83, 0.5))
+	if _cfg.has_section("mare"):
+		_mare_centre = _cfg.get_value("mare", "centre", Vector2.ZERO)
+		_mare_rayon = _cfg.get_value("mare", "rayon", 3.0)
+	# Le pré : un plan, ou (s'il y a une mare) quatre rectangles autour du creux de la mare.
+	var demi := cote * 0.5
+	var trou := Rect2()
+	if _mare_rayon > 0.0:
+		var h: float = _mare_rayon + MARE["marge"]
+		trou = Rect2(_mare_centre - Vector2(h, h), Vector2(h, h) * 2.0)
 	var sol := MeshInstance3D.new()
 	sol.name = "Pre"
-	var plan := PlaneMesh.new()
-	plan.size = Vector2(cote, cote)
-	sol.mesh = plan
+	sol.mesh = _plan_troue(Rect2(-demi, -demi, cote, cote), trou, 0.0)
 	sol.material_override = _matiere(herbe)
 	add_child(sol)
-	var boite := BoxShape3D.new()
-	boite.size = Vector3(cote + 4.0, 1.0, cote + 4.0)
-	_forme(boite, Vector3(0, -0.5, 0))
-	# Pré lointain, au-delà de la clôture, pour que l'horizon ne soit pas vide.
+	# Collision du sol : une boîte (épaisse d'un mètre), ou quatre autour du creux de la mare.
+	var large := Rect2(-demi - 2.0, -demi - 2.0, cote + 4.0, cote + 4.0)
+	for r in _rectangles_autour(large, trou):
+		var boite := BoxShape3D.new()
+		boite.size = Vector3(r.size.x, 1.0, r.size.y)
+		_forme(boite, Vector3(r.get_center().x, -0.5, r.get_center().y))
+	if _mare_rayon > 0.0:
+		_construire_mare(trou, herbe)
+	# Pré lointain, au-delà de la clôture, pour que l'horizon ne soit pas vide (autour du village
+	# seulement : dessous, il cacherait le fond de la mare).
 	var loin := MeshInstance3D.new()
 	loin.name = "PreLointain"
-	var grand := PlaneMesh.new()
-	grand.size = Vector2(200.0, 200.0)
-	loin.mesh = grand
+	loin.mesh = _plan_troue(Rect2(-100.0, -100.0, 200.0, 200.0), Rect2(-demi, -demi, cote, cote), -0.02)
 	loin.material_override = _matiere(_cfg.get_value("village", "herbe_loin", herbe.darkened(0.08)))
-	loin.position.y = -0.02
 	loin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(loin)
+
+
+## Les rectangles (au plus 4) qui couvrent `tout` sauf `trou` (vu de dessus, x et z).
+static func _rectangles_autour(tout: Rect2, trou: Rect2) -> Array[Rect2]:
+	var r: Array[Rect2] = []
+	if trou.size == Vector2.ZERO:
+		r.append(tout)
+		return r
+	r.append(Rect2(tout.position.x, tout.position.y, trou.position.x - tout.position.x, tout.size.y))
+	r.append(Rect2(trou.end.x, tout.position.y, tout.end.x - trou.end.x, tout.size.y))
+	r.append(Rect2(trou.position.x, tout.position.y, trou.size.x, trou.position.y - tout.position.y))
+	r.append(Rect2(trou.position.x, trou.end.y, trou.size.x, tout.end.y - trou.end.y))
+	return r
+
+
+## Un plan horizontal à la hauteur `y` qui couvre `tout` sauf `trou` (un maillage, normales vers le haut).
+static func _plan_troue(tout: Rect2, trou: Rect2, y: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	for r in _rectangles_autour(tout, trou):
+		var a := Vector3(r.position.x, y, r.position.y)
+		var b := Vector3(r.end.x, y, r.position.y)
+		var c := Vector3(r.end.x, y, r.end.y)
+		var d := Vector3(r.position.x, y, r.end.y)
+		for v in [a, d, b, b, d, c]:
+			st.set_uv(Vector2(v.x, v.z))
+			st.add_vertex(v)
+	return st.commit()
+
+
+## Hauteur du sol (m) à la distance `r` du centre d'une mare de rayon `rayon` (MARE) : le pré (0) loin
+## du bord, la rive qui descend jusqu'à l'eau, le replat où l'on patauge, la pente, puis le fond.
+static func sol_mare(r: float, rayon: float) -> float:
+	var niveau: float = MARE["niveau"]
+	var bord: float = niveau - MARE["bord"]
+	if r >= rayon:
+		return lerpf(bord, 0.0, smoothstep(rayon, rayon + MARE["rive"], r))
+	var debut_pente: float = rayon - MARE["replat"]
+	var bas_replat: float = niveau - MARE["replat_bas"]
+	if r >= debut_pente:
+		return lerpf(bas_replat, bord, (r - debut_pente) / MARE["replat"])
+	var fond: float = niveau - MARE["fond"]
+	return lerpf(fond, bas_replat, smoothstep(debut_pente - MARE["pente"], debut_pente, r))
+
+
+## Le creux de la mare (lot 5) : un carré de sol en grille dont la hauteur suit sol_mare() (galets sur
+## la rive, sable puis vert d'eau au fond), sa collision (la même grille), et l'eau (ZoneEau).
+func _construire_mare(carre: Rect2, herbe: Color) -> void:
+	var pas: float = MARE["pas"]
+	var n := int(round(carre.size.x / pas))
+	var hauteur := func(x: float, z: float) -> float:
+		return sol_mare(Vector2(x, z).distance_to(_mare_centre), _mare_rayon)
+	var couleur := func(x: float, z: float) -> Color:
+		var r := Vector2(x, z).distance_to(_mare_centre)
+		if r >= _mare_rayon:
+			# Galets clairs au bord de l'eau, puis l'herbe.
+			return COULEURS_MARE["galets"].lerp(herbe, smoothstep(_mare_rayon + 0.25, _mare_rayon + 0.55, r))
+		var profond := clampf((_mare_rayon - r) / (MARE["replat"] + MARE["pente"]), 0.0, 1.0)
+		var c: Color = COULEURS_MARE["galets"].lerp(COULEURS_MARE["sable"], smoothstep(0.0, 0.12, profond))
+		return c.lerp(COULEURS_MARE["fond"], smoothstep(0.3, 1.0, profond))
+	var points := PackedVector3Array()
+	var normales := PackedVector3Array()
+	var couleurs := PackedColorArray()
+	for i in n + 1:
+		for k in n + 1:
+			var x := carre.position.x + i * pas
+			var z := carre.position.y + k * pas
+			var y: float = hauteur.call(x, z)
+			points.append(Vector3(x, y, z))
+			var dx: float = hauteur.call(x + 0.05, z) - hauteur.call(x - 0.05, z)
+			var dz: float = hauteur.call(x, z + 0.05) - hauteur.call(x, z - 0.05)
+			normales.append(Vector3(-dx / 0.1, 1.0, -dz / 0.1).normalized())
+			couleurs.append(couleur.call(x, z))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := PackedVector3Array()
+	for i in n:
+		for k in n:
+			var a := i * (n + 1) + k
+			var b := a + n + 1
+			for v in [a, a + 1, b, b, a + 1, b + 1]:
+				st.set_color(couleurs[v])
+				st.set_normal(normales[v])
+				st.add_vertex(points[v])
+				faces.append(points[v])
+	var creux := MeshInstance3D.new()
+	creux.name = "CreuxMare"
+	creux.mesh = st.commit()
+	var matiere := _matiere(Color.WHITE)
+	matiere.vertex_color_use_as_albedo = true
+	matiere.vertex_color_is_srgb = true
+	creux.material_override = matiere
+	creux.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(creux)
+	var forme := ConcavePolygonShape3D.new()
+	forme.set_faces(faces)
+	forme.backface_collision = true
+	_forme(forme, Vector3.ZERO)
+	# L'eau : la joueuse y patauge puis y nage (Joueuse), les compagnons volent au-dessus.
+	mare = ZoneEau.cercle(Vector3(_mare_centre.x, MARE["niveau"], _mare_centre.y), _mare_rayon, MARE["fond"])
+	mare.name = "Mare"
+	var eau: Color = _cfg.get_value("mare", "couleur", Color(0.6, 0.84, 0.97))
+	mare.couleur_bord = eau.lightened(0.15)
+	mare.couleur_fond = _cfg.get_value("mare", "couleur_fond", Color(0.36, 0.7, 0.92))
+	add_child(mare)
+	var rayon := _mare_rayon
+	var niveau: float = MARE["niveau"]
+	var surface := mare.construire_surface(func(p: Vector3) -> float:
+		return niveau - sol_mare(Vector2(p.x, p.z).distance_to(_mare_centre), rayon))
+	var soleil := get_node_or_null("Soleil") as DirectionalLight3D
+	if soleil:
+		(surface.material_override as ShaderMaterial).set_shader_parameter("soleil", soleil.transform.basis.z.normalized())
 
 
 func _construire_place_et_chemins() -> void:
@@ -232,13 +367,6 @@ func _construire_place_et_chemins() -> void:
 			_disque(_sol, a, _largeur_chemin * 0.5, 0.022, couleur_chemin, 16)
 			if i + 1 < trace.size():
 				_bande(_sol, a, trace[i + 1], _largeur_chemin, 0.022, couleur_chemin)
-	if _cfg.has_section("mare"):
-		_mare_centre = _cfg.get_value("mare", "centre", Vector2.ZERO)
-		_mare_rayon = _cfg.get_value("mare", "rayon", 3.0)
-		var eau: Color = _cfg.get_value("mare", "couleur", Color(0.6, 0.84, 0.97))
-		_disque(_sol, _mare_centre, _mare_rayon + 0.4, 0.014, Color(0.86, 0.84, 0.92), 32)
-		_disque(_sol, _mare_centre, _mare_rayon, 0.02, eau, 32)
-		_disque(_sol, _mare_centre + Vector2(-0.6, -0.5), _mare_rayon * 0.45, 0.024, eau.lightened(0.25), 24)
 	# Fontaine au centre (pièce du kit, 2 × 2 unités).
 	var echelle: float = _cfg.get_value("place", "echelle_fontaine", 2.3)
 	var chemin_fontaine := DOSSIER_VILLE + "fountain-round-detail.glb"
@@ -282,8 +410,12 @@ func _construire_vegetation() -> void:
 			var chemin := dossier + str(element[0]) + ".glb"
 			var p := Vector2(element[1], element[2])
 			var taille: float = echelle * float(element[4])
+			# Les nénuphars flottent sur l'eau de la mare (lot 5 : elle est creusée sous le pré).
+			var y := 0.0
+			if str(element[0]).begins_with("lily") and _mare_rayon > 0.0 and p.distance_to(_mare_centre) < _mare_rayon:
+				y = MARE["niveau"] + 0.035 * taille  # le modèle est descendu de 0,05 (unités Kenney) : à moitié dans l'eau
 			var t := Transform3D(Basis(Vector3.UP, deg_to_rad(element[3])).scaled(Vector3.ONE * taille),
-					Vector3(p.x, 0.0, p.y))
+					Vector3(p.x, y, p.y))
 			_ajouter_nature(chemin, t)
 			match groupe:
 				"arbres":

@@ -32,8 +32,8 @@ func _physics_process(delta: float) -> void:
 	if joueuse == null:
 		return
 	var vitesse := Vector2(joueuse.velocity.x, joueuse.velocity.z).length()
-	if not joueuse.is_on_floor():
-		vitesse = 0.0  # en l'air (saut) : pas de bruit de pas
+	if not joueuse.is_on_floor() or str(joueuse.get("etat_eau")) not in ["", "<null>"]:
+		vitesse = 0.0  # en l'air (saut) ou dans l'eau (lot 5) : pas de bruit de pas
 	var squelette := _squelette(joueuse)
 	if squelette == null:
 		_minuterie += delta

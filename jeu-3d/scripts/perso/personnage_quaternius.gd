@@ -104,6 +104,7 @@ const ANIMATIONS := {
 	"interagir": "Interact", "ramasser": "PickUp_Table", "danser": "Dance",
 	"saut": "Jump_Start", "en_l_air": "Jump", "atterrissage": "Jump_Land",
 	"assise": "Sitting_Idle", "manger": AnimationManger.NOM,
+	"nage": "Swim_Fwd", "nage_repos": "Swim_Idle",
 }
 ## Actions du jeu libre (Ma maison : manger, s'asseoir, s'allonger, toucher un objet), jouées par
 ## jouer_action() : action -> animation. « allongee » : Idle (la fille est couchée par ActionsMaison),
@@ -113,6 +114,16 @@ const ANIMATIONS := {
 ## finir_action().
 const ACTIONS := {"manger": "Manger", "interagir": "Interact", "assise": "Sitting_Idle", "allongee": "Idle"}
 const ACTIONS_TENUES: PackedStringArray = ["assise", "allongee"]
+## Nage (lot 5) : Swim_Fwd en avançant, Swim_Idle sur place, avec PoseNage par-dessus : en avançant, le
+## corps est redressé de NAGE_REDRESSE et la tête relevée de NAGE_TETE (radians), pour que le visage reste
+## au-dessus de l'eau ; sur place, Swim_Idle est déjà debout. Rythme de Swim_Fwd : 1 à VITESSE_NAGE m/s.
+## Elle se balance doucement sur l'eau (BALANCEMENT_NAGE m, période PERIODE_BALANCEMENT s).
+const NAGE_REDRESSE := 0.9
+const NAGE_TETE := -0.3
+const VITESSE_NAGE := 0.85
+const SEUIL_NAGE := 0.12
+const BALANCEMENT_NAGE := 0.014
+const PERIODE_BALANCEMENT := 2.6
 ## Rythme de lecture de Interact (un geste vif : la main touche l'objet vers 0,5 s).
 const RYTHME_INTERAGIR := 1.4
 ## Saut (retour de l'enfant) : Jump_Start est joué à partir de DEBUT_SAUT (la flexion d'avant
@@ -176,14 +187,20 @@ var modificateur: ModificateurChibi
 var pose_allongee: PoseAllongee
 ## Pose assise accordée au siège (mollets avancés), active seulement pendant l'action « assise ».
 var pose_assise: PoseAssise
+## Pose de nage (corps redressé, tête relevée), active seulement dans l'eau profonde (lot 5).
+var pose_nage: PoseNage
 var _fondu_pose: Tween
 var _fondu_assise: Tween
+var _fondu_nage: Tween
 ## La source (« paysanne », « exploratrice ») de chaque emplacement.
 var pieces := {"haut": "paysanne", "bas": "paysanne", "chaussures": "paysanne"}
 ## Les accessoires portés : [[nom, couleur], …].
 var accessoires: Array = []
 var _etat := "repos"
 var _vitesse := 0.0
+## Vrai dans l'eau profonde (nager()).
+var _nage := false
+var _temps_nage := 0.0
 ## partie -> Material (haut, manches, bas, chaussures, mains, cheveux : StandardMaterial3D ;
 ## peau : le ShaderMaterial du visage)
 var _materiaux := {}
@@ -261,6 +278,11 @@ func assembler() -> bool:
 	pose_assise.influence = 0.0
 	pose_assise.active = false
 	squelette.add_child(pose_assise)
+	pose_nage = PoseNage.new()
+	pose_nage.name = "PoseNage"
+	pose_nage.influence = 0.0
+	pose_nage.active = false
+	squelette.add_child(pose_nage)
 	definir_forme_tete(forme_tete)
 	_preparer_animations()
 	for partie in COULEURS_DEFAUT:
@@ -639,6 +661,9 @@ func _preparer_animations() -> void:
 ## et règle le rythme de lecture pour que les pieds suivent le sol.
 func definir_vitesse(vitesse: float) -> void:
 	_vitesse = vitesse
+	if _nage:
+		_suivre_nage(vitesse)
+		return
 	if _etat == "saut" or _etat == "en_l_air":
 		_suivre_saut()
 		return
@@ -677,6 +702,54 @@ func definir_vitesse(vitesse: float) -> void:
 	if lecteur.current_animation != nom:
 		lecteur.play(nom, fondu)
 	lecteur.speed_scale = rythme_pour(nom, vitesse)
+
+
+## Entre dans l'eau profonde (ou en sort) : nage, ou retour au repos, à la marche ou à la course.
+func nager(oui: bool) -> void:
+	if oui == _nage:
+		return
+	_nage = oui
+	_fondu_nage = _fondre(pose_nage, oui, _fondu_nage)
+	if oui:
+		_poser_allongee(false)
+		_poser_assise(false)
+		_etat = ""
+		_suivre_nage(_vitesse)
+		return
+	position.y = 0.0
+	_etat = "repos"
+	if lecteur:
+		lecteur.play(ANIMATIONS["repos"], fondu)
+		lecteur.speed_scale = 1.0
+	definir_vitesse(_vitesse)
+
+
+func en_train_de_nager() -> bool:
+	return _nage
+
+
+## Nage : Swim_Fwd ou Swim_Idle selon la vitesse ; la pose se redresse en avançant, en douceur.
+func _suivre_nage(vitesse: float) -> void:
+	var avance := vitesse >= (SEUIL_NAGE * 0.5 if _etat == "nage" else SEUIL_NAGE)
+	_etat = "nage" if avance else "nage_repos"
+	if pose_nage:
+		var k := 1.0 - exp(-4.0 * get_physics_process_delta_time())
+		pose_nage.redresse = lerpf(pose_nage.redresse, NAGE_REDRESSE if avance else 0.0, k)
+		pose_nage.tete = lerpf(pose_nage.tete, NAGE_TETE if avance else 0.0, k)
+	if lecteur == null:
+		return
+	var nom: String = ANIMATIONS[_etat]
+	if lecteur.current_animation != nom:
+		lecteur.play(nom, 0.35)
+	lecteur.speed_scale = clampf(vitesse / VITESSE_NAGE, 0.7, 1.4) if avance else 1.0
+
+
+func _process(delta: float) -> void:
+	if not _nage:
+		return
+	# Le petit balancement sur l'eau (le corps seul : la joueuse, la caméra et les compagnons ne bougent pas).
+	_temps_nage += delta
+	position.y = sin(_temps_nage * TAU / PERIODE_BALANCEMENT) * BALANCEMENT_NAGE
 
 
 ## Joue une action du jeu libre (ACTIONS : « manger », « interagir », « assise », « allongee »).
@@ -818,6 +891,28 @@ func poses_finales() -> Array[Transform3D]:
 	# On sort de l'émission du signal avant de rendre la main (l'appelant peut libérer le nœud).
 	await get_tree().process_frame
 	return poses
+
+
+## Le visage dans le monde, avec les poses `poses` (voir poses_finales) : { « bas » : hauteur (m) du
+## point le plus bas du devant de la tête (menton et joues), « bouche » : Vector3, « yeux » : hauteur
+## du milieu des yeux }. Sert à la nage (lot 5) : le visage reste toujours au-dessus de l'eau.
+func visage_monde(poses: Array[Transform3D]) -> Dictionary:
+	var os := squelette.find_bone("Head")
+	var t := squelette.global_transform * poses[os] * _liaison_tete
+	var bas := INF
+	# Le devant de la tête (là où le visage est dessiné : normale z > 0,15), par pas de 0,1 rad.
+	for i in 16:
+		for j in 12:
+			var lat := lerpf(-1.45, 0.4, i / 15.0)
+			var lon := lerpf(-1.2, 1.2, j / 11.0)
+			var d := Vector3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+			if d.z <= 0.15:
+				continue
+			bas = minf(bas, (t * TeteChibi.surface(d, "coeur" if forme_tete == "coeur" else "ronde")).y)
+	var yeux := 0.0
+	for cote in [-1, 1]:
+		yeux += (t * TeteChibi.point_visage(VisageKawaii.centre_oeil(cote))).y * 0.5
+	return {"bas": bas, "bouche": t * AnimationManger.bouche(), "yeux": yeux}
 
 
 ## Étendue verticale (m, repère du monde) d'un maillage skinné tel qu'il est affiché avec les

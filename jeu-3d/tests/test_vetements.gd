@@ -388,7 +388,7 @@ func test_sauvegarde_des_nouveaux_vetements() -> void:
 	t = GardeRobe.tenue_propre(t)
 	Sauvegarde.garder_tenue(t)
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 7 and SauvegardeScript.SCHEMA == 7, "toujours le schéma 7")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA, "le schéma actuel (7 au lot 3, 8 depuis les compagnons)")
 	Sauvegarde.utiliser(chemin)
 	verifier(GardeRobe.tenue_portee() == t, "nouveaux vêtements et motifs relus à l'identique")
 	var modele := ModelePersonnage.new()

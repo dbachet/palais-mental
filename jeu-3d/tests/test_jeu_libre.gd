@@ -256,8 +256,8 @@ func test_migration_schema_3_vers_7() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 7, "schéma actuel : 7 (deuxième pièce de Ma maison)")
-	verifier(s.schema_lu == 3 and s.donnees["schema"] == 7, "schéma 3 lu, migré en 7")
+	verifier(SauvegardeScript.SCHEMA >= 7, "schéma actuel : 7 ou plus (deuxième pièce de Ma maison, puis compagnons)")
+	verifier(s.schema_lu == 3 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 3 lu, migré au schéma actuel")
 	verifier(s.etoiles() == 9 and s.nombre_meubles("radio") == 1 and s.possede("accessoire:sac")
 			and s.tenue()["coiffure"] == "longs", "le reste est gardé")
 	verifier(s.placements().is_empty(), "rien de posé dans Ma maison")
@@ -266,8 +266,8 @@ func test_migration_schema_3_vers_7() -> void:
 	s.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
 	var o: Dictionary = lu["maison"]["objets"][0]
-	verifier(int(lu["schema"]) == 7 and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
-			and o["dessus"] == false and int(o["piece"]) == 0, "écrite en schéma 7 (angle ramené de 0 à 3, au sol, grande pièce)")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and int(o["case"][0]) == 2 and int(o["case"][1]) == 1 and int(o["angle"]) == 1
+			and o["dessus"] == false and int(o["piece"]) == 0, "écrite au schéma actuel (angle ramené de 0 à 3, au sol, grande pièce)")
 
 
 func test_migration_schema_4_vers_7() -> void:

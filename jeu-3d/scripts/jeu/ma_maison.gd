@@ -104,6 +104,8 @@ var _piece_grille := -1
 var _apercu := {}
 ## Hauteur du dessus de chaque meuble posé (m au-dessus du sol) : cle -> hauteur.
 var _hauteurs := {}
+## Compagnons : la hauteur des objets posés de chaque case (haut_objets()), vidée à chaque changement.
+var _hauts_cases := {}
 ## Les objets posés cachés un instant, sans rien écrire (une gourmandise qu'elle mange,
 ## ActionsMaison) : cle_cache() -> vrai.
 var caches := {}
@@ -674,7 +676,28 @@ func hauteur(i: int) -> float:
 	return (t * Assembleur.boite_modele(chemin_modele(objets[i]["cle"]))).end.y
 
 
+## Compagnons (lot 4) : le plus haut des objets posés (m au-dessus du sol) sous un corps de rayon
+## `marge` centré en `p` (repère de la maison), 0 s'il n'y a rien. Les objets posés n'ont pas de
+## collision : c'est ainsi que les compagnons les évitent. Hauteur de chaque case gardée jusqu'au
+## prochain changement.
+func haut_objets(p: Vector3, marge := 0.0) -> float:
+	var haut := 0.0
+	for d in [Vector2.ZERO, Vector2(marge, 0), Vector2(-marge, 0), Vector2(0, marge), Vector2(0, -marge)]:
+		var c := case_de(p + Vector3(d.x, 0.0, d.y))
+		if c == Vector2i(-1, -1):
+			continue
+		if not _hauts_cases.has(c):
+			var h := 0.0
+			for i in objets.size():
+				if objets[i]["case"] == c:
+					h = maxf(h, hauteur(i))
+			_hauts_cases[c] = h
+		haut = maxf(haut, float(_hauts_cases[c]))
+	return haut
+
+
 func _reconstruire() -> void:
+	_hauts_cases.clear()
 	if is_instance_valid(_maillage):
 		remove_child(_maillage)
 		_maillage.free()

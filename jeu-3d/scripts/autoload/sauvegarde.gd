@@ -11,11 +11,11 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 7 :
+## Schéma 8 :
 ##   {
-##     "schema": 7,
-##     "etoiles": 0,                                  étoiles gagnées (plus rien ne s'achète : elles
-##                                                    serviront plus tard à débloquer des compagnons)
+##     "schema": 8,
+##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
+##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
 ##     "meubles": { "pottedPlant": 1, … },            meubles offerts (Furniture Kit), étape 5
 ##     "vus": { "1": [3, 5, …], … },                  éléments déjà vus une fois, par maison
@@ -44,7 +44,12 @@ extends Node
 ##                                                    meuble de sa case
 ##     "temps_jeu": { "date": "2026-12-02",           temps de jeu libre du jour (TempsJeu) : jour,
 ##                    "utilise": 125.0,               secondes jouées ce jour-là, minutes gagnées
-##                    "gagne": 5 }                    par les séances terminées (schéma 6)
+##                    "gagne": 5 },                   par les séances terminées (schéma 6)
+##     "compagnons": {                                compagnons fantaisie (lot 4, schéma 8,
+##         "debloques": ["fee", "lapin"],             CatalogueCompagnons) : espèces débloquées avec
+##         "choisis": ["lapin", "fee"],               les étoiles, celles qui la suivent (3 au plus,
+##         "couleurs": { "fee": "lilas" },            dans l'ordre des places), couleur et nom choisis
+##         "noms": { "fee": "Plume" } }               (absents : la première couleur, le nom de départ)
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -66,6 +71,8 @@ extends Node
 ## Migration du schéma 6 (deuxième pièce de Ma maison, 2 déc. 2026) : chaque objet posé reçoit
 ## « piece »: 0 (tout était dans la grande pièce, et ses cases n'ont pas changé de numéro) ; rien
 ## d'autre ne change.
+## Migration du schéma 7 (compagnons, lot 4 de la feuille de route 2) : « compagnons » est ajoutée,
+## vide (aucun compagnon débloqué) ; les étoiles gardées restent à elle. Rien d'autre ne change.
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -74,8 +81,10 @@ signal etoiles_changees(total: int)
 signal rechargee
 ## Émis quand la tenue gardée change (atelier) : la joueuse se rhabille.
 signal tenue_changee
+## Émis quand les compagnons changent (débloqués, choisis, couleur, nom) : la suite se refait.
+signal compagnons_changes
 
-const SCHEMA := 7
+const SCHEMA := 8
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -113,7 +122,8 @@ static func vide() -> Dictionary:
 			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT,
 			"debit_voix": DEBIT_VOIX_DEFAUT, "voix": {}}, "listes": {},
 			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
-			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0}}
+			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0},
+			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -210,7 +220,30 @@ func _adopter(lu: Dictionary) -> void:
 	var gagne: Variant = temps.get("gagne", temps.get("achete", 0))
 	donnees["temps_jeu"] = {"date": str(temps.get("date", "")), "utilise": maxf(0.0, float(temps.get("utilise", 0.0))),
 			"gagne": maxi(0, int(gagne))}
+	# Schéma 8 (lot 4) : les compagnons (absents avant : aucun).
+	donnees["compagnons"] = compagnons_propres(lu.get("compagnons"))
 	donnees["schema"] = SCHEMA
+
+
+## Les compagnons relus proprement : des chaînes, sans doublon ; « choisis » seulement parmi les
+## débloqués, 3 au plus (CatalogueCompagnons.MAXIMUM). Une espèce inconnue est gardée (elle pourra
+## revenir) mais jamais montrée.
+static func compagnons_propres(brut: Variant) -> Dictionary:
+	var d := _dico(brut)
+	var propres := {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}}
+	var debloques: Array = d.get("debloques") if d.get("debloques") is Array else []
+	var choisis: Array = d.get("choisis") if d.get("choisis") is Array else []
+	for e in debloques:
+		if not propres["debloques"].has(str(e)):
+			propres["debloques"].append(str(e))
+	for e in choisis:
+		if propres["debloques"].has(str(e)) and not propres["choisis"].has(str(e)) and propres["choisis"].size() < 3:
+			propres["choisis"].append(str(e))
+	for cle in ["couleurs", "noms"]:
+		var v := _dico(d.get(cle))
+		for e: String in v:
+			propres[cle][e] = str(v[e])
+	return propres
 
 
 ## La progression des listes, relue proprement (types JSON -> entiers et booléens).
@@ -288,7 +321,7 @@ func ajouter_etoiles(n: int) -> void:
 	etoiles_changees.emit(etoiles())
 
 
-## Dépense `n` étoiles (plus rien ne s'achète aujourd'hui ; gardé pour les compagnons à venir).
+## Dépense `n` étoiles (seulement pour débloquer un compagnon : CatalogueCompagnons.debloquer()).
 ## Faux, sans rien changer, s'il n'y en a pas assez.
 func depenser_etoiles(n: int) -> bool:
 	if n < 0 or etoiles() < n:
@@ -297,6 +330,21 @@ func depenser_etoiles(n: int) -> bool:
 	enregistrer()
 	etoiles_changees.emit(etoiles())
 	return true
+
+
+# --- Compagnons (lot 4) ----------------------------------------------------------------------
+
+## Les compagnons tels qu'enregistrés (copie) : { debloques, choisis, couleurs, noms }.
+func compagnons() -> Dictionary:
+	return donnees["compagnons"].duplicate(true)
+
+
+## Garde les compagnons (écrit tout de suite) ; les règles (prix, 3 au plus) sont dans
+## CatalogueCompagnons.
+func garder_compagnons(c: Dictionary) -> void:
+	donnees["compagnons"] = compagnons_propres(c)
+	enregistrer()
+	compagnons_changes.emit()
 
 
 # --- Ma maison et temps de jeu (étape 7) --------------------------------------------------

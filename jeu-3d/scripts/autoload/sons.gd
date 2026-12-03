@@ -23,6 +23,8 @@ extends Node
 ##   démarrage (Voix.prechauffer()).
 
 signal reglages_changes
+## Émis à chaque son lancé (les compagnons se réjouissent d'une bonne réponse : SuiteCompagnons).
+signal son_joue(nom: String)
 
 const DOSSIER := "res://assets/sons/"
 ## Les sons du jeu (assets/sons/<nom>.wav).
@@ -126,6 +128,7 @@ func jouer(nom: String) -> bool:
 	l.volume_db = _db(volume())
 	l.play()
 	_compter(nom)
+	son_joue.emit(nom)
 	return true
 
 

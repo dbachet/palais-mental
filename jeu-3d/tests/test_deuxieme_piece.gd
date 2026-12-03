@@ -412,8 +412,8 @@ func test_migration_schema_6_vers_7() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 7, "schéma actuel : 7")
-	verifier(s.schema_lu == 6 and s.donnees["schema"] == 7, "schéma 6 lu, migré en 7")
+	verifier(SauvegardeScript.SCHEMA >= 7, "schéma actuel : 7 ou plus (8 depuis les compagnons)")
+	verifier(s.schema_lu == 6 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 6 lu, migré au schéma actuel")
 	var p: Array = s.placements()
 	verifier(p.size() == 3 and p.all(func(o: Dictionary) -> bool: return o["piece"] == 0), "les anciens objets vont dans la pièce 1")
 	verifier(p[0]["case"] == [2, 3] and p[0]["angle"] == 1 and p[1]["dessus"] == true and p[2]["case"] == [1, 5],
@@ -430,7 +430,7 @@ func test_migration_schema_6_vers_7() -> void:
 			"aux mêmes cases")
 	principal.free()
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 7, "réécrit en schéma 7")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA, "réécrit au schéma actuel")
 	# Une pièce qui n'existe pas, ou une case hors de la chambre : oubliées à la relecture.
 	var bruts := Sauvegarde.placements()
 	bruts.append({"cle": "offert:rugSquare", "piece": 5, "case": [1, 1], "angle": 0})

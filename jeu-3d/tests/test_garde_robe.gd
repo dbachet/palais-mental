@@ -332,9 +332,12 @@ func test_atelier_fige_le_monde() -> void:
 	for o in Atelier.ONGLETS:
 		atelier.montrer_onglet(o)
 		verifier(atelier.onglet == o and atelier.get_node_or_null("Panneau") != null, "onglet %s" % o)
-		var cartes := atelier.find_children("Carte_*", "Button", true, false)
+		# Lot 4 : l'onglet Compagnons a ses propres cartes (« Compagnon_* », avec leur prix en
+		# étoiles : tests/test_compagnons.gd).
+		var cartes := atelier.find_children("Compagnon_*" if o == "compagnons" else "Carte_*", "Button", true, false)
 		verifier(cartes.size() >= 4, "onglet %s : des vignettes (%d)" % [o, cartes.size()])
-	# Tout est gratuit : ni prix, ni « Acheter », ni confirmation ; le compteur d'étoiles reste.
+	# Tout est gratuit (sauf les compagnons) : ni prix, ni « Acheter », ni confirmation ; le compteur
+	# d'étoiles reste.
 	verifier(atelier.find_child("Acheter", true, false) == null and atelier.find_child("Confirmation", true, false) == null,
 			"plus de bouton « Acheter » ni de confirmation")
 	verifier((atelier.find_child("Etoiles", true, false) as Label).visible, "le compteur d'étoiles reste visible")

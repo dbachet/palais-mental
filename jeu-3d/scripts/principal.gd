@@ -50,6 +50,11 @@ extends Node3D
 ## Deuxième pièce de Ma maison (demande de l'enfant) : on passe de la grande pièce à la chambre en
 ## marchant, par un passage sans porte ; à chaque image, seule la face du mur commun de la pièce où
 ## elle est reste montrée (Interieur.montrer_murs()) ; « Décorer » s'ouvre sur cette pièce.
+##
+## Compagnons (lot 4 de la feuille de route 2) : jusqu'à 3 compagnons fantaisie la suivent partout
+## (SuiteCompagnons, dehors, dans les maisons et dans Ma maison) ; ils reviennent près d'elle à
+## chaque changement de lieu, se cachent pendant l'atelier et la décoration (vue de haut), et se
+## réjouissent d'une bonne réponse.
 
 signal lieu_change(numero: int)
 
@@ -116,6 +121,8 @@ var actions_maison: ActionsMaison
 var actions_village: ActionsMaison
 var meubler: Meubler
 var panneau_temps: PanneauTemps
+## Lot 4 : les compagnons qui la suivent.
+var compagnons: SuiteCompagnons
 var bouton_decorer: Button
 var bouton_temps: Button
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
@@ -154,6 +161,10 @@ func _ready() -> void:
 	sons_pas = SonsPas.new()
 	sons_pas.name = "SonsPas"
 	joueuse.add_child(sons_pas)
+	compagnons = SuiteCompagnons.new()
+	compagnons.name = "Compagnons"
+	add_child(compagnons)
+	compagnons.suivre(joueuse, camera.camera)
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
@@ -241,6 +252,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if numero == MAISON_LIBRE:
 		ma_maison = MaMaison.creer(interieur)
 		interieur.add_child(ma_maison)
+		compagnons.ma_maison = ma_maison
 		actions_maison = ActionsMaison.creer(ma_maison, joueuse)
 		interieur.add_child(actions_maison)
 	else:
@@ -277,6 +289,7 @@ func sortir(vers_place := false) -> void:
 	rappel = null
 	coffre = null
 	ma_maison = null
+	compagnons.ma_maison = null
 	actions_maison = null
 	_atelier_seul = false
 	mode_maison = ""
@@ -306,6 +319,8 @@ func _placer(point: Vector3, angle: float) -> void:
 	joueuse.reset_physics_interpolation()
 	if camera.is_node_ready():
 		camera.placer_immediatement()
+	if compagnons:
+		compagnons.replacer()
 
 
 func _regler_camera(reglage: Dictionary) -> void:
@@ -546,6 +561,8 @@ func _verdict_rappel(points: float) -> void:
 		return
 	# Mots et langue : la dictée (saisie, lettres attendues) part avec le verdict (étape 5b).
 	rappel.verdict(_element_rappel, points, carte_rappel.derniere_reponse)
+	if points >= 1.0:
+		compagnons.rejouir()
 	_element_rappel = -1
 	if rappel.paquet_fait() and not rappel.paquet_suivant():
 		var r := rappel.terminer()
@@ -588,11 +605,13 @@ func ouvrir_atelier() -> void:
 	var devant := base.z
 	_placer(point, atan2(devant.x, devant.z))
 	figer(true)
+	compagnons.cacher(true)
 	atelier.ouvrir(joueuse.get_node("Modele") as ModelePersonnage, self)
 
 
 func _atelier_ferme() -> void:
 	figer(false)
+	compagnons.cacher(false)
 	if _atelier_seul:
 		_atelier_seul = false
 		sortir()
@@ -617,6 +636,7 @@ func ouvrir_decoration() -> void:
 		return
 	var piece := piece_actuelle()
 	figer(true)
+	compagnons.cacher(true)
 	meubler.ouvrir(ma_maison, self, joueuse, piece)
 
 
@@ -891,7 +911,9 @@ func _creer_interface() -> void:
 	meubler = Meubler.new()
 	meubler.name = "Meubler"
 	add_child(meubler)
-	meubler.ferme.connect(func() -> void: figer(false))
+	meubler.ferme.connect(func() -> void:
+		figer(false)
+		compagnons.cacher(false))
 	panneau_temps = PanneauTemps.new()
 	panneau_temps.name = "PanneauTemps"
 	add_child(panneau_temps)

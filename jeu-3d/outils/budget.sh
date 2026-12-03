@@ -5,7 +5,11 @@
 #   le personnage seul (étape 6) : 25 appels de dessin au plus, ombre comprise, et 45 000
 #   triangles par passe (il est dessiné deux fois : l'image et l'ombre du soleil, une seule
 #   cascade, donc 90 000 primitives au plus), avec la tenue la plus lourde et 8 accessoires
-#   (différence entre la même vue avec et sans la joueuse).
+#   (différence entre la même vue avec et sans la joueuse) ;
+#   les trois compagnons qui la suivent (lot 4) : 24 appels de dessin et 20 000 primitives au plus
+#   (sans ombre portée : une seule passe ; différence entre la même vue avec et sans eux), et les
+#   vues de la place et de Ma maison meublée avec elle et ses trois compagnons, dans les mêmes
+#   limites que sans eux (250 / 150 appels).
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -105,6 +109,33 @@ mesurer_personnage personnage_seul tenue=exploratrice accessoires=noeud,serre_te
 # salopette (T-shirt, baskets), avec 8 accessoires.
 mesurer_personnage personnage_robe tenue=fete accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
 mesurer_personnage personnage_salopette tenue=salopette accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
+
+# Lot 4 : les trois compagnons qui la suivent. Sur la place et dans Ma maison meublée (totaux), et
+# seuls (même vue avec et sans eux ; les plus lourds : mouton, chat-licorne, lapin).
+mesurer place_nord_compagnons 250 300000 compagnons=fee,lapin,dragon
+mesurer ma_maison_compagnons 150 300000 cadeaux=1 meublee=30 compagnons=mouton,licorne,lapin
+mesurer_compagnons() { # nom options...
+	local nom="$1"
+	shift
+	local avec sans
+	avec=$(./outils/capture.sh sortie="$DOSSIER/compagnons_avec.png" compagnons=mouton,licorne,lapin "$@" 2>&1 | grep "^Mesure" || true)
+	sans=$(./outils/capture.sh sortie="$DOSSIER/compagnons_sans.png" "$@" 2>&1 | grep "^Mesure" || true)
+	if [ -z "$avec" ] || [ -z "$sans" ]; then
+		echo "ÉCHEC : pas de mesure pour les compagnons" | tee -a "$TABLEAU"
+		echecs=$((echecs + 1))
+		return
+	fi
+	local appels prims
+	appels=$(( $(echo "$avec" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') - $(echo "$sans" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') ))
+	prims=$(( $(echo "$avec" | sed -E 's/.* ([0-9]+) primitives.*/\1/') - $(echo "$sans" | sed -E 's/.* ([0-9]+) primitives.*/\1/') ))
+	local etat="ok"
+	if [ "$appels" -gt 24 ] || [ "$prims" -gt 20000 ]; then
+		etat="TROP"
+		echecs=$((echecs + 1))
+	fi
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 24 "$prims" 20000 "$etat" | tee -a "$TABLEAU"
+}
+mesurer_compagnons trois_compagnons interface=0 distance=3
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

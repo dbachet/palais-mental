@@ -107,6 +107,9 @@ func test_tout_est_gratuit() -> void:
 	principal.ouvrir_atelier()
 	var atelier: Atelier = principal.atelier
 	for o in Atelier.ONGLETS:
+		# Lot 4 : seuls les compagnons ont un prix en étoiles (décision de Damien).
+		if o == "compagnons":
+			continue
 		atelier.montrer_onglet(o)
 		for b: Button in atelier.find_children("*", "Button", true, false):
 			verifier(not _prix(b.text) and b.text != "Acheter", "atelier %s : aucun prix (%s)" % [o, b.text])

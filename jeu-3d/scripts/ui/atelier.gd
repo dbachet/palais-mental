@@ -13,12 +13,23 @@ extends CanvasLayer
 ## tenue ». Tout est gratuit (décision de Damien, 2 déc. 2026) : ni prix ni achat ; le compteur
 ## d'étoiles reste en haut (elles serviront plus tard à débloquer des compagnons).
 ## Fermer sans garder remet la tenue gardée.
+##
+## Lot 4 : 6e onglet « Compagnons » : les compagnons fantaisie (CatalogueCompagnons), leur prix en
+## étoiles écrit en clair sur chaque vignette ; celui qu'on touche tourne à côté de la fille (la
+## vitrine) ; « Débloquer » demande confirmation (« Oui » / « Non », gros boutons) avant de dépenser
+## les étoiles ; « Emmener avec moi » / « Laisser à la maison » (3 au plus), la couleur, et un nom à
+## choisir dans une liste (rien à écrire). Tout est enregistré tout de suite.
 
 signal ferme
 
-const ONGLETS: PackedStringArray = ["vetements", "coiffure", "accessoires", "maquillage", "couleurs"]
+const ONGLETS: PackedStringArray = ["vetements", "coiffure", "accessoires", "maquillage", "couleurs", "compagnons"]
 const NOMS_ONGLETS := {"vetements": "Vêtements", "coiffure": "Coiffure", "accessoires": "Accessoires",
-		"maquillage": "Visage", "couleurs": "Couleurs"}
+		"maquillage": "Visage", "couleurs": "Couleurs", "compagnons": "Compagnons"}
+## La vitrine (onglet Compagnons) : le compagnon agrandi, à la place de la fille (cachée le temps de
+## l'onglet), hauteur du corps (m), vitesse de rotation (rad/s).
+const VITRINE_ECHELLE := 2.3
+const VITRINE_HAUTEUR := 0.5
+const VITRINE_TOUR := 0.6
 ## Tourner au doigt : radians par unité d'interface glissée (base 820 de haut) ; un glissé de
 ## 500 unités fait un demi-tour.
 const RADIANS_PAR_UNITE := PI / 500.0
@@ -34,6 +45,8 @@ const ARRET_ROTATION := 0.08
 const RETOUR_FACE := 9.0
 ## Largeur du panneau de droite (unités d'interface, base 1180 × 820).
 const LARGEUR_PANNEAU := 640
+## Police des onglets (6 onglets sur la largeur du panneau).
+const TAILLE_ONGLET := 19
 
 var modele: ModelePersonnage
 ## La tenue essayée (pas encore gardée).
@@ -73,6 +86,10 @@ var _depart := Vector2.ZERO
 var _dernier := Vector2.ZERO
 var _instant := 0
 var _image_instant := 0
+## Onglet Compagnons : l'espèce montrée, celle dont on demande la confirmation (« » : aucune), la vitrine.
+var compagnon_vu := ""
+var confirmation := ""
+var vitrine: Compagnon
 
 
 func _ready() -> void:
@@ -112,6 +129,8 @@ func ouvrir(m: ModelePersonnage, monde: Node3D) -> void:
 	retour_face = false
 	_poser_camera(monde)
 	_mettre_a_jour_face()
+	compagnon_vu = ""
+	confirmation = ""
 	montrer_onglet("vetements")
 	_mettre_a_jour_etoiles()
 
@@ -125,11 +144,13 @@ func fermer() -> void:
 	elan_rotation = 0.0
 	retour_face = false
 	if is_instance_valid(modele):
+		modele.visible = true
 		modele.rotation.y = _rotation_avant
 		modele.process_mode = _process_avant
 		modele.remettre_tenue_gardee()
 	if is_instance_valid(_scene3d):
 		_scene3d.queue_free()
+	vitrine = null
 	if is_instance_valid(_camera_avant):
 		_camera_avant.make_current()
 	ferme.emit()
@@ -250,6 +271,8 @@ func _input(evenement: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if _ouvert and is_instance_valid(vitrine):
+		vitrine.rotation.y = wrapf(vitrine.rotation.y + VITRINE_TOUR * delta, -PI, PI)
 	if not _ouvert or not is_instance_valid(modele) or _doigt != -1:
 		return
 	if retour_face:
@@ -270,7 +293,7 @@ func _process(delta: float) -> void:
 ## Le bouton « De face » ne se montre que quand elle n'est pas de face.
 func _mettre_a_jour_face() -> void:
 	if bouton_face and is_instance_valid(modele):
-		bouton_face.visible = absf(modele.rotation.y) > deg_to_rad(4.0)
+		bouton_face.visible = absf(modele.rotation.y) > deg_to_rad(4.0) and modele.visible
 
 
 # ---------------------------------------------------------------------------------------
@@ -335,15 +358,15 @@ func _construire() -> void:
 	rangee.add_theme_constant_override("separation", 6)
 	colonne.add_child(rangee)
 	for o in ONGLETS:
-		var b := StyleJeu.bouton(NOMS_ONGLETS[o], 22)
+		var b := StyleJeu.bouton(NOMS_ONGLETS[o], TAILLE_ONGLET)
 		b.name = "Onglet_" + o
 		b.custom_minimum_size = Vector2(0, 74)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_text = false
 		for etat in ["normal", "hover", "pressed", "focus"]:
 			var sb := b.get_theme_stylebox(etat).duplicate() as StyleBoxFlat
-			sb.content_margin_left = 6
-			sb.content_margin_right = 6
+			sb.content_margin_left = 2
+			sb.content_margin_right = 2
 			b.add_theme_stylebox_override(etat, sb)
 		b.pressed.connect(montrer_onglet.bind(o))
 		rangee.add_child(b)
@@ -382,7 +405,12 @@ func montrer_onglet(o: String) -> void:
 	for nom: String in _boutons_onglets:
 		var b: Button = _boutons_onglets[nom]
 		b.modulate = Color.WHITE if nom == o else Color(1, 1, 1, 0.75)
-		b.add_theme_font_size_override("font_size", 22)
+		b.add_theme_font_size_override("font_size", TAILLE_ONGLET)
+	if o == "compagnons" and compagnon_vu == "":
+		var choisis := CatalogueCompagnons.choisis()
+		compagnon_vu = choisis[0] if not choisis.is_empty() else CatalogueCompagnons.especes()[0]
+	confirmation = ""
+	_message.text = ""
 	_remplir()
 	_defilement.scroll_vertical = 0
 
@@ -424,6 +452,9 @@ func _remplir() -> void:
 					_section("Motif", "motif", true)
 					if tenue["motifs"][partie_couleur] != "":
 						_section("Couleur du motif", "couleur_motif")
+		"compagnons":
+			_onglet_compagnons()
+	_montrer_vitrine()
 	_mettre_a_jour_bas()
 
 
@@ -618,7 +649,10 @@ func _mettre_a_jour_etoiles() -> void:
 
 func _mettre_a_jour_bas() -> void:
 	_mettre_a_jour_etoiles()
-	if selection.is_empty():
+	bouton_garder.visible = onglet != "compagnons"
+	if onglet == "compagnons":
+		_info.text = ""
+	elif selection.is_empty():
 		_info.text = "Touche une vignette pour l'essayer."
 	else:
 		var categorie: String = "couleur" if selection[0] == "couleur_motif" else selection[0]
@@ -639,3 +673,258 @@ func _jouer(nom: String) -> void:
 	var sons := get_node_or_null("/root/Sons")
 	if sons and sons.has_method("jouer"):
 		sons.jouer(nom)
+
+
+# ---------------------------------------------------------------------------------------
+# Compagnons (lot 4)
+# ---------------------------------------------------------------------------------------
+
+func _onglet_compagnons() -> void:
+	_contenu.add_child(StyleJeu.texte("Ils te suivent partout, %d au plus. Débloque-les avec les étoiles gagnées en révisant." % CatalogueCompagnons.MAXIMUM, 22, StyleJeu.TEXTE_DOUX))
+	var grille := GridContainer.new()
+	grille.name = "GrilleCompagnons"
+	grille.columns = 4
+	grille.add_theme_constant_override("h_separation", 5)
+	grille.add_theme_constant_override("v_separation", 8)
+	_contenu.add_child(grille)
+	for e: String in CatalogueCompagnons.especes():
+		grille.add_child(_carte_compagnon(e))
+	_fiche_compagnon(compagnon_vu)
+
+
+func _carte_compagnon(e: String) -> Button:
+	var debloque := CatalogueCompagnons.est_debloque(e)
+	var choisi := CatalogueCompagnons.est_choisi(e)
+	var b := Button.new()
+	b.name = "Compagnon_" + e
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(140, 196)
+	b.icon = CatalogueCompagnons.vignette(e)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.expand_icon = false
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_theme_font_size_override("font_size", 19)
+	if debloque:
+		b.text = CatalogueCompagnons.nom(e) + ("\nAvec toi" if choisi else "")
+	else:
+		# Le prix, écrit en clair (pas de symbole : l'iPad n'affiche pas les emoji).
+		b.text = "%s\n%d étoiles" % [CatalogueCompagnons.nom_espece(e), CatalogueCompagnons.prix(e)]
+	var vu := e == compagnon_vu
+	for etat in ["normal", "hover", "pressed", "focus"]:
+		var st := StyleBoxFlat.new()
+		if choisi:
+			st.bg_color = Color(1.0, 0.9, 0.94)
+		elif debloque:
+			st.bg_color = Color(1, 1, 1, 0.9)
+		else:
+			st.bg_color = Color(1.0, 0.96, 0.86)  # pas encore à elle : fond doré pâle
+		st.set_corner_radius_all(18)
+		st.set_border_width_all(5 if vu else 2)
+		st.border_color = StyleJeu.ROSE_VIF if vu else (Color(StyleJeu.ROSE, 0.7) if debloque else Color(0.93, 0.72, 0.3, 0.8))
+		st.set_content_margin_all(6)
+		st.content_margin_left = 3
+		st.content_margin_right = 3
+		b.add_theme_stylebox_override(etat, st)
+	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(etat, StyleJeu.TEXTE)
+	b.pressed.connect(voir_compagnon.bind(e))
+	return b
+
+
+## La fiche du compagnon `e` sous la grille : débloquer (avec confirmation), l'emmener, sa couleur, son nom.
+func _fiche_compagnon(e: String) -> void:
+	if e == "":
+		return
+	var debloque := CatalogueCompagnons.est_debloque(e)
+	var titre := CatalogueCompagnons.nom_espece(e)
+	if debloque:
+		titre = "%s, %s" % [CatalogueCompagnons.nom(e), CatalogueCompagnons.nom_espece(e).to_lower()]
+	var t := StyleJeu.texte(titre, 30)
+	t.name = "TitreCompagnon"
+	_contenu.add_child(t)
+	var prix := CatalogueCompagnons.prix(e)
+	if not debloque:
+		if confirmation == e:
+			var q := StyleJeu.texte("Débloquer %s pour %d étoiles ?" % [CatalogueCompagnons.nom_espece(e).to_lower(), prix], 26)
+			q.name = "Question"
+			_contenu.add_child(q)
+			var rangee := HBoxContainer.new()
+			rangee.add_theme_constant_override("separation", 14)
+			_contenu.add_child(rangee)
+			var oui := StyleJeu.bouton("Oui", 30, true, "checkmark")
+			oui.name = "Oui"
+			oui.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			oui.custom_minimum_size = Vector2(0, 96)
+			oui.pressed.connect(confirmer_deblocage)
+			rangee.add_child(oui)
+			var non := StyleJeu.bouton("Non", 30, false, "cross")
+			non.name = "Non"
+			non.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			non.custom_minimum_size = Vector2(0, 96)
+			non.pressed.connect(annuler_deblocage)
+			rangee.add_child(non)
+			return
+		var manque := CatalogueCompagnons.etoiles_manquantes(e)
+		var b := StyleJeu.bouton("Débloquer : %d étoiles" % prix, 28, manque == 0, "star")
+		b.name = "Debloquer"
+		b.disabled = manque > 0
+		b.pressed.connect(demander_deblocage)
+		_contenu.add_child(b)
+		if manque > 0:
+			var m := StyleJeu.texte("Il te manque encore %d étoile%s : révise dans une maison pour en gagner." % [manque, "s" if manque > 1 else ""], 22, StyleJeu.TEXTE_DOUX)
+			m.name = "Manque"
+			_contenu.add_child(m)
+		return
+	var choisi := CatalogueCompagnons.est_choisi(e)
+	var emmener := StyleJeu.bouton("Laisser à la maison" if choisi else "Emmener avec moi", 26, not choisi, "" if choisi else "checkmark")
+	emmener.name = "Emmener"
+	emmener.pressed.connect(basculer_compagnon)
+	_contenu.add_child(emmener)
+	_contenu.add_child(StyleJeu.texte("Sa couleur", 26, StyleJeu.TEXTE_DOUX))
+	var couleurs := GridContainer.new()
+	couleurs.columns = 4
+	couleurs.add_theme_constant_override("h_separation", 5)
+	_contenu.add_child(couleurs)
+	for c: String in Compagnon.couleurs_de(e):
+		var carte := _carte_simple("Couleur_" + c, Compagnon.nom_couleur(e, c), c == CatalogueCompagnons.couleur(e),
+				StyleJeu.rond(72, Compagnon.teinte(e, c), Color(StyleJeu.TEXTE, 0.5)))
+		carte.pressed.connect(colorer_compagnon.bind(c))
+		couleurs.add_child(carte)
+	_contenu.add_child(StyleJeu.texte("Son nom", 26, StyleJeu.TEXTE_DOUX))
+	var noms := GridContainer.new()
+	noms.columns = 4
+	noms.add_theme_constant_override("h_separation", 5)
+	noms.add_theme_constant_override("v_separation", 5)
+	_contenu.add_child(noms)
+	for n: String in CatalogueCompagnons.NOMS:
+		var carte := _carte_simple("Nom_" + n, n, n == CatalogueCompagnons.nom(e))
+		carte.custom_minimum_size = Vector2(140, 62)
+		carte.pressed.connect(renommer_compagnon.bind(n))
+		noms.add_child(carte)
+
+
+func _carte_simple(nom_noeud: String, texte: String, choisie: bool, icone: Texture2D = null) -> Button:
+	var b := Button.new()
+	b.name = nom_noeud
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(140, 120 if icone else 62)
+	b.icon = icone
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.text = texte
+	b.add_theme_font_size_override("font_size", 20)
+	for etat in ["normal", "hover", "pressed", "focus"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(1.0, 0.9, 0.94) if choisie else Color(1, 1, 1, 0.9)
+		st.set_corner_radius_all(18)
+		st.set_border_width_all(5 if choisie else 2)
+		st.border_color = StyleJeu.ROSE_VIF if choisie else Color(StyleJeu.ROSE, 0.7)
+		st.set_content_margin_all(6)
+		b.add_theme_stylebox_override(etat, st)
+	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(etat, StyleJeu.TEXTE)
+	b.pressed.connect(Sons.jouer_bouton)
+	return b
+
+
+## Touche la vignette d'un compagnon : il tourne dans la vitrine, sa fiche s'ouvre.
+func voir_compagnon(e: String) -> void:
+	compagnon_vu = e
+	confirmation = ""
+	_message.text = ""
+	_remplir()
+
+
+## « Débloquer » : la question, avec « Oui » et « Non » (rien n'est dépensé sans confirmer).
+func demander_deblocage() -> void:
+	if CatalogueCompagnons.est_debloque(compagnon_vu) or CatalogueCompagnons.etoiles_manquantes(compagnon_vu) > 0:
+		return
+	confirmation = compagnon_vu
+	_remplir()
+
+
+func annuler_deblocage() -> void:
+	confirmation = ""
+	_remplir()
+
+
+## « Oui » : les étoiles sont dépensées, le compagnon est à elle (et la suit s'il reste une place).
+func confirmer_deblocage() -> bool:
+	var e := confirmation
+	confirmation = ""
+	if e == "" or not CatalogueCompagnons.debloquer(e):
+		_message.text = "Pas assez d'étoiles pour l'instant."
+		_remplir()
+		return false
+	_remplir()
+	if CatalogueCompagnons.est_choisi(e):
+		_message.text = "%s te suit maintenant !" % CatalogueCompagnons.nom(e)
+	else:
+		_message.text = "%s est à toi ! Laisse un compagnon à la maison pour l'emmener." % CatalogueCompagnons.nom(e)
+	_jouer("niveau")
+	if is_instance_valid(vitrine):
+		vitrine.rejouir(0.3)
+	return true
+
+
+## « Emmener avec moi » / « Laisser à la maison ».
+func basculer_compagnon() -> void:
+	var e := compagnon_vu
+	var oui := not CatalogueCompagnons.est_choisi(e)
+	if not CatalogueCompagnons.emmener(e, oui):
+		_message.text = "%d compagnons te suivent déjà : laisses-en un à la maison d'abord." % CatalogueCompagnons.MAXIMUM
+		_remplir()
+		return
+	_remplir()
+	_message.text = ("%s te suit !" if oui else "%s reste à la maison.") % CatalogueCompagnons.nom(e)
+	if oui:
+		_jouer("juste")
+		if is_instance_valid(vitrine):
+			vitrine.rejouir()
+
+
+func colorer_compagnon(c: String) -> void:
+	CatalogueCompagnons.colorer(compagnon_vu, c)
+	_message.text = ""
+	_remplir()
+
+
+func renommer_compagnon(n: String) -> void:
+	CatalogueCompagnons.renommer(compagnon_vu, n)
+	_message.text = ""
+	_remplir()
+
+
+## La vitrine : le compagnon vu, agrandi, qui tourne à la place de la fille (onglet Compagnons seulement).
+func _montrer_vitrine() -> void:
+	var voulu := onglet == "compagnons" and compagnon_vu != "" and is_instance_valid(_scene3d) and is_instance_valid(modele)
+	if is_instance_valid(modele):
+		modele.visible = not voulu
+		_mettre_a_jour_face()
+	var couleur := CatalogueCompagnons.couleur(compagnon_vu) if voulu else ""
+	if is_instance_valid(vitrine) and (not voulu or vitrine.espece != compagnon_vu or vitrine.couleur != couleur):
+		var angle := vitrine.rotation.y
+		vitrine.queue_free()
+		vitrine = null
+		if voulu:
+			_creer_vitrine(couleur, angle)
+		return
+	if voulu and not is_instance_valid(vitrine):
+		# Il arrive de face (tourné vers la caméra), puis tourne lentement.
+		var vers := _camera.global_position - modele.global_position
+		_creer_vitrine(couleur, atan2(vers.x, vers.z))
+
+
+func _creer_vitrine(couleur: String, angle: float) -> void:
+	vitrine = Compagnon.new()
+	vitrine.name = "Vitrine"
+	vitrine.espece = compagnon_vu
+	vitrine.couleur = couleur
+	vitrine.altitude = VITRINE_HAUTEUR / VITRINE_ECHELLE
+	vitrine.process_mode = Node.PROCESS_MODE_ALWAYS
+	_scene3d.add_child(vitrine)
+	vitrine.global_position = modele.global_position
+	vitrine.scale = Vector3.ONE * VITRINE_ECHELLE
+	vitrine.rotation.y = angle
+	vitrine.apparaitre()

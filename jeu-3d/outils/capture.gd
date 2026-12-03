@@ -76,6 +76,12 @@ extends SceneTree
 ##   apres=1.0                           …et la capture est prise 1 s après (temps du jeu) ; -1 : elle
 ##                                       s'approche seulement (le gros bouton propose l'action)
 ##   face=20                             …caméra devant elle (20° de côté), sans recentrage
+##   compagnons=fee:lilas,lapin,dragon   lot 4 : ces compagnons sont débloqués (sans dépenser d'étoiles)
+##                                       et la suivent (« espèce:couleur », la couleur est facultative)
+##   debloques=mouton                    …et ceux-là débloqués seulement (à la maison)
+##   compagnon=lapin                     atelier=compagnons : la fiche et la vitrine de ce compagnon
+##   confirmer=1                         …et « Débloquer » touché : la question « Oui / Non »
+##   joie=1                              les compagnons se réjouissent (bonne réponse) juste avant la capture
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -92,7 +98,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
 		"meublee2": "", "piece": "", "passage": "",
-		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": ""}
+		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": "",
+		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0"}
 
 
 func _initialize() -> void:
@@ -130,6 +137,17 @@ func _capturer() -> void:
 		listes.regler_niveau(int(_options["ninja"]), 2, true)
 	if _options["etoiles"] != "":
 		sauvegarde.ajouter_etoiles(int(_options["etoiles"]))
+	if _options["compagnons"] != "" or _options["debloques"] != "":
+		var c := {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}}
+		for cle in ["compagnons", "debloques"]:
+			for morceau in str(_options[cle]).split(",", false):
+				var ec: PackedStringArray = morceau.split(":")
+				c["debloques"].append(ec[0])
+				if cle == "compagnons":
+					c["choisis"].append(ec[0])
+				if ec.size() > 1:
+					c["couleurs"][ec[0]] = ec[1]
+		sauvegarde.garder_compagnons(c)
 	if _options["tenue"] != "" or _options["accessoires"] != "":
 		var t := GardeRobe.tenue_portee()
 		if _options["tenue"] != "":
@@ -226,6 +244,10 @@ func _capturer() -> void:
 			await physics_frame
 	if _options["utiliser"] != "":
 		await _utiliser(principal)
+	if _options["joie"] == "1":
+		principal.compagnons.rejouir()
+		for i in 12:
+			await process_frame
 	if _options["anim"] != "" and principal.carte.animation:
 		principal.carte.animation.demarrer()
 		principal.carte.animation.avancer(float(_options["anim"]))
@@ -461,6 +483,10 @@ func _atelier(principal: Node) -> void:
 	principal.ouvrir_atelier()
 	var a = principal.atelier  # sans type : StyleJeu (via Atelier) utilise l'autoload Sons
 	a.montrer_onglet(_options["atelier"])
+	if _options["compagnon"] != "":
+		a.voir_compagnon(_options["compagnon"])
+	if _options["confirmer"] == "1":
+		a.demander_deblocage()
 	if _options["tourne"] != "":
 		a.tourner_de(deg_to_rad(float(_options["tourne"])))
 	if _options["essai"] != "":

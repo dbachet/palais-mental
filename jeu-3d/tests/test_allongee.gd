@@ -112,11 +112,13 @@ func _verifier_allongee(principal: Node, actions: ActionsMaison, k: int) -> void
 	# Le matelas sous le corps (pose_allongee : sa partie la plus haute sous elle, ex. le drap
 	# replié du lit, 1,7 cm au-dessus de la couverture) ne dépasse le dessus réel que d'un rien.
 	var matelas: float = pose["dessus"]
+	# Lot 3 : allongée sur sa jupe ou sa robe, elle est soulevée de l'épaisseur du tissu.
+	var marge_max := MARGE_MAX + personnage.epaisseur_dessous()
 	for nom_os in OS_CORPS:
 		var p: Vector3 = a_os.call(nom_os)
 		var dessous := _dessus(principal, e, p)
 		var h := p.y - matelas
-		verifier(p.y > dessous and h > 0.0 and h <= MARGE_MAX, "%s : %s à %.3f m au-dessus du matelas (0 à %.2f)" % [nom, nom_os, h, MARGE_MAX])
+		verifier(p.y > dessous and h > 0.0 and h <= marge_max, "%s : %s à %.3f m au-dessus du matelas (0 à %.2f)" % [nom, nom_os, h, marge_max])
 		verifier(matelas >= dessous - 0.001 and matelas - dessous <= 0.02, "%s : matelas réel sous %s (%.3f, %.3f)" % [nom, nom_os, matelas, dessous])
 		verifier(ActionsMaison.distance_a(e, p) < 0.001, "%s : %s dans l'emprise du meuble" % [nom, nom_os])
 	# Jambes tendues à plat, parallèles : genoux et chevilles à la même hauteur des deux côtés.

@@ -10,11 +10,15 @@ extends RefCounted
 ##     "couleurs": { "haut": "rose", "bas": …, "chaussures": …,    (palette)
 ##                   "cheveux": "chatain",                          (couleurs des cheveux)
 ##                   "noeud": "rose", … },                          (palette, par accessoire)
+##     "motifs": { "haut": "" ou id, "bas": "" ou id },            (pièces cousues, lot 3 ; couleur du
+##                                                                  motif : couleurs « motif_haut », « motif_bas »)
 ##     "peau": "claire",
 ##     "tete": "ronde",                                             (forme de la tête, retour iPad)
 ##     "maquillage": { "fard": "" ou id, "blush": id, "levres": "" ou id, "paillettes": bool } }
 ## Catégories : couleur, cheveux, peau, haut, bas, chaussures,
-## tenue, coiffure, accessoire, fard, blush, levres, paillettes, tete (forme de la tête).
+## tenue, coiffure, accessoire, fard, blush, levres, paillettes, tete (forme de la tête), motif.
+## Lot 3 : les nouvelles pièces (robe, jupe, salopette…) n'ont que de nouveaux identifiants, et
+## « motifs » est une clé de plus : une ancienne sauvegarde se relit telle quelle (schéma 7).
 
 const FICHIER := "res://donnees/garde_robe.cfg"
 ## Catégorie -> [section, clé] du fichier.
@@ -23,8 +27,12 @@ const SECTIONS := {
 	"haut": ["vetements", "hauts"], "bas": ["vetements", "bas"], "chaussures": ["vetements", "chaussures"],
 	"tenue": ["vetements", "tenues"], "coiffure": ["coiffures", "liste"], "accessoire": ["accessoires", "liste"],
 	"fard": ["maquillage", "fards"], "blush": ["maquillage", "blush"], "levres": ["maquillage", "levres"],
-	"paillettes": ["maquillage", "paillettes"], "tete": ["visage", "formes"],
+	"paillettes": ["maquillage", "paillettes"], "tete": ["visage", "formes"], "motif": ["motifs", "liste"],
 }
+## Les parties qui peuvent avoir un motif (pièces cousues seulement).
+const PARTIES_MOTIF: PackedStringArray = ["haut", "bas"]
+## Couleur de motif par défaut (palette).
+const COULEUR_MOTIF := "nuage"
 
 static var _catalogue := {}
 static var _depart := {}
@@ -112,6 +120,14 @@ static func tenue_propre(t: Variant) -> Dictionary:
 	for partie in ["haut", "bas", "chaussures"]:
 		var v := str(lues.get(partie, ""))
 		couleurs[partie] = v if existe("couleur", v) else str(depart["couleurs"].get(partie, "rose"))
+	var motifs := {}
+	var motifs_lus: Dictionary = lue.get("motifs", {}) if lue.get("motifs") is Dictionary else {}
+	for partie in PARTIES_MOTIF:
+		var m := str(motifs_lus.get(partie, ""))
+		motifs[partie] = m if existe("motif", m) else ""
+		var cm := str(lues.get("motif_" + partie, ""))
+		couleurs["motif_" + partie] = cm if existe("couleur", cm) else COULEUR_MOTIF
+	r["motifs"] = motifs
 	var ch := str(lues.get("cheveux", ""))
 	couleurs["cheveux"] = ch if existe("cheveux", ch) else str(depart["couleurs"].get("cheveux", "chatain"))
 	for a: String in acc:
@@ -142,7 +158,24 @@ static func avec_tenue_complete(t: Dictionary, id: String) -> Dictionary:
 		r[emplacement] = str(e[emplacement])
 	for partie: String in e.get("couleurs", {}):
 		r["couleurs"][partie] = str(e["couleurs"][partie])
-	return r
+	# Les motifs de la tenue (uni si elle n'en a pas).
+	var motifs: Dictionary = e.get("motifs", {})
+	for partie in PARTIES_MOTIF:
+		r["motifs"][partie] = str(motifs.get(partie, ""))
+		if not e.get("couleurs", {}).has("motif_" + partie):
+			r["couleurs"]["motif_" + partie] = COULEUR_MOTIF
+	return tenue_propre(r)
+
+
+## Vrai si le haut `id` est une robe (le bas ne se voit pas).
+static func est_robe(id: String) -> bool:
+	var source := str(element("haut", id).get("source", ""))
+	return Couture.existe(source) and bool(Couture.PIECES[source].get("robe", false))
+
+
+## Vrai si la pièce `id` de l'emplacement est cousue par code (elle peut avoir un motif).
+static func est_cousue(emplacement: String, id: String) -> bool:
+	return Couture.existe(str(element(emplacement, id).get("source", "")))
 
 
 ## Tout ce que la tenue utilise : [[catégorie, id], …].
@@ -152,6 +185,9 @@ static func elements_de(t: Dictionary) -> Array:
 		r.append([categorie, str(t[categorie])])
 	for a in t["accessoires"]:
 		r.append(["accessoire", str(a)])
+	for partie: String in t.get("motifs", {}):
+		if str(t["motifs"][partie]) != "":
+			r.append(["motif", str(t["motifs"][partie])])
 	for partie: String in t["couleurs"]:
 		r.append(["cheveux" if partie == "cheveux" else "couleur", str(t["couleurs"][partie])])
 	var mq: Dictionary = t["maquillage"]
@@ -185,6 +221,8 @@ static func appliquer(p: PersonnageQuaternius, t: Dictionary) -> void:
 		p.definir_forme_tete(tenue["tete"])
 	for partie in ["haut", "bas", "chaussures"]:
 		p.definir_couleur(partie, couleur("couleur", tenue["couleurs"][partie]))
+	for partie in PARTIES_MOTIF:
+		p.definir_motif(partie, tenue["motifs"][partie], couleur("couleur", tenue["couleurs"]["motif_" + partie]))
 	p.definir_couleur("cheveux", couleur("cheveux", tenue["couleurs"]["cheveux"]))
 	p.definir_couleur("peau", couleur("peau", tenue["peau"]))
 	var acc: Array = []

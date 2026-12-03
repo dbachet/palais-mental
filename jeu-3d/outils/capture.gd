@@ -42,7 +42,8 @@ extends SceneTree
 ##   tenue=exploratrice                  la joueuse porte (et garde) cette tenue complète du catalogue
 ##   accessoires=noeud,sac               …avec ces accessoires (gardés aussi)
 ##   atelier=vetements|coiffure|accessoires|maquillage|couleurs   entre dans « Ma maison » et ouvre l'atelier sur cet onglet
-##   essai=accessoire:couronne           à l'atelier : essaie cet élément (plusieurs, séparés par des virgules)
+##   essai=accessoire:couronne           à l'atelier : essaie cet élément (plusieurs, séparés par des virgules ;
+##                                       « partie:bas » choisit la partie de l'onglet Couleurs, « motif:pois »)
 ##   tourne=60                           à l'atelier : la fille tournée de 60° (comme au doigt ; « De face » visible)
 ##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
@@ -462,12 +463,17 @@ func _atelier(principal: Node) -> void:
 	a.montrer_onglet(_options["atelier"])
 	if _options["tourne"] != "":
 		a.tourner_de(deg_to_rad(float(_options["tourne"])))
-	if _options["defiler"] != "":
-		await _defiler(a.find_child("DefilementTactile", true, false))
 	if _options["essai"] != "":
 		for e in str(_options["essai"]).split(","):
 			var ci: PackedStringArray = e.split(":")
-			a.choisir(ci[0], ci[1])
+			if ci[0] == "partie":
+				# Onglet Couleurs : la partie à colorier (haut, bas…), lot 3.
+				a.partie_couleur = ci[1]
+				a.montrer_onglet(a.onglet)
+			else:
+				a.choisir(ci[0], ci[1])
+	if _options["defiler"] != "":
+		await _defiler(a.find_child("DefilementTactile", true, false))
 
 
 ## Les options du mode « Apprendre » : cartes vues, carte ouverte, tableau, écran de fin.

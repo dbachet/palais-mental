@@ -393,8 +393,10 @@ func _remplir() -> void:
 		enfant.queue_free()
 	match onglet:
 		"vetements":
+			# Lot 3 : les robes à part (une robe est un haut : le bas ne se voit pas).
 			_section("Tenues complètes", "tenue")
-			_section("Hauts", "haut")
+			_section("Robes", "haut", false, func(e: Dictionary) -> bool: return GardeRobe.est_robe(str(e["id"])))
+			_section("Hauts", "haut", false, func(e: Dictionary) -> bool: return not GardeRobe.est_robe(str(e["id"])))
 			_section("Bas", "bas")
 			_section("Chaussures", "chaussures")
 		"coiffure":
@@ -417,11 +419,17 @@ func _remplir() -> void:
 				_section("Couleur de peau", "peau")
 			else:
 				_section("Couleurs", "couleur")
+				# Lot 3 : motif des pièces cousues (rayures, pois, étoiles, cœurs) et sa couleur.
+				if partie_couleur in GardeRobe.PARTIES_MOTIF and GardeRobe.est_cousue(partie_couleur, tenue[partie_couleur]):
+					_section("Motif", "motif", true)
+					if tenue["motifs"][partie_couleur] != "":
+						_section("Couleur du motif", "couleur_motif")
 	_mettre_a_jour_bas()
 
 
-## Une section : un titre et une grille de cartes (vignette et nom).
-func _section(titre: String, categorie: String, avec_sans := false) -> void:
+## Une section : un titre et une grille de cartes (vignette et nom) ; `filtre` (facultatif) : les
+## éléments montrés. « couleur_motif » : la palette, pour le motif de la partie choisie.
+func _section(titre: String, categorie: String, avec_sans := false, filtre := Callable()) -> void:
 	_contenu.add_child(StyleJeu.texte(titre, 26, StyleJeu.TEXTE_DOUX))
 	var grille := GridContainer.new()
 	grille.columns = 4
@@ -430,7 +438,9 @@ func _section(titre: String, categorie: String, avec_sans := false) -> void:
 	_contenu.add_child(grille)
 	if avec_sans:
 		grille.add_child(_carte(categorie, "", "Sans", est_porte(categorie, "")))
-	for e: Dictionary in GardeRobe.liste(categorie):
+	for e: Dictionary in GardeRobe.liste("couleur" if categorie == "couleur_motif" else categorie):
+		if filtre.is_valid() and not filtre.call(e):
+			continue
 		var id := str(e["id"])
 		grille.add_child(_carte(categorie, id, str(e["nom"]), est_porte(categorie, id)))
 
@@ -469,6 +479,11 @@ func _vignette(categorie: String, id: String) -> Texture2D:
 	match categorie:
 		"couleur", "cheveux", "peau":
 			return StyleJeu.rond(72, GardeRobe.couleur(categorie, id), Color(StyleJeu.TEXTE, 0.5))
+		"couleur_motif":
+			return StyleJeu.rond(72, GardeRobe.couleur("couleur", id), Color(StyleJeu.TEXTE, 0.5))
+		"motif":
+			return Vignettes.texture("motif", id, GardeRobe.couleur("couleur", tenue["couleurs"][partie_couleur]),
+					GardeRobe.couleur("couleur", tenue["couleurs"]["motif_" + partie_couleur]))
 		"tenue":
 			var e := GardeRobe.element("tenue", id)
 			var c: Dictionary = e.get("couleurs", {})
@@ -495,7 +510,7 @@ func _vignette(categorie: String, id: String) -> Texture2D:
 ## Les parties à colorier (onglet Couleurs) : haut, bas, chaussures, cheveux, peau et chaque
 ## accessoire porté.
 func parties_couleur() -> Array:
-	var r: Array = [["haut", "Haut"], ["bas", "Bas"], ["chaussures", "Chaussures"], ["cheveux", "Cheveux"], ["peau", "Peau"]]
+	var r: Array = [["haut", "Robe" if GardeRobe.est_robe(tenue["haut"]) else "Haut"], ["bas", "Bas"], ["chaussures", "Chaussures"], ["cheveux", "Cheveux"], ["peau", "Peau"]]
 	for a: String in tenue["accessoires"]:
 		r.append([a, str(GardeRobe.element("accessoire", a).get("nom", a))])
 	return r
@@ -524,8 +539,15 @@ func _parties_couleur() -> void:
 ## Vrai si l'élément est porté dans la tenue essayée.
 func est_porte(categorie: String, id: String) -> bool:
 	match categorie:
-		"haut", "bas", "chaussures", "coiffure", "peau", "tete":
+		"bas":
+			# Sous une robe, le bas ne se voit pas : aucun n'est marqué porté.
+			return tenue["bas"] == id and not GardeRobe.est_robe(tenue["haut"])
+		"haut", "chaussures", "coiffure", "peau", "tete":
 			return tenue[categorie] == id
+		"motif":
+			return tenue["motifs"].get(partie_couleur, "") == id
+		"couleur_motif":
+			return tenue["couleurs"].get("motif_" + partie_couleur, "") == id
 		"tenue":
 			var e := GardeRobe.element("tenue", id)
 			for x in PersonnageQuaternius.EMPLACEMENTS:
@@ -552,8 +574,17 @@ func choisir(categorie: String, id: String) -> void:
 	match categorie:
 		"tenue":
 			tenue = GardeRobe.avec_tenue_complete(tenue, id)
-		"haut", "bas", "chaussures", "coiffure", "peau", "tete":
+		"bas":
+			tenue["bas"] = id
+			# Un bas choisi sous une robe : la robe devient un T-shirt, pour qu'on le voie.
+			if GardeRobe.est_robe(tenue["haut"]):
+				tenue["haut"] = "tshirt"
+		"haut", "chaussures", "coiffure", "peau", "tete":
 			tenue[categorie] = id
+		"motif":
+			tenue["motifs"][partie_couleur] = id
+		"couleur_motif":
+			tenue["couleurs"]["motif_" + partie_couleur] = id
 		"accessoire":
 			var liste: Array = tenue["accessoires"]
 			if liste.has(id):
@@ -590,7 +621,8 @@ func _mettre_a_jour_bas() -> void:
 	if selection.is_empty():
 		_info.text = "Touche une vignette pour l'essayer."
 	else:
-		_info.text = str(GardeRobe.element(selection[0], selection[1]).get("nom", ""))
+		var categorie: String = "couleur" if selection[0] == "couleur_motif" else selection[0]
+		_info.text = str(GardeRobe.element(categorie, selection[1]).get("nom", ""))
 
 
 ## « Garder cette tenue » : elle la portera partout (tout est à elle).

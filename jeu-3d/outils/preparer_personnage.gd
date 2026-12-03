@@ -16,7 +16,10 @@ extends SceneTree
 ##                       la couleur des tenues et des cheveux en niveaux de gris clairs, pour que la
 ##                       teinte du matériau donne des couleurs pastel (ou des cheveux blonds) ;
 ##   - assets/genere/accessoires/<nom>.tres : les accessoires construits par code (Accessoires),
-##                       en ressource texte.
+##                       en ressource texte ;
+##   - couture/<pièce>.res : les vêtements cousus par code (Couture : robe, jupe, T-shirt, sweat,
+##                       pyjama, short, salopette, baskets, ballerines), et couture/peau.res : la peau
+##                       des bras et des jambes, en zones (lot 3).
 ## Les textures de la peau et du visage viennent de outils/visages.py (Pillow), à lancer avant.
 ##
 ## Utilisation (depuis jeu-3d/, après un import) :
@@ -28,6 +31,10 @@ const DOSSIER := "res://assets/quaternius/genere/"
 
 
 func _initialize() -> void:
+	_preparer.call_deferred()
+
+
+func _preparer() -> void:
 	var erreurs := 0
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DOSSIER))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PersonnageQuaternius.PIECES))
@@ -50,6 +57,11 @@ func _initialize() -> void:
 	erreurs += _enregistrer(PersonnageQuaternius.calculer_animations(), DOSSIER + "animations.res")
 	for nom in Accessoires.NOMS:
 		erreurs += _enregistrer(Accessoires.construire(nom), Accessoires.chemin(nom))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Couture.DOSSIER))
+	Couture.pose_debout = await Couture.calculer_pose_debout(root)
+	erreurs += _enregistrer(Couture.calculer_peau(), Couture.PEAU_RES)
+	for id in Couture.PIECES:
+		erreurs += _enregistrer(Couture.construire(id), Couture.chemin(id))
 	print("Préparation terminée : %d erreur(s)." % erreurs)
 	quit(0 if erreurs == 0 else 1)
 

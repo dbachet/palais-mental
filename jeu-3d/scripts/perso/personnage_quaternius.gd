@@ -7,7 +7,9 @@ extends Node3D
 ##   └── Corps (scène importée Superhero_Female_FullBody, descendue pour les jambes courtes)
 ##       ├── Armature/Skeleton3D  (le seul squelette : 65 os, nommage UE5)
 ##       │   ├── Tete                        (grosse tête ronde construite, visage dessiné : TeteChibi)
-##       │   ├── Tenue_Haut, Tenue_Bras, Tenue_Bas, Tenue_Pieds   (pièces de tenue, étape 6)
+##       │   ├── Tenue_Haut, Tenue_Bras, Tenue_Bas, Tenue_Pieds   (pièces de tenue, étape 6 ; ou cousues
+##       │   │                                 par code, lot 3 : Couture, sans Tenue_Bras)
+##       │   ├── Peau                        (bras, jambes, mains, pieds que rien ne couvre : Couture.peau)
 ##       │   ├── Cheveux                     (une coiffure du pack, regonflée autour de la tête)
 ##       │   ├── Accessoires                 (tous les accessoires portés, fusionnés : Accessoires)
 ##       │   └── ModificateurChibi           (tête × 1,9, cou × 1,35, buste × 0,62, cuisses × 0,5…)
@@ -20,8 +22,13 @@ extends Node3D
 ##
 ## Interface : definir_vitesse(), etat(), animation_jouee() (ModelePersonnage, Joueuse) ;
 ## atelier (via GardeRobe.appliquer) : definir_piece(emplacement, source), definir_coiffure(nom),
-## definir_couleur(partie, couleur), definir_accessoires([[nom, couleur], …]),
-## definir_maquillage({…}).
+## definir_couleur(partie, couleur), definir_motif(partie, motif, couleur),
+## definir_accessoires([[nom, couleur], …]), definir_maquillage({…}).
+##
+## Lot 3 (nouveaux vêtements) : une « source » est soit une tenue du pack (SOURCES), soit une pièce
+## cousue par code (Couture.PIECES : robe, jupe, T-shirt…), préparée dans genere/couture/ et dessinée
+## avec le shader de tissu (couleur, motif). La peau des bras et des jambes que rien ne couvre est un
+## maillage à part (« Peau », teinte des mains), refait à chaque changement de pièce.
 
 const CORPS := "res://assets/quaternius/base/Superhero_Female_FullBody.gltf"
 ## Les coiffures du pack (« Rigged to Head Bone »), et leur texture éclaircie. « couettes » : les
@@ -59,6 +66,14 @@ const SOURCES := {
 	},
 }
 const EMPLACEMENTS: PackedStringArray = ["haut", "bas", "chaussures"]
+## Ce que couvrent les pièces du pack (Couture.zones_visibles) : le haut a ses manches et ses mains ;
+## le pantalon descend à 0,435 m (dans les chaussures) ; les bottines montent à 0,459 m, les grandes
+## bottes à 0,556 m (repère de liaison, mesurés sur les maillages).
+const COUVERTURE_PACK := {
+	"haut": {"bras": INF},
+	"bas": {"jambes": Vector2(0.435, 2.0)},
+	"chaussures": {"paysanne": {"jambes": Vector2(-1.0, 0.4587)}, "exploratrice": {"jambes": Vector2(-1.0, 0.556)}},
+}
 ## Nom du nœud de chaque emplacement sous le squelette.
 const NOEUDS := {"haut": "Tenue_Haut", "bras": "Tenue_Bras", "bas": "Tenue_Bas", "chaussures": "Tenue_Pieds"}
 ## Source des animations (utilisée seulement par outils/preparer_personnage.gd).
@@ -172,6 +187,8 @@ var _vitesse := 0.0
 ## partie -> Material (haut, manches, bas, chaussures, mains, cheveux : StandardMaterial3D ;
 ## peau : le ShaderMaterial du visage)
 var _materiaux := {}
+## emplacement -> ShaderMaterial du tissu des pièces cousues (Couture, tissu.gdshader)
+var _tissus := {}
 var _couleurs := {}
 var _cheveux: MeshInstance3D
 var _skin: Skin
@@ -202,6 +219,7 @@ func assembler() -> bool:
 		necessaires.append(SOURCES[source]["claire"])
 		for emplacement in ["haut", "bras", "bas", "chaussures"]:
 			necessaires.append(chemin_piece(emplacement, source))
+	necessaires.append_array([Couture.PEAU_RES, Couture.SHADER])
 	for chemin in necessaires:
 		if not ResourceLoader.exists(chemin):
 			push_warning("Personnage Quaternius : ressource manquante « %s »." % chemin)
@@ -254,6 +272,11 @@ static func chemin_piece(emplacement: String, source: String) -> String:
 	return PIECES + "%s_%s.res" % [emplacement, source]
 
 
+## Une source de pièce connue : une tenue du pack ou une pièce cousue (Couture).
+static func source_connue(source: String) -> bool:
+	return SOURCES.has(source) or Couture.existe(source)
+
+
 static func chemin_cheveux(nom: String) -> String:
 	return CHEVEUX + "%s.res" % nom
 
@@ -270,6 +293,12 @@ func _creer_materiaux() -> void:
 			m.vertex_color_use_as_albedo = true
 		_materiaux[partie] = m
 	_materiaux["peau"] = VisageKawaii.materiau()
+	var shader := load(Couture.SHADER) as Shader
+	for emplacement in EMPLACEMENTS:
+		var t := ShaderMaterial.new()
+		t.shader = shader
+		t.set_shader_parameter("densite", Couture.DENSITE)
+		_tissus[emplacement] = t
 
 
 ## Remplace le corps entier par la grosse tête chibi précalculée (TeteChibi) ; yeux, sourcils et
@@ -286,24 +315,21 @@ func _preparer_tete() -> void:
 			n.free()
 
 
-## Met la pièce `source` (« paysanne », « exploratrice ») à l'emplacement « haut », « bas » ou
-## « chaussures ». Le haut amène ses bras (manches, mains).
+## Met la pièce `source` (« paysanne », « exploratrice », ou une pièce cousue de Couture.PIECES) à
+## l'emplacement « haut », « bas » ou « chaussures ». Le haut du pack amène ses bras (manches,
+## mains) ; une pièce cousue est d'un seul tenant (la peau autour : « Peau »).
 func definir_piece(emplacement: String, source: String) -> bool:
-	if not emplacement in EMPLACEMENTS or not SOURCES.has(source) or squelette == null:
+	if not emplacement in EMPLACEMENTS or not source_connue(source) or squelette == null:
 		push_warning("Pièce inconnue : %s / %s" % [emplacement, source])
 		return false
+	if Couture.existe(source):
+		return _definir_piece_cousue(emplacement, source)
 	pieces[emplacement] = source
 	var a_poser := [emplacement]
 	if emplacement == "haut":
 		a_poser.append("bras")
 	for e: String in a_poser:
-		var instance := squelette.get_node_or_null(NOEUDS[e]) as MeshInstance3D
-		if instance == null:
-			instance = MeshInstance3D.new()
-			instance.name = NOEUDS[e]
-			squelette.add_child(instance)
-			instance.skeleton = NodePath("..")
-			instance.skin = _skin
+		var instance := _instance_piece(e)
 		instance.mesh = load(chemin_piece(e, source)) as Mesh
 		var parties: Array = ["manches", "mains"] if e == "bras" else [e]
 		for s in parties.size():
@@ -316,7 +342,93 @@ func definir_piece(emplacement: String, source: String) -> bool:
 		# Pas de relief sur le haut : la carte de normales du pack dessine une poitrine d'adulte.
 		m.normal_enabled = normale != null and partie != "haut"
 		m.normal_texture = normale if m.normal_enabled else null
+	if emplacement == "haut":
+		(squelette.get_node(NOEUDS["bras"]) as MeshInstance3D).visible = true
+	_mettre_a_jour_peau()
 	return true
+
+
+func _definir_piece_cousue(emplacement: String, id: String) -> bool:
+	if str(Couture.PIECES[id]["emplacement"]) != emplacement or not ResourceLoader.exists(Couture.chemin(id)):
+		push_warning("Pièce cousue introuvable : %s / %s" % [emplacement, id])
+		return false
+	pieces[emplacement] = id
+	var instance := _instance_piece(emplacement)
+	instance.mesh = load(Couture.chemin(id)) as Mesh
+	instance.set_surface_override_material(0, _tissus[emplacement])
+	if emplacement == "haut":
+		var bras := squelette.get_node_or_null(NOEUDS["bras"]) as MeshInstance3D
+		if bras:
+			bras.visible = false
+	_mettre_a_jour_peau()
+	return true
+
+
+func _instance_piece(e: String) -> MeshInstance3D:
+	var instance := squelette.get_node_or_null(NOEUDS[e]) as MeshInstance3D
+	if instance == null:
+		instance = MeshInstance3D.new()
+		instance.name = NOEUDS[e]
+		squelette.add_child(instance)
+		instance.skeleton = NodePath("..")
+		instance.skin = _skin
+	return instance
+
+
+## Vrai si le haut porté est une robe (le bas n'est alors pas montré).
+func porte_une_robe() -> bool:
+	var h := str(pieces.get("haut", ""))
+	return Couture.existe(h) and bool(Couture.PIECES[h].get("robe", false))
+
+
+## Épaisseur (m, personnage fini) du tissu sous elle, assise ou allongée : une jupe ou une robe
+## passe sous les cuisses et les fesses (Couture.PIECES, « dessous ») ; ActionsMaison la pose d'autant
+## plus haut.
+func epaisseur_dessous() -> float:
+	var r := 0.0
+	for e in EMPLACEMENTS:
+		if e == "bas" and porte_une_robe():
+			continue
+		r = maxf(r, float(couverture(e).get("dessous", 0.0)))
+	return r
+
+
+## Ce que couvre la pièce de l'emplacement `e` (Couture.zones_visibles).
+func couverture(e: String) -> Dictionary:
+	var source := str(pieces.get(e, ""))
+	if Couture.existe(source):
+		return Couture.PIECES[source]
+	if e == "chaussures":
+		return COUVERTURE_PACK["chaussures"].get(source, {})
+	return COUVERTURE_PACK.get(e, {})
+
+
+## La peau visible : les zones des bras et des jambes qu'aucune pièce portée ne couvre ; le bas est
+## caché sous une robe.
+func _mettre_a_jour_peau() -> void:
+	if squelette == null or pieces.size() < EMPLACEMENTS.size():
+		return
+	var robe := porte_une_robe()
+	var bas := squelette.get_node_or_null(NOEUDS["bas"]) as MeshInstance3D
+	if bas:
+		bas.visible = not robe
+	var couverts: Array = []
+	for e in EMPLACEMENTS:
+		if e == "bas" and robe:
+			continue
+		couverts.append(couverture(e))
+	var maillage := Couture.peau(Couture.zones_visibles(couverts))
+	var peau := squelette.get_node_or_null("Peau") as MeshInstance3D
+	if peau == null:
+		peau = MeshInstance3D.new()
+		peau.name = "Peau"
+		squelette.add_child(peau)
+		peau.skeleton = NodePath("..")
+		peau.skin = _skin
+	peau.mesh = maillage
+	peau.visible = maillage != null
+	if maillage:
+		peau.set_surface_override_material(0, _materiaux["mains"])
 
 
 ## Forme de la tête (« ronde », « ovale », « coeur », « petite ») : maillage et échelle de la tête.
@@ -421,9 +533,30 @@ func definir_couleur(partie: String, couleur: Color) -> bool:
 			(_materiaux["haut"] as StandardMaterial3D).albedo_color = couleur
 			_couleurs["manches"] = couleur.lerp(Color.WHITE, 0.3)
 			(_materiaux["manches"] as StandardMaterial3D).albedo_color = _couleurs["manches"]
+			(_tissus["haut"] as ShaderMaterial).set_shader_parameter("couleur", couleur)
 		_:
 			(_materiaux[partie] as StandardMaterial3D).albedo_color = couleur
+			if _tissus.has(partie):
+				(_tissus[partie] as ShaderMaterial).set_shader_parameter("couleur", couleur)
 	return true
+
+
+## Motif du tissu des pièces cousues de l'emplacement `partie` (« haut », « bas », « chaussures ») :
+## « » (uni), « rayures », « pois », « etoiles », « coeurs » (Couture.MOTIFS), de couleur `couleur`.
+## Sans effet sur les pièces du pack (leur texture).
+func definir_motif(partie: String, motif: String, couleur := Color(0.93, 0.93, 0.97)) -> bool:
+	if not _tissus.has(partie) or not Couture.MOTIFS.has(motif):
+		push_warning("Motif inconnu : %s / %s" % [partie, motif])
+		return false
+	var t := _tissus[partie] as ShaderMaterial
+	t.set_shader_parameter("motif", int(Couture.MOTIFS[motif]))
+	t.set_shader_parameter("couleur_motif", couleur)
+	return true
+
+
+## Le matériau de tissu (pièces cousues) d'un emplacement (tests, atelier).
+func tissu(emplacement: String) -> ShaderMaterial:
+	return _tissus.get(emplacement)
 
 
 func couleur_de(partie: String) -> Color:

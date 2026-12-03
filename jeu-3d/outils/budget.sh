@@ -79,7 +79,9 @@ mesurer chambre_depuis_le_seuil 150 300000 cadeaux=1 meublee=30 meublee2=16 pass
 mesurer chambre_decorer 150 300000 cadeaux=1 meublee=30 meublee2=16 piece=2 decorer=1
 
 # Le personnage seul : même vue, avec et sans la joueuse ; la tenue la plus lourde, 8 accessoires.
-mesurer_personnage() { # options...
+mesurer_personnage() { # nom options...
+	local nom="$1"
+	shift
 	local avec sans
 	avec=$(./outils/capture.sh sortie="$DOSSIER/personnage_avec.png" "$@" 2>&1 | grep "^Mesure" || true)
 	sans=$(./outils/capture.sh sortie="$DOSSIER/personnage_sans.png" joueuse=0 "$@" 2>&1 | grep "^Mesure" || true)
@@ -96,9 +98,13 @@ mesurer_personnage() { # options...
 		etat="TROP"
 		echecs=$((echecs + 1))
 	fi
-	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "personnage_seul" "$appels" 25 "$prims" "90000 = 2 × 45 000" "$etat" | tee -a "$TABLEAU"
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 25 "$prims" "90000 = 2 × 45 000" "$etat" | tee -a "$TABLEAU"
 }
-mesurer_personnage tenue=exploratrice accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
+mesurer_personnage personnage_seul tenue=exploratrice accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
+# Lot 3 : les vêtements cousus par code (robe à nœud, ballerines, peau des bras et des jambes) et la
+# salopette (T-shirt, baskets), avec 8 accessoires.
+mesurer_personnage personnage_robe tenue=fete accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
+mesurer_personnage personnage_salopette tenue=salopette accessoires=noeud,serre_tete,lunettes,couronne,sac,barrettes,fleur,oreilles_chat interface=0 distance=3
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

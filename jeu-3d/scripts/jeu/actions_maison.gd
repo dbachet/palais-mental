@@ -740,7 +740,9 @@ func utiliser(k: int) -> bool:
 		"s_asseoir":
 			var pose := pose_assise(element)
 			var place: Vector3 = pose["place"]
-			_placer(Vector3(place.x, sol, place.z), element["devant"], Vector3(0, float(pose["hauteur"]) - sol, 0), 0.0)
+			# Lot 3 : assise sur sa jupe ou sa robe (le tissu sous les cuisses), un peu plus haut.
+			var dessous := _personnage().epaisseur_dessous() if _personnage() else 0.0
+			_placer(Vector3(place.x, sol, place.z), element["devant"], Vector3(0, float(pose["hauteur"]) + dessous - sol, 0), 0.0)
 			_animer("assise")
 			var personnage := _personnage()
 			if personnage and personnage.pose_assise:
@@ -754,7 +756,8 @@ func utiliser(k: int) -> bool:
 			var pieds: Vector3 = pose["pieds"]
 			# La place où elle se relèvera est cherchée au moment de se lever (place_debout()).
 			_placer(Vector3(pieds.x, sol, pieds.z), -tete,
-					Vector3(0, float(pose["dessus"]) + float(pose["soulever"]) + ALLONGEE["dos"] - sol, 0), -PI * 0.5)
+					Vector3(0, float(pose["dessus"]) + float(pose["soulever"]) + ALLONGEE["dos"] - sol
+						+ (_personnage().epaisseur_dessous() if _personnage() else 0.0), 0), -PI * 0.5)
 			_animer("allongee")
 			var personnage := _personnage()
 			if personnage and personnage.pose_allongee:

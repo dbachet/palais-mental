@@ -16,11 +16,14 @@ extends SceneTree
 ##   animation=Idle  temps=0.5        pose : animation et instant
 ##   couettes=1                       couettes ramenées devant les épaules (0 à 1, comme assise entre
 ##                                    des accoudoirs serrés)
+##   motifs=haut:pois,bas:rayures     motifs des pièces cousues (lot 3) ; couleur_motif_haut=… couleur_motif_bas=…
+##   pose=assise|allongee             avec PoseAssise (mollets avancés de `mollets` rad) ou PoseAllongee
 
 var _options := {"sortie": "build/captures/portrait.png", "cadrage": "visage", "angle": "0", "tenue": "",
 		"coiffure": "", "tete": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
 		"fard": "", "levres": "", "blush": "", "paillettes": "", "origine": "0", "animation": "Idle", "temps": "0.6",
-		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": "", "couettes": ""}
+		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": "", "couettes": "",
+		"motifs": "", "couleur_motif_haut": "", "couleur_motif_bas": "", "pose": "", "mollets": "0"}
 
 const CADRAGES := {
 	"visage": {"distance": 1.15, "hauteur": 0.66, "fov": 30.0},
@@ -72,6 +75,12 @@ func _portrait() -> void:
 	for partie in ["haut", "bas", "chaussures"]:
 		if _options["couleur_" + partie] != "":
 			tenue["couleurs"][partie] = _options["couleur_" + partie]
+	if _options["motifs"] != "":
+		for m in str(_options["motifs"]).split(","):
+			tenue["motifs"][m.get_slice(":", 0)] = m.get_slice(":", 1)
+	for partie in ["haut", "bas"]:
+		if _options["couleur_motif_" + partie] != "":
+			tenue["couleurs"]["motif_" + partie] = _options["couleur_motif_" + partie]
 	if _options["accessoires"] != "":
 		tenue["accessoires"] = Array(str(_options["accessoires"]).split(","))
 	for cle in ["fard", "levres", "blush"]:
@@ -84,6 +93,11 @@ func _portrait() -> void:
 		_visage_origine(p)
 	if _options["couettes"] != "":
 		p.couettes_devant = float(_options["couettes"])
+	if _options["pose"] == "assise":
+		p.pose_assise.mollets = float(_options["mollets"])
+		p.jouer_action("assise")
+	elif _options["pose"] == "allongee":
+		p.jouer_action("allongee")
 	p.lecteur.play(_options["animation"])
 	p.lecteur.seek(float(_options["temps"]), true)
 	p.lecteur.pause()

@@ -51,7 +51,7 @@ func test_catalogue_valide() -> void:
 		for emplacement in PersonnageQuaternius.EMPLACEMENTS:
 			verifier(GardeRobe.existe(emplacement, str(e[emplacement])), "tenue %s : %s connu" % [e["id"], emplacement])
 			var source := str(GardeRobe.element(emplacement, str(e[emplacement])).get("source", ""))
-			verifier(PersonnageQuaternius.SOURCES.has(source), "%s:%s : source « %s » connue" % [emplacement, e[emplacement], source])
+			verifier(PersonnageQuaternius.source_connue(source), "%s:%s : source « %s » connue" % [emplacement, e[emplacement], source])
 	for e: Dictionary in GardeRobe.liste("coiffure"):
 		verifier(PersonnageQuaternius.COIFFURES.has(str(e["id"])), "coiffure %s connue du personnage" % e["id"])
 	for e: Dictionary in GardeRobe.liste("accessoire"):

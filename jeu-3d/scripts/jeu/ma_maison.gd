@@ -25,6 +25,11 @@ extends Node3D
 ##   grille de la maison (les cases de la grande pièce gardent leurs numéros, celles de la chambre
 ##   suivent, colonnes 8 à 14) ; les cases du passage entre les pièces sont prises d'office.
 ##   L'inventaire est commun aux deux pièces.
+## - Lot « Sac à dos, valise, cuisine et salle de bain » : les objets de cuisine, de salle de bain et
+##   de chambre (CatalogueDeco, clés « deco:id ») ; Décorer les range par catégories. Les objets longs
+##   (LONGS : la baignoire) prennent deux cases côte à côte, dans le sens de leur quart de tour. Ce qui
+##   est dans un sac ou sorti dehors (Bagages.hors_maison()) n'est plus dans la réserve : un objet est
+##   toujours à un seul endroit.
 ## Rendu : tous les objets posés sont fusionnés en un seul maillage (2 appels de dessin : meubles
 ## en couleurs de sommets, gourmandises texturées) ; la grille et la case surlignée, 2 de plus,
 ## seulement pendant la décoration.
@@ -47,7 +52,11 @@ const SOL := 0
 const DESSUS := 1
 ## Les meubles (modèles du Furniture Kit) dont le dessus porte un petit objet, posés ou fixes.
 const SUPPORTS: PackedStringArray = ["tableCoffee", "sideTable", "bookcaseOpenLow", "loungeSofaOttoman",
-		"bedSingle", "bedDouble", "desk", "table", "tableRound", "cabinetBed", "cabinetBedDrawer"]
+		"bedSingle", "bedDouble", "desk", "table", "tableRound", "cabinetBed", "cabinetBedDrawer",
+		"kitchenCabinet", "kitchenCabinetDrawer", "kitchenBar", "kitchenStove", "bathroomCabinetDrawer", "washer"]
+## Les objets longs, posés sur deux cases (la deuxième dans le sens de leur longueur, x du modèle,
+## tourné de leur quart de tour) : la baignoire, assez grande pour qu'elle s'y assoie.
+const LONGS: PackedStringArray = ["bathtub"]
 ## Les petits meubles qui se posent sur un meuble (les gourmandises aussi, toutes). Les télévisions
 ## aussi (retour iPad : « la TV ne peut pas se mettre sur table ») : au sol, ou sur une table, une
 ## étagère basse… (réduites comme les autres petits meubles posés dessus : EMPRISE_DESSUS).
@@ -341,6 +350,8 @@ func total(cle: String) -> int:
 			n = Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.nombre_meubles(gi[1]) if Recompenses.MEUBLES.has(gi[1]) else 0
 		"objet":
 			n = Reglages.EXEMPLAIRES_GRATUITS + Sauvegarde.quantite(gi[1]) if ObjetsATrouver.NOMS.has(gi[1]) else 0
+		"deco":
+			n = Reglages.EXEMPLAIRES_GRATUITS if CatalogueDeco.connu(gi[1]) else 0
 	return n + Sauvegarde.pris_au_magasin(cle) if n > 0 else 0
 
 
@@ -353,16 +364,21 @@ func poses(cle: String) -> int:
 	return n
 
 
+## Combien sont dans la réserve de Décorer : ni posés, ni dans un sac, ni sortis dehors.
 func disponibles(cle: String) -> int:
-	return total(cle) - poses(cle)
+	return total(cle) - poses(cle) - Bagages.hors_maison(cle)
 
 
-## Tout ce qu'elle a (tout est gratuit) : [{ cle, nom, total, libres }], les meubles de la maison
-## (offerts), puis les autres meubles, puis les gourmandises.
-func inventaire() -> Array[Dictionary]:
+## Tout ce qu'elle a (tout est gratuit) : [{ cle, nom, total, libres, categorie }], les meubles de la
+## maison (offerts), puis les autres meubles, les objets de cuisine, de salle de bain et de chambre,
+## puis les gourmandises. `categorie` (CatalogueDeco.CATEGORIES) : seulement celle-là ("" : tout).
+func inventaire(categorie := "") -> Array[Dictionary]:
 	var liste: Array[Dictionary] = []
 	for cle in toutes_les_cles(offerts):
-		liste.append({"cle": cle, "nom": nom(cle), "total": total(cle), "libres": disponibles(cle)})
+		var c := CatalogueDeco.categorie(cle)
+		if categorie != "" and c != categorie:
+			continue
+		liste.append({"cle": cle, "nom": nom(cle), "total": total(cle), "libres": disponibles(cle), "categorie": c})
 	return liste
 
 
@@ -382,6 +398,8 @@ static func toutes_les_cles(offerts_lus: PackedStringArray = PackedStringArray()
 	meubles.sort()
 	for id: String in meubles:
 		cles.append("meuble:" + id)
+	for id in CatalogueDeco.catalogue():
+		cles.append("deco:" + id)
 	for id: String in ObjetsATrouver.catalogue():
 		cles.append("objet:" + id)
 	return cles
@@ -396,6 +414,8 @@ static func nom(cle: String) -> String:
 			return Recompenses.nom_meuble(gi[1])
 		"objet":
 			return ObjetsATrouver.nom(gi[1])
+		"deco":
+			return CatalogueDeco.nom(gi[1])
 	return cle
 
 
@@ -404,6 +424,8 @@ static func chemin_modele(cle: String) -> String:
 	var gi := decouper(cle)
 	if gi[0] == "objet":
 		return ObjetsATrouver.chemin(gi[1])
+	if gi[0] == "deco":
+		return CatalogueDeco.chemin(gi[1])
 	return Interieur.DOSSIER_MEUBLES + gi[1] + ".glb"
 
 
@@ -417,22 +439,51 @@ static func vignette(cle: String) -> Texture2D:
 # Poser, déplacer, tourner, ranger
 # ---------------------------------------------------------------------------------------
 
-## Vrai si `cle` est un petit objet, qui peut se poser sur un meuble.
+## Vrai si `cle` vient du Food Kit (gourmandise, vaisselle) : réduit à TAILLE_OBJET, couleurs de la
+## « colormap » du pack.
+static func est_food(cle: String) -> bool:
+	var gi := decouper(cle)
+	return gi[0] == "objet" or (gi[0] == "deco" and CatalogueDeco.du_food_kit(gi[1]))
+
+
+## Vrai si `cle` est un petit objet, qui peut se poser sur un meuble (et aller dans un sac).
 static func est_petit(cle: String) -> bool:
 	var gi := decouper(cle)
-	return gi[0] == "objet" or ((gi[0] == "offert" or gi[0] == "meuble") and PETITS.has(gi[1]))
+	if est_food(cle):
+		return true
+	return ((gi[0] == "offert" or gi[0] == "meuble") and PETITS.has(gi[1])) \
+			or (gi[0] == "deco" and CatalogueDeco.PETITS.has(gi[1]))
 
 
 ## Vrai si `cle` est un meuble dont le dessus porte un petit objet.
 static func est_support(cle: String) -> bool:
 	var gi := decouper(cle)
-	return (gi[0] == "offert" or gi[0] == "meuble") and SUPPORTS.has(gi[1])
+	return (gi[0] == "offert" or gi[0] == "meuble" or (gi[0] == "deco" and not est_food(cle))) and SUPPORTS.has(gi[1])
 
 
-## L'indice de l'objet posé au sol sur la case `c`, ou -1.
+## Vrai si `cle` est un objet long (deux cases : LONGS).
+static func est_long(cle: String) -> bool:
+	var gi := decouper(cle)
+	return gi[0] == "deco" and LONGS.has(gi[1])
+
+
+## La deuxième case d'un objet long posé en `c` avec ce quart de tour (le long de son axe x tourné) ;
+## pour un autre objet, `c` lui-même.
+static func case_suivante(cle: String, c: Vector2i, angle: int) -> Vector2i:
+	if not est_long(cle):
+		return c
+	return c + [Vector2i(1, 0), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 1)][posmod(angle, 4)]
+
+
+## Vrai si l'objet posé `o` couvre la case `c` (au sol, ou sur le meuble de la case).
+static func couvre(o: Dictionary, c: Vector2i) -> bool:
+	return o["case"] == c or (not o["dessus"] and case_suivante(o["cle"], o["case"], o["angle"]) == c)
+
+
+## L'indice de l'objet posé au sol sur la case `c` (un objet long couvre deux cases), ou -1.
 func objet_en(c: Vector2i) -> int:
 	for i in objets.size():
-		if objets[i]["case"] == c and not objets[i]["dessus"]:
+		if not objets[i]["dessus"] and couvre(objets[i], c):
 			return i
 	return -1
 
@@ -494,10 +545,20 @@ func hauteur_dessus_meuble(cle: String) -> float:
 
 
 ## Où `cle` peut aller sur la case `c` (`sans` : l'objet qu'on déplace, ignoré) : SOL, DESSUS (un
-## petit objet sur un meuble qui a une place libre) ou IMPOSSIBLE.
-func place_libre(cle: String, c: Vector2i, sans := -1) -> int:
+## petit objet sur un meuble qui a une place libre) ou IMPOSSIBLE. Un objet long (avec ce quart de tour ;
+## -1 : celui de l'objet `sans`, sinon 0) a besoin de ses deux cases au sol, dans la même pièce.
+func place_libre(cle: String, c: Vector2i, sans := -1, angle := -1) -> int:
 	if not dans_la_grille(c):
 		return IMPOSSIBLE
+	if est_long(cle):
+		if angle < 0:
+			angle = int(objets[sans]["angle"]) if sans >= 0 and sans < objets.size() else 0
+		var c2 := case_suivante(cle, c, angle)
+		for k in [c, c2]:
+			var o := objet_en(k)
+			if not case_utilisable(k) or piece_de_case(k) != piece_de_case(c) or (o >= 0 and o != sans):
+				return IMPOSSIBLE
+		return SOL
 	var sol := objet_en(c)
 	if case_utilisable(c) and (sol < 0 or sol == sans):
 		return SOL
@@ -511,7 +572,7 @@ func place_libre(cle: String, c: Vector2i, sans := -1) -> int:
 ## Pose un exemplaire de `cle` sur la case `c` (« taper pour poser ») : au sol si la case est libre,
 ## sinon sur le meuble de la case si c'est un petit objet et qu'il y a une place. Vrai si c'est fait.
 func poser(cle: String, c: Vector2i, angle := 0) -> bool:
-	var place := place_libre(cle, c)
+	var place := place_libre(cle, c, -1, posmod(angle, 4))
 	if place == IMPOSSIBLE or disponibles(cle) <= 0:
 		return false
 	objets.append({"cle": cle, "case": c, "angle": posmod(angle, 4), "dessus": place == DESSUS})
@@ -548,12 +609,17 @@ func apercu(i: int, c: Vector2i) -> void:
 	_reconstruire()
 
 
-## Un quart de tour (toucher un objet posé).
+## Un quart de tour (toucher un objet posé). Un objet long tourne autour de sa première case, jusqu'au
+## prochain quart de tour où sa deuxième case est libre (sinon il ne tourne pas).
 func tourner(i: int) -> void:
 	if i < 0 or i >= objets.size():
 		return
-	objets[i]["angle"] = posmod(int(objets[i]["angle"]) + 1, 4)
-	_apres_changement()
+	var angle := int(objets[i]["angle"])
+	for k in range(1, 4 if est_long(objets[i]["cle"]) else 2):
+		if not est_long(objets[i]["cle"]) or place_libre(objets[i]["cle"], objets[i]["case"], i, posmod(angle + k, 4)) == SOL:
+			objets[i]["angle"] = posmod(angle + k, 4)
+			_apres_changement()
+			return
 
 
 ## L'objet que porte l'objet `i` (posé au sol, sur sa case), ou -1.
@@ -577,6 +643,56 @@ func ranger(i: int) -> String:
 		objets.remove_at(porte)
 	_apres_changement()
 	return cle
+
+
+## Retire l'objet posé `i` de Ma maison sans le remettre dans la réserve (il part dans un sac : c'est
+## l'appelant qui l'y met, dans le même lot d'écriture, Sauvegarde.par_lot()). Seulement un petit objet,
+## qui ne porte rien. Renvoie sa clé ("" si rien).
+func retirer(i: int) -> String:
+	if i < 0 or i >= objets.size() or not est_petit(objets[i]["cle"]) or porte_par(i) >= 0:
+		return ""
+	var cle: String = objets[i]["cle"]
+	caches.erase(cle_cache(objets[i]))
+	objets.remove_at(i)
+	_apres_changement()
+	return cle
+
+
+## Lot « Sac à dos… » : la case où poser `cle` sorti d'un sac par la joueuse en `p` (repère de la
+## maison), tournée vers `devant` : dans sa pièce, la plus proche du point à 0,7 m devant elle, sans
+## être sous ses pieds, à 1,6 m au plus, au sol ou sur un meuble (place_libre()) ; Vector2i(-1, -1) si
+## rien ne va (elle avance un peu et réessaie).
+func case_pour_sortir(cle: String, p: Vector3, devant: Vector3) -> Vector2i:
+	var ici := case_de(p)
+	var piece := piece_de_case(ici)
+	if piece < 0:
+		return Vector2i(-1, -1)
+	devant.y = 0.0
+	devant = devant.normalized() if devant.length() > 0.01 else Vector3.BACK
+	var vise := p + devant * 0.7
+	var meilleure := Vector2i(-1, -1)
+	var meilleur := INF
+	for c in _toutes_les_cases(piece):
+		if c == ici:
+			continue
+		var centre := centre_case(c)
+		var v := Vector3(centre.x - p.x, 0.0, centre.z - p.z)
+		if v.length() > 1.6 or place_libre(cle, c) == IMPOSSIBLE:
+			continue
+		# Derrière elle, ça compte double : on préfère ce qui est devant.
+		var d := Vector2(centre.x - vise.x, centre.z - vise.z).length() * (2.0 if v.dot(devant) < 0.0 else 1.0)
+		if d < meilleur:
+			meilleur = d
+			meilleure = c
+	return meilleure
+
+
+## L'indice de l'objet posé dont la clé de cache (cle_cache()) est `id`, ou -1.
+func indice_de(id: String) -> int:
+	for i in objets.size():
+		if cle_cache(objets[i]) == id:
+			return i
+	return -1
 
 
 func _apres_changement() -> void:
@@ -608,7 +724,12 @@ func _relire() -> void:
 	objets.clear()
 	var bruts := Sauvegarde.placements()
 	var gardes := {}
+	# Ce qui est dans un sac ou dehors compte déjà (un objet n'est qu'à un seul endroit).
 	var comptes := {}
+	for o in bruts:
+		var cle_o := str(o["cle"])
+		if not comptes.has(cle_o):
+			comptes[cle_o] = Bagages.hors_maison(cle_o)
 	for passe in [false, true]:
 		for k in bruts.size():
 			var o: Dictionary = bruts[k]
@@ -624,6 +745,8 @@ func _relire() -> void:
 			if passe and (not est_petit(cle) or is_nan(hauteur_dessus(c)) or objet_dessus(c) >= 0):
 				continue
 			if not passe and not case_libre(c):
+				continue
+			if not passe and est_long(cle) and place_libre(cle, c, -1, posmod(int(o["angle"]), 4)) != SOL:
 				continue
 			comptes[cle] = n + 1
 			gardes[k] = true
@@ -646,9 +769,14 @@ func transformation(cle: String, c: Vector2i, angle: int, dessus := false, haute
 	var chemin := chemin_modele(cle)
 	var boite := Assembleur.boite_modele(chemin)
 	var echelle: float
-	if decouper(cle)[0] == "objet":
+	var centre := centre_case(c)
+	if est_food(cle):
 		var plus_grand := maxf(boite.size.x, maxf(boite.size.y, boite.size.z))
 		echelle = (TAILLE_OBJET_DESSUS if dessus else TAILLE_OBJET) / maxf(plus_grand, 0.01)
+	elif est_long(cle) and not dessus:
+		# Deux cases dans sa longueur (x du modèle), une dans sa largeur.
+		echelle = minf(ECHELLE_MAX, minf(2.0 * cote_case * REMPLISSAGE / maxf(boite.size.x, 0.01), cote_case * REMPLISSAGE / maxf(boite.size.z, 0.01)))
+		centre = (centre + centre_case(case_suivante(cle, c, angle))) * 0.5
 	else:
 		var emprise := maxf(boite.size.x, boite.size.z)
 		if dessus:
@@ -657,7 +785,7 @@ func transformation(cle: String, c: Vector2i, angle: int, dessus := false, haute
 			echelle = minf(ECHELLE_MAX, cote_case * REMPLISSAGE / maxf(emprise, 0.01))
 	var base := Basis(Vector3.UP, angle * PI * 0.5).scaled(Vector3.ONE * echelle)
 	var centre_bas := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
-	return Transform3D(base, centre_case(c) + Vector3(0, DECOLLEMENT + hauteur_base, 0) - base * centre_bas)
+	return Transform3D(base, centre + Vector3(0, DECOLLEMENT + hauteur_base, 0) - base * centre_bas)
 
 
 ## La transformation de l'objet posé `i`, tel qu'il est montré (pendant un glissé, l'objet glissé
@@ -703,7 +831,7 @@ func haut_objets(p: Vector3, marge := 0.0) -> float:
 		if not _hauts_cases.has(c):
 			var h := 0.0
 			for i in objets.size():
-				if objets[i]["case"] == c:
+				if couvre(objets[i], c):
 					h = maxf(h, hauteur(i))
 			_hauts_cases[c] = h
 		haut = maxf(haut, float(_hauts_cases[c]))
@@ -732,7 +860,7 @@ func _reconstruire() -> void:
 			continue
 		# Les tapis et les coussins prennent les couleurs de la pièce où ils sont.
 		a.couleurs = _palettes[clampi(piece_de_case(objets[i]["case"]), 0, _palettes.size() - 1)]
-		a.ajouter_modele(chemin_modele(cle), transformation_de(i), Color.WHITE, palette if cle.begins_with("objet:") else null)
+		a.ajouter_modele(chemin_modele(cle), transformation_de(i), Color.WHITE, palette if est_food(cle) else null)
 	_maillage = a.instance("ObjetsPoses")
 	if _maillage:
 		add_child(_maillage)

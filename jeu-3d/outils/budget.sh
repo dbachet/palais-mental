@@ -27,7 +27,10 @@
 #   compagnons (de l'entrée, de haut, vers le sud, pendant un plongeon, en jouant au ballon), dans les
 #   limites du dehors ; et ses enfants seuls (ballon compris), dans les mêmes limites que ceux de l'aire ;
 #   la montagne (lot 11) : son portail du village, le bas du sentier, le camp de jour et la nuit (feu,
-#   étoiles, lucioles), une guimauve et le belvédère, avec trois compagnons, dans les limites du dehors.
+#   étoiles, lucioles), une guimauve et le belvédère, avec trois compagnons, dans les limites du dehors ;
+#   le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») : Ma maison avec sa
+#   cuisine et sa salle de bain (dans le bain, sous la douche), elle avec ses deux bagages et trois
+#   compagnons, des objets sortis dans le village, et l'annexe du Magasin de meubles.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -294,6 +297,20 @@ mesurer montagne_camp 250 300000 montagne=camp compagnons=mouton,licorne,lapin i
 mesurer nuit_montagne_camp 250 300000 montagne=camp nuit=1 compagnons=fee,lapin,dragon images=120
 mesurer montagne_guimauve 250 300000 montagne=guimauve apres=2 compagnons=mouton,licorne,lapin
 mesurer montagne_belvedere 250 300000 montagne=sommet compagnons=fee,lapin,dragon images=120
+
+# Lot « Sac à dos, valise, cuisine et salle de bain » : Ma maison avec sa cuisine et sa salle de bain
+# (outils/capture_sac.gd), elle avec son sac à dos et sa valise et trois compagnons : vue de la cuisine,
+# dans le bain (mousse), sous la douche (cabine transparente, pluie) ; dans le village avec des objets
+# sortis par terre ; sur la place ; dans l'annexe du Magasin de meubles.
+export CAPTURE=capture_sac.gd
+mesurer ma_maison_cuisine_bain 150 300000 amenager=1 vue=cuisine porter=sac,valise compagnons=mouton,licorne,lapin
+mesurer ma_maison_bain_mousse 150 300000 amenager=1 utiliser=bain apres=1.5 face=150 porter=sac,valise compagnons=fee,lapin,dragon
+mesurer ma_maison_douche 150 300000 amenager=1 utiliser=douche apres=1.5 face=160 porter=sac,valise compagnons=mouton,licorne,lapin
+mesurer village_objets_dehors 250 300000 porter=sac,valise contenu=8 dehors=4 compagnons=fee,lapin,dragon
+mesurer place_nord_sac_valise 250 300000 porter=sac,valise compagnons=mouton,licorne,lapin
+unset CAPTURE
+mesurer magasin_annexe 150 300000 magasin=8 article=deco:kitchenStove compagnons=fee,lapin,dragon
+mesurer magasin_annexe_bain 150 300000 magasin=8 article=deco:shower compagnons=mouton,licorne,lapin
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

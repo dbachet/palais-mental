@@ -82,7 +82,8 @@ func test_grille_et_inventaire() -> void:
 	# L'inventaire : tout est gratuit (2 déc. 2026) : les 6 meubles de la maison, tous les autres
 	# meubles et toutes les gourmandises, en EXEMPLAIRES_GRATUITS exemplaires.
 	var inv := m.inventaire()
-	var tout := 6 + Recompenses.MEUBLES.size() + ObjetsATrouver.catalogue().size()
+	# Lot « Sac à dos… » : plus les objets de la cuisine, de la salle de bain et de la chambre.
+	var tout := 6 + Recompenses.MEUBLES.size() + ObjetsATrouver.catalogue().size() + CatalogueDeco.catalogue().size()
 	verifier(inv.size() == tout and inv.slice(0, 6).all(func(e: Dictionary) -> bool: return str(e["cle"]).begins_with("offert:")),
 			"au départ : tout, les 6 meubles de la maison d'abord (%d sur %d)" % [inv.size(), tout])
 	verifier(inv.all(func(e: Dictionary) -> bool: return int(e["total"]) == Reglages.EXEMPLAIRES_GRATUITS and int(e["libres"]) == Reglages.EXEMPLAIRES_GRATUITS),
@@ -528,6 +529,8 @@ func test_defilement_au_doigt_decorer() -> void:
 	var principal: Node = await _principal_dans_ma_maison()
 	principal.ouvrir_decoration()
 	var d: Meubler = principal.meubler
+	# Lot « Sac à dos… » : la liste est rangée par onglets ; les gourmandises sont les plus nombreuses.
+	d.montrer_categorie("miam")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var dt := d.defilement_tactile

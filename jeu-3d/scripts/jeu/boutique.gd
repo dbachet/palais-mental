@@ -20,6 +20,9 @@ extends Node3D
 ##   sur une table d'étalage, les gourmandises sur des gradins. Près de l'un d'eux, « Prendre » en
 ##   ajoute un exemplaire à Ma maison (Sauvegarde.prendre_au_magasin()), jusqu'à
 ##   Reglages.MAGASIN_MAX_PAR_OBJET par objet, avec « C'est dans ta maison ! ».
+##   Lot « Sac à dos, valise, cuisine et salle de bain » : une annexe (cuisine, salle de bain, chambre),
+##   et le sac à dos et la valise sur des estrades (« bagage:id ») : « Prendre » les met sur elle
+##   (Bagages.porter() ; ils sont gratuits, un seul de chaque).
 ##
 ## Le nom de l'article le plus proche flotte au-dessus de lui. Toucher un article à l'écran fait comme
 ## le gros bouton (principal.cible_au_toucher()).
@@ -388,6 +391,9 @@ func _construire_meubles() -> void:
 		var cle := str(d.get("cle", ""))
 		var place := float(d.get("place", PLACE_ESTRADE))
 		var couleur: Color = COULEURS_ESTRADES[articles.size() % COULEURS_ESTRADES.size()]
+		if cle.begins_with("bagage:"):
+			_estrade_bagage(cle, p, deg_to_rad(float(d.get("rotation", 0.0))), place, couleur)
+			continue
 		var estrade := CylinderMesh.new()
 		estrade.top_radius = place * 0.62
 		estrade.bottom_radius = place * 0.62 + 0.03
@@ -411,6 +417,33 @@ func _construire_meubles() -> void:
 		add_child(mi)
 
 
+## Un bagage (« bagage:sac_a_dos », « bagage:valise ») sur son estrade : son modèle fait par code
+## (ModelesBagages), agrandi pour tenir dans `place` m.
+func _estrade_bagage(cle: String, p: Vector3, angle: float, place: float, couleur: Color) -> void:
+	var id := cle.trim_prefix("bagage:")
+	var estrade := CylinderMesh.new()
+	estrade.top_radius = place * 0.62
+	estrade.bottom_radius = place * 0.62 + 0.03
+	estrade.height = HAUT_ESTRADE
+	estrade.radial_segments = 28
+	estrade.rings = 1
+	_decor.ajouter_forme(estrade, Transform3D(Basis(), p + Vector3(0, HAUT_ESTRADE * 0.5, 0)), couleur)
+	var mesh := ModelesBagages.valise(false) if id == Bagages.VALISE else ModelesBagages.sac_a_dos(0.0)
+	var mi := ModelesBagages.instance(mesh, "Bagage_" + id)
+	var boite := mesh.get_aabb()
+	var echelle := minf(2.2, place / maxf(maxf(boite.size.x, boite.size.z), 0.01))
+	var base := Basis(Vector3.UP, angle).scaled(Vector3.ONE * echelle)
+	mi.transform = Transform3D(base, p + Vector3(0, HAUT_ESTRADE, 0) - base * Vector3(boite.get_center().x, boite.position.y, boite.get_center().z))
+	add_child(mi)
+	articles.append({"cle": cle, "nom": _majuscule(str(Bagages.NOMS.get(id, id))), "position": p, "rayon": place * 0.62,
+			"haut": maxf(boite.size.y * echelle + HAUT_ESTRADE, 0.35)})
+	_cylindre(p, place * 0.62, boite.size.y * echelle + HAUT_ESTRADE)
+
+
+static func _majuscule(t: String) -> String:
+	return t.substr(0, 1).to_upper() + t.substr(1)
+
+
 ## Pose l'article `cle` (centre de sa base en `p`), tourné de `angle`, tenant dans `place` m au sol.
 ## Renvoie sa transformation (repère du magasin).
 func _poser_article(a: Assembleur, cle: String, p: Vector3, angle: float, place: float, image: Image) -> Transform3D:
@@ -420,7 +453,7 @@ func _poser_article(a: Assembleur, cle: String, p: Vector3, angle: float, place:
 	var base := Basis(Vector3.UP, angle).scaled(Vector3.ONE * echelle)
 	var centre_bas := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
 	var t := Transform3D(base, p - base * centre_bas)
-	a.ajouter_modele(chemin, t, Color.WHITE, image if cle.begins_with("objet:") else null)
+	a.ajouter_modele(chemin, t, Color.WHITE, image if MaMaison.est_food(cle) else null)
 	return t
 
 
@@ -454,7 +487,7 @@ func _etal(objets: Assembleur, d: Dictionary, image: Image) -> void:
 		var p2 := debut.lerp(fin, u)
 		var p := Vector3(p2.x, HAUT_ETAL, p2.y)
 		var cle := str(cles[k])
-		var place := PLACE_GOURMANDISE if cle.begins_with("objet:") else PLACE_ETAL
+		var place := PLACE_GOURMANDISE if MaMaison.est_food(cle) else PLACE_ETAL
 		var t := _poser_article(objets, cle, p, angle + tourne, place, image)
 		var boite := t * Assembleur.boite_modele(MaMaison.chemin_modele(cle))
 		articles.append({"cle": cle, "nom": MaMaison.nom(cle), "position": Vector3(p2.x, 0, p2.y), "rayon": 0.16,
@@ -521,7 +554,8 @@ func prendre(cle: String) -> int:
 	return total
 
 
-## Combien de `cle` elle a pour Ma maison (comme Décorer : offerts, gagnés, pris au magasin).
+## Combien de `cle` elle a pour Ma maison (comme Décorer : offerts, gagnés, pris au magasin ; ce qui
+## est dans ses sacs ou sorti dehors compte aussi : c'est toujours à elle).
 static func nombre_a_la_maison(cle: String) -> int:
 	var gi := MaMaison.decouper(cle)
 	var n := Reglages.EXEMPLAIRES_GRATUITS
@@ -683,6 +717,8 @@ func texte(k: int) -> String:
 	var cle := str(articles[k]["cle"])
 	if cle.begins_with("tenue:"):
 		return "Garder" if cle.trim_prefix("tenue:") == essai else "Essayer"
+	if cle.begins_with("bagage:"):
+		return "Prendre " + str(Bagages.NOMS.get(cle.trim_prefix("bagage:"), ""))
 	return "Prendre"
 
 
@@ -696,7 +732,25 @@ func agir(k: int) -> bool:
 	if cle.begins_with("tenue:"):
 		var id := cle.trim_prefix("tenue:")
 		return garder() if id == essai else essayer(id)
+	if cle.begins_with("bagage:"):
+		return prendre_bagage(cle.trim_prefix("bagage:"))
 	return prendre(cle) > 0
+
+
+## « Prendre le sac à dos » / « Prendre la valise » : elle le porte (gratuit, un seul de chaque). Déjà
+## sur elle : un petit message, rien ne change.
+func prendre_bagage(id: String) -> bool:
+	if Bagages.porte(id):
+		montrer_message("Tu l'as déjà sur toi !")
+		_son("bouton")
+		return false
+	if not Bagages.porter(id):
+		return false
+	_son("juste")
+	montrer_message("%s est à toi ! Touche « Mon sac » pour voir dedans." % _majuscule(str(Bagages.NOMS[id])))
+	if vendeuse:
+		vendeuse.parler(str(phrases.get("prendre", "Bon choix !")))
+	return true
 
 
 ## Les articles qu'on peut toucher : [{ type: « magasin », indice, position (repère de la maison) }].

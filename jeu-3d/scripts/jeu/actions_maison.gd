@@ -36,11 +36,24 @@ extends Node3D
 ## devant le siège, puis sur les côtés, derrière, puis là où elle était avant de s'asseoir, et
 ## enfin en cercles autour ; chaque place est dans la pièce et vérifiée par une requête physique
 ## (la capsule de la joueuse contre les murs et les meubles).
+##
+## Lot « Sac à dos, valise, cuisine et salle de bain » : les objets de Décorer de la cuisine et de la
+## salle de bain (CatalogueDeco) ont leurs actions (EffetsMaison pour l'eau, la vapeur, la mousse) :
+## - évier, lavabo : « Se laver les mains » (Interact deux fois, un filet d'eau et des gouttes) ;
+## - cuisinière : « Cuisiner » (une marmite sur le feu, de la vapeur, le petit « crépite ») ;
+## - frigo : « Ouvrir le frigo » (le « clac » du coffre, puis elle mange une glace à l'eau) ;
+## - douche : « Prendre une douche » (elle entre, une pluie douce 3 s, elle ressort devant) ;
+## - toilettes : « Tirer la chasse » (Interact, « plouf ») ;
+## - baignoire : « Prendre un bain » : elle s'assoit au fond, les jambes allongées, dans la mousse
+##   (qui cache ses jambes) ; le bouton devient « Sortir du bain » ;
+## - les gourmandises de la cuisine (CatalogueDeco.A_MANGER) : « Manger », comme les autres.
 
 ## Les actions, et le texte du gros bouton.
 const LIBELLES := {"manger": "Manger", "s_asseoir": "S'asseoir", "s_allonger": "S'allonger",
 		"allumer": "Allumer", "eteindre": "Éteindre", "toucher": "Toucher", "se_lever": "Se lever",
-		"bonbon": "Prendre un bonbon"}
+		"bonbon": "Prendre un bonbon", "laver": "Se laver les mains", "cuisiner": "Cuisiner",
+		"frigo": "Ouvrir le frigo", "douche": "Prendre une douche", "chasse": "Tirer la chasse",
+		"bain": "Prendre un bain", "sortir_du_bain": "Sortir du bain"}
 ## Les actions qui passent avant le meuble qui porte l'objet (gros bouton) : PRIORITE.
 const AVANT_LE_MEUBLE: PackedStringArray = ["manger", "bonbon"]
 ## Distance (m, à plat) à l'objet en dessous de laquelle le bouton apparaît.
@@ -58,7 +71,18 @@ const LAMPES: PackedStringArray = ["lampRoundTable", "lampSquareTable", "lampRou
 const MUSIQUE: PackedStringArray = ["radio", "speakerSmall", "speaker", "televisionVintage", "televisionModern"]
 const SANS_ACTION: PackedStringArray = ["rugRound", "rugSquare", "rugRectangle", "rugRounded", "rugDoormat"]
 ## Les actions où elle reste (jusqu'à « Se lever ») ; les autres finissent seules.
-const TENUES: PackedStringArray = ["s_asseoir", "s_allonger"]
+const TENUES: PackedStringArray = ["s_asseoir", "s_allonger", "bain"]
+## Les actions des objets de la cuisine et de la salle de bain (modèle du Furniture Kit -> action).
+const ACTIONS_DECO := {"kitchenSink": "laver", "bathroomSinkSquare": "laver", "kitchenStove": "cuisiner",
+		"kitchenFridge": "frigo", "shower": "douche", "toilet": "chasse", "bathtub": "bain"}
+## Durée (s) des actions d'un coup de la cuisine et de la salle de bain ; les autres : FIN_INTERAGIR.
+const DUREES := {"laver": 2.6, "cuisiner": 3.4, "frigo": 0.8 + AnimationManger.DUREE, "douche": 3.6, "chasse": 1.6}
+## Le frigo : elle l'ouvre (Interact) puis mange une glace à l'eau sortie du frigo (à cet instant, s).
+const FRIGO_MANGER := 0.8
+## Le bain : le dessous des fesses est à tant au-dessus du fond de la baignoire (m), le bassin à tant
+## du milieu de la baignoire, vers sa tête (m), les mollets allongés devant elle (PoseAssise.mollets) ;
+## la mousse est à tant sous le bord.
+const BAIN := {"fond": 0.012, "recul": 0.16, "mollets": 1.5, "mousse": 0.045}
 ## Fille chibi assise (Sitting_Idle et PoseAssise), mesurée sur PersonnageQuaternius (m, repère du
 ## modèle : z vers son devant, y au-dessus de ses pieds debout ; retour iPad « les jambes passent à
 ## travers le banc ou le fauteuil ») : « fesses » : le dessous des fesses et des cuisses ; « genou »,
@@ -278,6 +302,11 @@ func _exit_tree() -> void:
 static func action_de(genre: String, modele: String) -> String:
 	if genre == "objet":
 		return "manger"
+	if genre == "deco":
+		if CatalogueDeco.A_MANGER.has(modele):
+			return "manger"
+		if ACTIONS_DECO.has(modele):
+			return ACTIONS_DECO[modele]
 	if SANS_ACTION.has(modele):
 		return ""
 	if SIEGES.has(modele):
@@ -315,6 +344,9 @@ func _elements_ma_maison() -> void:
 				"boite": t * Assembleur.boite_modele(MaMaison.chemin_modele(o["cle"])), "devant": _horizontal(t.basis.z)}
 		e["tete"] = -e["devant"]
 		e["dessus"] = (e["boite"] as AABB).end.y
+		if a == "bain" or a == "cuisiner" or a == "laver" or a == "douche":
+			e["chemin"] = MaMaison.chemin_modele(o["cle"])
+			e["modele_transformation"] = t
 		if a == "s_asseoir":
 			e["dessus"] = ma_maison.hauteur_dessus_meuble(o["cle"]) + (ma_maison.hauteur_dessus(o["case"]) if o["dessus"] else 0.0)
 			e["chemin"] = MaMaison.chemin_modele(o["cle"])
@@ -684,7 +716,7 @@ func libelle(k: int) -> String:
 ## une action qui finit seule : {} (pas de bouton).
 func cible_proche(position_monde: Vector3) -> Dictionary:
 	if action in TENUES:
-		return {"indice": -1, "distance": 0.0, "texte": LIBELLES["se_lever"]}
+		return {"indice": -1, "distance": 0.0, "texte": LIBELLES["sortir_du_bain" if action == "bain" else "se_lever"]}
 	if action != "":
 		return {}
 	var p := to_local(position_monde)
@@ -788,6 +820,8 @@ func utiliser(k: int) -> bool:
 				personnage.pose_allongee.relever_tete = 0.0
 				personnage.ramener_couettes(1.0)
 			_jouer("bouton")
+		"bain":
+			_entrer_dans_le_bain(sol)
 		_:
 			# Devant l'objet, du côté d'où elle vient, tournée vers lui. La bonbonnière : devant le
 			# meuble qui la porte (pas dedans), tournée vers le bocal.
@@ -800,7 +834,13 @@ func utiliser(k: int) -> bool:
 			var rayon := maxf(b.size.x, b.size.z) * 0.5
 			var place := centre + vers * (rayon + DISTANCE_OBJET * 0.6)
 			_debout = Vector3(place.x, sol, place.z)
-			_placer(_debout, -vers, Vector3.ZERO, 0.0)
+			if action == "douche":
+				# Elle entre sous la douche, tournée vers son ouverture ; elle ressortira en _debout. La
+				# cabine devient transparente le temps de la douche (on la voit sous la pluie).
+				_placer(Vector3(centre.x, sol, centre.z), element["devant"], Vector3.ZERO, 0.0)
+				_cabine_transparente()
+			else:
+				_placer(_debout, -vers, Vector3.ZERO, 0.0)
 	return true
 
 
@@ -843,7 +883,7 @@ func arreter(sortie := false) -> void:
 		var dans_le_monde := is_inside_tree() and joueuse.is_inside_tree()
 		if action in TENUES and dans_le_monde:
 			_debout = place_debout()
-		if (action in TENUES or action == "se_lever") and dans_le_monde:
+		if (action in TENUES or action == "se_lever" or action == "douche") and dans_le_monde:
 			joueuse.global_position = to_global(_debout)
 			joueuse.velocity = Vector3.ZERO
 			joueuse.reset_physics_interpolation()
@@ -856,6 +896,7 @@ func arreter(sortie := false) -> void:
 
 
 func _liberer() -> void:
+	_retirer_effets()
 	action = ""
 	element = {}
 	if is_instance_valid(joueuse):
@@ -1011,6 +1052,7 @@ func _process(delta: float) -> void:
 			_commencer_bonbon()
 		else:
 			_animer("interagir")
+			_commencer_effet()
 	if action == "bonbon":
 		var instants_bonbon := AnimationManger.BOUCHEES
 		if _bouchees < instants_bonbon.size() and _temps >= instants_bonbon[_bouchees]:
@@ -1034,6 +1076,9 @@ func _process(delta: float) -> void:
 		if _temps >= AnimationManger.DUREE:
 			_liberer()
 			_retour = RETOUR_GOURMANDISE
+		return
+	if DUREES.has(action):
+		_suivre_effet()
 		return
 	if not _touche and _temps >= INSTANT_TOUCHER:
 		_touche = true
@@ -1186,3 +1231,226 @@ func lampe_allumee(id: String) -> bool:
 func _place_lumiere(e: Dictionary) -> Vector3:
 	var b: AABB = e["boite"]
 	return Vector3(b.get_center().x, b.end.y - minf(0.12, b.size.y * 0.2), b.get_center().z)
+
+
+# ---------------------------------------------------------------------------------------
+# Cuisine et salle de bain (lot « Sac à dos, valise, cuisine et salle de bain »)
+# ---------------------------------------------------------------------------------------
+
+## Les effets en cours (eau, vapeur, mousse, la marmite sur le feu) : retirés à la fin de l'action.
+var _effets: Array[Node3D] = []
+## La douche cachée pendant qu'on la montre transparente (clé de cache, "" : aucune).
+var _cabine := ""
+## Le geste refait une fois (se laver les mains, cuisiner).
+var _deuxieme := false
+
+
+func _ajouter_effet(n: Node3D) -> void:
+	add_child(n)
+	_effets.append(n)
+
+
+func _retirer_effets() -> void:
+	for n in _effets:
+		if is_instance_valid(n):
+			n.queue_free()
+	_effets.clear()
+	if _cabine != "" and is_instance_valid(ma_maison):
+		ma_maison.cacher(_cabine, false)
+	_cabine = ""
+
+
+## La douche, le temps de s'en servir : l'objet posé est caché et remplacé par une copie transparente.
+func _cabine_transparente() -> void:
+	if not is_instance_valid(ma_maison) or int(element.get("objet", -1)) < 0 or not element.has("chemin"):
+		return
+	var a := Assembleur.new()
+	a.couleurs = Interieur.PALETTE_MEUBLES
+	a.ajouter_modele(str(element["chemin"]), element["modele_transformation"], Color.WHITE)
+	var mi := a.instance("Cabine")
+	if mi == null:
+		return
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(1, 1, 1, 0.35)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cabine = str(element["id"])
+	ma_maison.cacher(_cabine, true)
+	_ajouter_effet(mi)
+
+
+## Le centre du dessus de l'élément, avancé de `vers_devant` m vers son devant (repère de la pièce).
+func _sur_le_dessus(vers_devant: float, sous_le_haut := 0.0) -> Vector3:
+	var b: AABB = element["boite"]
+	var devant: Vector3 = element["devant"]
+	return Vector3(b.get_center().x, b.end.y - sous_le_haut, b.get_center().z) + devant * vers_devant
+
+
+## Le dessus réel du modèle de l'élément (ses triangles) en `p` (repère de la pièce), ou `defaut`.
+func _dessus_reel(p: Vector3, defaut: float, e: Dictionary = {}) -> float:
+	if e.is_empty():
+		e = element
+	if not e.has("chemin"):
+		return defaut
+	var t: Transform3D = e["modele_transformation"]
+	var local := t.affine_inverse() * p
+	var d := MaMaison.dessus_local(str(e["chemin"]), local.x, local.z)
+	return defaut if is_nan(d.x) else (t * Vector3(local.x, d.x, local.z)).y
+
+
+## Le début d'une action d'un coup de la cuisine ou de la salle de bain (après le petit déplacement).
+func _commencer_effet() -> void:
+	_deuxieme = false
+	var b: AABB = element["boite"]
+	var devant: Vector3 = element["devant"]
+	match action:
+		"laver":
+			# Le robinet : au fond du bac, un peu sous le haut du meuble ; l'eau tombe jusqu'au fond.
+			var robinet := _sur_le_dessus(-dimensions(element).y * 0.22, b.size.y * 0.08)
+			var fond := _dessus_reel(_sur_le_dessus(0.0), robinet.y - 0.15)
+			_ajouter_effet(EffetsMaison.eau(robinet, clampf(robinet.y - fond, 0.06, 0.3), DUREES["laver"] - 0.3))
+		"cuisiner":
+			# Une marmite (Food Kit) sur le feu de devant, et sa vapeur.
+			var feu := _sur_le_dessus(dimensions(element).y * 0.12)
+			feu.y = _dessus_reel(feu, b.end.y)
+			var marmite := _marmite()
+			if marmite:
+				marmite.position = feu
+				_ajouter_effet(marmite)
+				feu.y += (marmite.get_meta("hauteur") as float)
+			_ajouter_effet(EffetsMaison.vapeur(feu, DUREES["cuisiner"] - 0.2))
+			_jouer("crepite")
+		"frigo":
+			_jouer("coffre")
+		"douche":
+			# La pomme de douche : en haut, au milieu ; la pluie tombe autour d'elle.
+			var haut := Vector3(b.get_center().x, minf(b.end.y - 0.08, 1.35), b.get_center().z) - devant * 0.03
+			_ajouter_effet(EffetsMaison.douche(haut, minf(b.size.x, b.size.z) * 0.22, 0.02, DUREES["douche"] - 0.6))
+			_jouer("plouf")
+		"chasse":
+			pass
+
+
+## La suite d'une action d'un coup de la cuisine ou de la salle de bain (chaque image).
+func _suivre_effet() -> void:
+	var fin: float = DUREES[action]
+	match action:
+		"laver", "cuisiner":
+			if not _touche and _temps >= INSTANT_TOUCHER:
+				_touche = true
+				_jouer("plouf" if action == "laver" else "bouton")
+			if not _deuxieme and _temps >= FIN_INTERAGIR:
+				_deuxieme = true
+				_animer("interagir")
+		"frigo":
+			if not _deuxieme and _temps >= FRIGO_MANGER:
+				_deuxieme = true
+				_glace_a_l_eau()
+			if _bouchees < AnimationManger.BOUCHEES.size() and _temps >= FRIGO_MANGER + AnimationManger.BOUCHEES[_bouchees]:
+				_jouer("croquer")
+				if is_instance_valid(_en_main):
+					_en_main.scale = _en_main.get_meta("echelle") * RESTE_BOUCHEES[_bouchees]
+				_bouchees += 1
+			if _temps >= fin - 0.45:
+				_lacher_gourmandise()
+		"chasse":
+			if not _touche and _temps >= INSTANT_TOUCHER:
+				_touche = true
+				_jouer("plouf")
+		"douche":
+			if _temps >= fin:
+				# Elle ressort devant la douche.
+				_retirer_effets()
+				action = "se_lever"
+				_placer(_debout, element["devant"], Vector3.ZERO, 0.0)
+				_tween.finished.connect(_liberer)
+				return
+	if _temps >= fin:
+		_lacher_gourmandise()
+		_liberer()
+
+
+## Une glace à l'eau sortie du frigo, dans sa main droite (animation Manger).
+func _glace_a_l_eau() -> void:
+	_animer("manger")
+	var personnage := _personnage()
+	if personnage == null:
+		return
+	var chemin := ObjetsATrouver.chemin("popsicle")
+	var boite := Assembleur.boite_modele(chemin)
+	var a := Assembleur.new()
+	var palette := ObjetsATrouver.palette()
+	if palette == null and ObjetsATrouver.matiere():
+		a.garder_matiere(ObjetsATrouver.matiere().resource_name, ObjetsATrouver.matiere())
+	a.ajouter_modele(chemin, Transform3D(Basis.IDENTITY, -boite.get_center()), Color.WHITE, palette)
+	var glace := a.instance("Glace")
+	if glace == null:
+		return
+	glace.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_en_main = _dans_la_main(personnage, glace, maxf(boite.size.x, maxf(boite.size.y, boite.size.z)), 1.5)
+
+
+## La marmite qui mijote sur la cuisinière (Food Kit « pot-stew »), à la taille des gourmandises
+## posées (méta « hauteur » : son haut au-dessus du feu, m).
+func _marmite() -> Node3D:
+	var chemin := ObjetsATrouver.chemin("pot-stew")
+	if not ResourceLoader.exists(chemin):
+		return null
+	var boite := Assembleur.boite_modele(chemin)
+	var echelle := 0.2 / maxf(maxf(boite.size.x, boite.size.z), 0.001)
+	var a := Assembleur.new()
+	var palette := ObjetsATrouver.palette()
+	if palette == null and ObjetsATrouver.matiere():
+		a.garder_matiere(ObjetsATrouver.matiere().resource_name, ObjetsATrouver.matiere())
+	var centre_bas := Vector3(boite.get_center().x, boite.position.y, boite.get_center().z)
+	a.ajouter_modele(chemin, Transform3D(Basis.from_scale(Vector3.ONE * echelle), -centre_bas * echelle), Color.WHITE, palette)
+	var m := a.instance("Marmite")
+	if m == null:
+		return null
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var porte := Node3D.new()
+	porte.name = "Marmite"
+	porte.add_child(m)
+	porte.set_meta("hauteur", boite.size.y * echelle)
+	return porte
+
+
+## Le fond de la baignoire, sa mousse et l'endroit où elle s'assoit : { fond (hauteur du fond, m),
+## axe (sa longueur, de ses pieds vers sa tête), place (au sol, sous elle debout), mousse (centre de la
+## mousse), base, demi (demi-longueur et demi-largeur de l'intérieur) }.
+func pose_bain(e: Dictionary) -> Dictionary:
+	var b: AABB = e["boite"]
+	var t: Transform3D = e.get("modele_transformation", Transform3D(Basis.IDENTITY, b.get_center()))
+	var base := t.basis.orthonormalized()
+	var axe := _horizontal(base.x)
+	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
+	var fond := _dessus_reel(centre + Vector3(0, b.end.y, 0), b.position.y + b.size.y * 0.25, e)
+	var echelle := t.basis.get_scale()
+	var boite_modele := Assembleur.boite_modele(str(e.get("chemin", "")))
+	var demi := Vector2(boite_modele.size.x * echelle.x, boite_modele.size.z * echelle.z) * 0.5 * 0.82
+	if e.get("chemin", "") == "":
+		demi = Vector2(b.size.x, b.size.z) * 0.4
+	var bassin := centre - axe * BAIN["recul"]
+	return {"fond": fond, "axe": axe, "place": bassin + axe * ASSISE["recul"],
+			"mousse": Vector3(centre.x, b.end.y - BAIN["mousse"], centre.z), "base": base, "demi": demi}
+
+
+## « Prendre un bain » : elle s'assoit au fond de la baignoire, les jambes allongées vers son bout,
+## dans la mousse ; le bouton devient « Sortir du bain ».
+func _entrer_dans_le_bain(sol: float) -> void:
+	var pose := pose_bain(element)
+	var place: Vector3 = pose["place"]
+	var dessous := _personnage().epaisseur_dessous() if _personnage() else 0.0
+	_placer(Vector3(place.x, sol, place.z), pose["axe"],
+			Vector3(0, float(pose["fond"]) + BAIN["fond"] - ASSISE["fesses"] + dessous - sol, 0), 0.0)
+	_animer("assise")
+	var personnage := _personnage()
+	if personnage and personnage.pose_assise:
+		personnage.pose_assise.mollets = BAIN["mollets"]
+		personnage.pose_assise.bras = 0.0
+		personnage.ramener_couettes(0.0)
+	_ajouter_effet(EffetsMaison.mousse(pose["mousse"], pose["base"], pose["demi"]))
+	_jouer("plouf")

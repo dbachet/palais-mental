@@ -141,3 +141,10 @@ const EXEMPLAIRES_GRATUITS := 3
 ## Lot 8 (magasins) : au Magasin de meubles, elle prend gratuitement un exemplaire de plus de chaque
 ## meuble ou gourmandise, jusqu'à ce nombre par objet (pour que Décorer reste lisible).
 const MAGASIN_MAX_PAR_OBJET := 6
+
+# --- Sac à dos et valise (lot « Sac à dos, valise, cuisine et salle de bain ») --------------
+
+## Combien d'objets tient chaque bagage (identifiant de Bagages -> nombre).
+const BAGAGES_CAPACITE := {"sac_a_dos": 6, "valise": 12}
+## Objets sortis dans le village au plus (le budget du village : un seul maillage pour eux tous).
+const BAGAGES_DEHORS_MAX := 40

@@ -1,7 +1,8 @@
 extends SceneTree
 ## Dessine une fois les vignettes de ce qu'on pose dans Ma maison (étape 7) :
 ## assets/genere/vignettes_maison/<id>.png (128 px, fond transparent), pour les meubles offerts
-## (maison_6.cfg), les meubles gagnés (Recompenses.MEUBLES) et les gourmandises (ObjetsATrouver).
+## (maison_6.cfg), les meubles gagnés (Recompenses.MEUBLES), les objets de cuisine, de salle de bain
+## et de chambre (CatalogueDeco) et les gourmandises (ObjetsATrouver).
 ## Mêmes couleurs que dans la maison. À relancer si l'une de ces listes change :
 ##   xvfb-run -a .outils/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility \
 ##       -s res://outils/vignettes_maison.gd
@@ -15,6 +16,8 @@ const COTE := 128
 ## il est compilé avant les autoloads dont MaMaison dépend).
 static func _chemin(cle: String) -> String:
 	var gi := cle.split(":")
+	if gi[0] == "deco":
+		return CatalogueDeco.chemin(gi[1]) if CatalogueDeco.connu(gi[1]) else Interieur.DOSSIER_MEUBLES + gi[1] + ".glb"
 	return ObjetsATrouver.chemin(gi[1]) if gi[0] == "objet" else Interieur.DOSSIER_MEUBLES + gi[1] + ".glb"
 
 
@@ -35,8 +38,15 @@ func _dessiner() -> void:
 		cles.append("offert:" + str(id))
 	for id: String in Recompenses.MEUBLES:
 		cles.append("meuble:" + id)
+	for id in CatalogueDeco.catalogue():
+		cles.append("deco:" + id)
+	# L'onglet « Chambre » de Décorer montre un lit (on n'en pose pas : seulement sa vignette).
+	cles.append("deco:bedSingle")
 	for id: String in ObjetsATrouver.catalogue():
 		cles.append("objet:" + id)
+	# VIGNETTES=deco : seulement les objets de CatalogueDeco (les autres vignettes ne changent pas).
+	if OS.get_environment("VIGNETTES") == "deco":
+		cles = cles.filter(func(c: String) -> bool: return c.begins_with("deco:"))
 	var vue := SubViewport.new()
 	vue.size = Vector2i(COTE * 2, COTE * 2)
 	vue.transparent_bg = true

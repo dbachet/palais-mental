@@ -345,6 +345,7 @@ Un lot à la fois (un agent), nouvelle version iPad à la fin de chaque lot. Tai
 10. **Piscine municipale (G)** : nouveau lieu, enfants qui jouent au ballon et plongent. **Fait** (Journal, « Piscine municipale »).
 11. **Promenade en montagne avec feu de camp (G)** : nouveau lieu, dormir près du feu. **Fait** (Journal, « Montagne et feu de camp »).
 12. **École avec une prof et une enquête (G)** : à préciser avec Damien (quelle enquête ? liée aux listes de révision ?).
+13. **Sac à dos, valise, cuisine et salle de bain (G)** (demande de l'enfant : « ajouter des objets pour salle de bain, cuisine, ajouter la possibilité de mettre des choses dans un sac à dos et une valise ») : de nouveaux objets de Décorer rangés par onglets, leurs actions (se laver les mains, cuisiner, ouvrir le frigo, prendre un bain, une douche), et deux bagages gratuits à remplir et vider où l'on veut. **Fait** (Journal, « Sac à dos, valise, cuisine et salle de bain »).
 
 ## 9. Reprendre le travail
 
@@ -894,3 +895,40 @@ Ensuite, lire **État** et la sous-section de l'étape en cours (Fait / Reste / 
 - Tests : `test_montagne.gd` : `test_on_ne_traverse_pas_le_decor` (feu, bûches, tas de bois, tente, banc, longue-vue, pancartes, arbres et rochers proches, huit directions, en marchant et en sautant ; « S'asseoir » près de la bûche libre) ; `test_piscine.gd` : `test_glisser_au_toboggan_de_la_pataugeoire` (montée, bassin jamais sous la glissière, pas de bouton, debout dans la pataugeoire), `test_chaise_du_maitre_nageur` (assise sans sommet dans le siège ni le dossier, fesses sur le siège, pieds devant ; « Descendre » et joystick), `test_monter_et_descendre_les_echelles` (les deux échelles : face au mur entre les rampes, elle nage en bas, au sec sur la plage en haut ; « Sortir de l'eau » ailleurs). `./outils/tests.sh` : TOUT EST VERT (269 tests) ; `./outils/budget.sh` : BUDGET RESPECTÉ.
 - Captures relues : `build/captures/fix/` (`buche_marche.png`, `tob_a.png`, `tob_c.png`, `tob2.png`, `chaise_b.png`, `chaise_cote.png`, `ech_bas_a.png`, `ech_bas_b.png`, `ech_haut_a.png`).
 - **Reste (iPad)** : glisser, monter sur la chaise, les échelles au doigt ; sauter près du feu.
+
+### Sac à dos, valise, cuisine et salle de bain (lot 13, demande de l'enfant)
+
+- **Décorer, par onglets** : Salon, Chambre, Cuisine, Salle de bain, Petits objets, Gourmandises (vignette de chaque onglet ; `CatalogueDeco`, `scripts/jeu/catalogue_deco.gd`). 40 objets de plus, clés « deco:id », gratuits comme le reste. Cuisine : frigo, cuisinière, évier, deux meubles, petit comptoir, table, chaise, tabouret, poubelle. Petits appareils : micro-ondes, grille-pain, machine à café, mixeur. Vaisselle (Food Kit) : assiette, bol, tasse, verre, casserole, poêle, planche, rouleau, fouet. Salle de bain : baignoire, douche, toilettes, lavabo, meuble, petit miroir, machine à laver. Chambre : bureau, chaise de bureau, table de nuit. Sept gourmandises qui se mangent : pizza, tarte, salade, sandwich, hamburger, gaufre, bol de céréales. Les meubles de cuisine et de salle de bain portent un petit objet. La baignoire est longue : elle prend deux cases dans sa pièce (`MaMaison.LONGS`, `case_suivante`, `couvre`) et tourne vers un quart de tour où sa deuxième case est libre.
+- **Actions** (`ActionsMaison`, effets `EffetsMaison` : un MultiMesh de sphères par effet) :
+  - « Se laver les mains » (évier, lavabo) : un filet d'eau et des gouttes ;
+  - « Cuisiner » : une marmite sur le feu qui fume, « crépite » ;
+  - « Ouvrir le frigo » : elle mange une glace à l'eau ;
+  - « Prendre une douche » : elle entre, la cabine devient transparente, pluie douce 3 s, elle ressort devant ;
+  - « Tirer la chasse » ;
+  - « Prendre un bain » : assise au fond, jambes allongées, la mousse cache ses jambes, des bulles montent ; le bouton devient « Sortir du bain ». Figer le monde la fait sortir.
+- **Bagages** (règles : `Bagages` ; affichage : `SuiteBagages`, `ModelesBagages`, maillages faits par code) :
+  - le sac à dos (6 objets) est porté sur son dos (BoneAttachment3D de spine_03), caché quand elle nage ;
+  - la valise (12 objets) roule derrière elle sur le chemin qu'elle vient de parcourir (jamais dans un mur), penchée en roulant, et revient près d'elle à chaque changement de lieu ;
+  - on les prend dans Ma maison (le coin des bagages entre le miroir et la plante, sur des cases où l'on ne pose rien, `[meubler] bagages` de maison_6.cfg : « Prendre le sac à dos ») ou au Magasin de meubles ;
+  - « Laisser à la maison » (panneau, seulement dans Ma maison) les remet au coin, avec leur contenu.
+- **Mettre et sortir** :
+  - près d'un petit objet posé dans Ma maison (gourmandise, vaisselle, petit objet ; jamais un meuble ni ce qui porte quelque chose), ou d'un objet sorti dans le village, le bouton au-dessus du gros bouton propose « Mettre dans le sac » (« … dans la valise » quand le sac est plein). L'objet vole en arc dans le bagage, qui fait un petit bond ;
+  - « Mon sac » (en haut à gauche, seulement quand elle porte un bagage) ouvre `PanneauSac` (monde figé) : une rangée de grosses cases par bagage, les places vides en ronds pâles ; toucher un objet puis « Sortir » ;
+  - **où l'on sort** : dans Ma maison, posé devant elle comme avec Décorer (la case la plus proche du point à 0,7 m devant elle, dans sa pièce, pas sous ses pieds, au sol ou sur le meuble, tournée vers elle) ; dans le village, par terre à 0,6 m devant elle (place libre vérifiée, pas dans la mare), et il y reste, sauvegardé (`ObjetsDehors`, un maillage pour tous, 40 au plus) jusqu'à ce qu'elle le remette dans un sac ; ailleurs (maisons de révision, magasins, piscine, montagne), « Sortir » n'est pas proposé et un message doux dit où on peut le faire ;
+  - s'il n'y a pas de place : « Pas de place ici : avance un peu, puis réessaie. » ; rien ne change.
+- **Rien ne se perd, rien ne se double** : un objet de Décorer est à un seul endroit (posé, dans la réserve, dans un sac, dehors). `MaMaison.disponibles()` retire ce qui est hors de la maison (`Bagages.hors_maison`). Mettre (dans le bagage, puis retiré de sa place) et sortir (retiré du bagage, puis posé, ou remis s'il ne se pose pas) s'écrivent en une seule fois (`Sauvegarde.par_lot`). À la relecture, Ma maison ne pose jamais plus que le total moins ce qui est dehors ou dans un sac.
+- **Magasin de meubles** : une annexe (Cuisine et salle de bain, 10 × 7 m, par un passage au bout nord du mur est) avec tous les nouveaux objets (estrades, deux étals). Le sac à dos et la valise y sont sur des estrades (« Prendre le sac à dos » : elle le porte ; déjà sur elle : « Tu l'as déjà sur toi ! »). Le portemanteau est passé dans l'annexe.
+- **Sauvegarde, schéma 10** : `bagages` (possédés, portés, contenus, dehors), relus proprement (`Sauvegarde.bagages_propres` : vrais bagages, capacité, positions au millimètre) ; une sauvegarde du schéma 9 est migrée (aucun bagage).
+- Assets : 12 meubles du Furniture Kit et 17 objets du Food Kit de plus (ASSETS.md), 85 vignettes. Aucun nouveau son (trouve, plouf, crepite, coffre, croquer, juste…).
+- Outils : `outils/capture_sac.gd` (`amenager=1`, `porter=sac,valise`, `contenu=N`, `vue=coin|cuisine|bain|dos|marche`, `mettre=1`, `panneau=1`, `sortir=1`, `dehors=N`) ; `budget.sh` : Ma maison avec cuisine et salle de bain (vue de la cuisine, dans le bain, sous la douche), le village avec des objets dehors, la place avec sac, valise et trois compagnons, l'annexe du magasin.
+- Mesures (Compatibility, trois compagnons, sac et valise) : cuisine 65 appels / 43 322 primitives ; bain 70 / 46 524 ; douche 69 / 48 452 ; village avec objets dehors 135 / 190 630 ; place 157 / 225 612 ; annexe du magasin 61 / 57 318.
+- Tests : `tests/test_sac_a_dos.gd` (10) : catalogue (modèles, vignettes, noms, onglets), onglets de Décorer, poser et relire la cuisine et la baignoire (deux cases, même pièce, tourner), chaque action (effet pendant, rien après, libre à la fin ; bain : sous le bord, « Sortir du bain », figer), règles des bagages (capacité 6 et 12, ordre de remplissage, sortir et remettre, dehors à 5 cm près, 40 au plus, laisser avec le contenu, relu à l'identique), migration 9 → 10 et nettoyage, coin des bagages (bouton, sac sur l'os spine_03, valise derrière elle, dehors avec elle), mettre et sortir dans Ma maison (conservation exacte, écrit d'un coup, sauvegarde abîmée sans doublon, panneau au doigt), sortir dehors (relu après relance, remis dans le sac) et ailleurs (rien ne sort), laisser à la maison et le magasin (même sac, annexe complète). Mis à jour : inventaire et défilement de Décorer (`test_jeu_libre`), magasin (`test_magasins` : bagages, schéma actuel). `./outils/tests.sh` : TOUT EST VERT (279 tests) ; `./outils/budget.sh` : BUDGET RESPECTÉ.
+- Captures relues : `build/captures/sac_*.png` (copiées dans les fichiers du projet, `jeu-3d/sac/`).
+- **Écarts** :
+  - le frigo ne s'ouvre pas (une glace à l'eau sort quand même) ;
+  - les objets sortis dans le village se traversent, comme les objets posés de Ma maison ;
+  - on ne sort rien ailleurs que dans Ma maison et le village ;
+  - les bagages ne se mettent pas l'un dans l'autre.
+- **Reste (iPad)** :
+  - l'avis de l'enfant (la valise qui suit, le panneau, le bain) ;
+  - les images/s sur la place avec sac, valise et trois compagnons.

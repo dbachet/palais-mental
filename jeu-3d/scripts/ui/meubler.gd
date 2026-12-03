@@ -15,6 +15,9 @@ extends CanvasLayer
 ## Deux pièces (demande de l'enfant) : la vue de haut et la grille sont celles de la pièce où elle
 ## est ; deux gros boutons « Pièce 1 » et « Pièce 2 », en haut à gauche, passent à l'autre pièce
 ## sans marcher (la caméra glisse doucement au-dessus du mur).
+## Lot « Sac à dos, valise, cuisine et salle de bain » : les vignettes sont rangées par catégories
+## (CatalogueDeco.CATEGORIES : salon, chambre, cuisine, salle de bain, petits objets, gourmandises),
+## une rangée de six onglets à images sous le temps ; le nom de la catégorie est écrit dessous.
 
 signal ferme
 
@@ -32,6 +35,10 @@ var selecteur: HBoxContainer
 var boutons_pieces: Array[Button] = []
 ## L'élément choisi dans le panneau (« offert:id »…), ou "".
 var choix := ""
+## La catégorie montrée (CatalogueDeco.CATEGORIES), et ses onglets : id -> Button.
+var categorie := "salon"
+var onglets := {}
+var _nom_categorie: Label
 var camera: Camera3D
 
 var _ouvert := false
@@ -72,6 +79,7 @@ func ouvrir(m: MaMaison, monde: Node3D, joueuse: Node3D = null, piece_ouverte :=
 	choix = ""
 	_doigt = {}
 	piece = clampi(piece_ouverte, 0, maison.nombre_pieces() - 1)
+	categorie = "chambre" if piece == 1 else "salon"
 	maison.afficher_grille(true, piece)
 	_camera_avant = get_viewport().get_camera_3d()
 	camera = Camera3D.new()
@@ -313,13 +321,26 @@ func _echelle() -> float:
 # Le panneau
 # ---------------------------------------------------------------------------------------
 
-## Choisit un élément de l'inventaire (une vignette).
+## Choisit un élément de l'inventaire (une vignette) ; son onglet s'ouvre s'il ne l'était pas.
 func choisir(cle: String) -> void:
 	if maison.disponibles(cle) <= 0:
 		return
 	choix = "" if choix == cle else cle
+	categorie = CatalogueDeco.categorie(cle)
 	_remplir()
 	_mettre_a_jour_consigne()
+
+
+## Montre la catégorie `id` (un onglet) ; le choix en cours est gardé.
+func montrer_categorie(id: String) -> void:
+	if not CatalogueDeco.CATEGORIES.has(id):
+		return
+	if id != categorie:
+		Sons.jouer("bouton")
+	categorie = id
+	if defilement_tactile:
+		(defilement_tactile.get_parent() as ScrollContainer).scroll_vertical = 0
+	_remplir()
 
 
 func _construire() -> void:
@@ -365,10 +386,36 @@ func _construire() -> void:
 	_temps.name = "Temps"
 	_temps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	colonne.add_child(_temps)
-	_consigne = StyleJeu.texte("", 28)
+	# Les onglets des catégories : une image chacun (rien à lire), l'actif bordé de rose vif.
+	var rangee := HBoxContainer.new()
+	rangee.name = "Onglets"
+	rangee.add_theme_constant_override("separation", 6)
+	rangee.alignment = BoxContainer.ALIGNMENT_CENTER
+	colonne.add_child(rangee)
+	for id: String in CatalogueDeco.CATEGORIES:
+		var o := StyleJeu.bouton("", 20)
+		o.name = "Onglet_" + id
+		o.custom_minimum_size = Vector2(56, 60)
+		o.tooltip_text = CatalogueDeco.CATEGORIES[id]
+		o.icon = MaMaison.vignette("x:" + str(CatalogueDeco.ICONES_CATEGORIES[id]))
+		o.expand_icon = true
+		o.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		o.add_theme_constant_override("icon_max_width", 46)
+		for etat in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var sb := (o.get_theme_stylebox(etat) as StyleBoxFlat).duplicate() as StyleBoxFlat
+			sb.set_content_margin_all(4)
+			o.add_theme_stylebox_override(etat, sb)
+		o.pressed.connect(montrer_categorie.bind(id))
+		rangee.add_child(o)
+		onglets[id] = o
+	_nom_categorie = StyleJeu.texte("", 24, StyleJeu.TEXTE_DOUX)
+	_nom_categorie.name = "NomCategorie"
+	_nom_categorie.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	colonne.add_child(_nom_categorie)
+	_consigne = StyleJeu.texte("", 26)
 	_consigne.name = "Consigne"
 	_consigne.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_consigne.custom_minimum_size = Vector2(0, 118)
+	_consigne.custom_minimum_size = Vector2(0, 76)
 	_consigne.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	colonne.add_child(_consigne)
 	var defilement := ScrollContainer.new()
@@ -394,7 +441,8 @@ func _remplir() -> void:
 	for enfant in _grille_vignettes.get_children():
 		_grille_vignettes.remove_child(enfant)
 		enfant.queue_free()
-	var inventaire := maison.inventaire()
+	_mettre_a_jour_onglets()
+	var inventaire := maison.inventaire(categorie)
 	if inventaire.is_empty():
 		var vide := StyleJeu.texte("Rien à poser pour l'instant.", 28, StyleJeu.TEXTE_DOUX)
 		_grille_vignettes.add_child(vide)
@@ -436,6 +484,19 @@ func _vignette(e: Dictionary) -> Button:
 	return b
 
 
+func _mettre_a_jour_onglets() -> void:
+	_nom_categorie.text = str(CatalogueDeco.CATEGORIES.get(categorie, ""))
+	for id: String in onglets:
+		var o: Button = onglets[id]
+		var actif := id == categorie
+		for etat in ["normal", "hover", "pressed", "focus"]:
+			var sb := (o.get_theme_stylebox(etat) as StyleBoxFlat).duplicate() as StyleBoxFlat
+			sb.bg_color = StyleJeu.ROSE.lightened(0.45) if actif else StyleJeu.FOND
+			sb.border_color = StyleJeu.ROSE_VIF if actif else StyleJeu.ROSE
+			sb.set_border_width_all(5 if actif else 3)
+			o.add_theme_stylebox_override(etat, sb)
+
+
 func _mettre_a_jour_consigne() -> void:
 	if choix != "" and MaMaison.est_petit(choix):
 		_consigne.text = "Touche une case ou un meuble pour poser %s." % MaMaison.nom(choix)
@@ -456,8 +517,12 @@ func _mettre_a_jour_temps() -> void:
 		_temps.text = TempsJeu.texte()
 
 
-## La vignette de l'élément `cle` dans le panneau (tests), ou null.
+## La vignette de l'élément `cle` dans le panneau (tests, captures), ou null ; l'onglet de sa catégorie
+## s'ouvre d'abord.
 func vignette_de(cle: String) -> Button:
+	if _ouvert and CatalogueDeco.categorie(cle) != categorie:
+		categorie = CatalogueDeco.categorie(cle)
+		_remplir()
 	for b in _grille_vignettes.get_children():
 		if b is Button and b.get_meta("cle", "") == cle:
 			return b

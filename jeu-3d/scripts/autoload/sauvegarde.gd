@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 9 :
+## Schéma 10 :
 ##   {
-##     "schema": 9,
+##     "schema": 10,
 ##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
 ##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -54,6 +54,14 @@ extends Node
 ##         "pris": { "meuble:radio": 2, … } }         au Magasin de meubles pour Ma maison : clé de
 ##                                                    Décorer (« offert:id », « meuble:id », « objet:id »)
 ##                                                    -> exemplaires en plus (Reglages.MAGASIN_MAX_PAR_OBJET au plus)
+##     "bagages": {                                   lot « sac à dos et valise » (schéma 10, Bagages) :
+##         "possedes": ["sac_a_dos", "valise"],       les bagages qu'elle a pris une fois, ceux qu'elle
+##         "portes": ["sac_a_dos"],                   porte (les autres sont dans Ma maison), ce que
+##         "contenus": { "sac_a_dos": ["objet:pear"], contient chacun (clés de Décorer, dans l'ordre ;
+##                       "valise": [] },              6 et 12 au plus), et les objets sortis dans le
+##         "dehors": [{ "cle": "deco:mug", "lieu": 0, village (lieu 0) : clé, place (x, z) et angle
+##                      "position": [3.2, -1.5],     (radians). Un objet de Décorer est toujours à un
+##                      "angle": 1.57 }] }           seul endroit : posé, en réserve, dans un sac, dehors
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -79,6 +87,10 @@ extends Node
 ## vide (aucun compagnon débloqué) ; les étoiles gardées restent à elle. Rien d'autre ne change.
 ## Migration du schéma 8 (magasins, lot 8 de la feuille de route 2) : « magasin » est ajoutée, vide
 ## (rien de pris au magasin) ; rien d'autre ne change.
+## Migration du schéma 9 (sac à dos, valise, cuisine et salle de bain) : « bagages » est ajoutée, vide
+## (aucun bagage pris, rien dedans, rien dehors) ; rien d'autre ne change.
+## par_lot() : plusieurs changements écrits d'un seul coup (un objet qui passe de Ma maison à un sac
+## n'est jamais à moitié déplacé dans le fichier).
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
 ## les étoiles et le sac ; un seul fichier écrit d'un coup ne peut pas être à moitié à jour.
 
@@ -89,8 +101,10 @@ signal rechargee
 signal tenue_changee
 ## Émis quand les compagnons changent (débloqués, choisis, couleur, nom) : la suite se refait.
 signal compagnons_changes
+## Émis quand les bagages changent (pris, laissés, remplis, vidés ; objets dehors).
+signal bagages_changes
 
-const SCHEMA := 9
+const SCHEMA := 10
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -112,6 +126,9 @@ var origine := "neuf"
 var schema_lu := 0
 ## Tests : coupe l'écriture après le fichier temporaire (simule une coupure de courant).
 var couper_avant_renommage := false
+## par_lot() : l'écriture attend la fin du lot (profondeur, et une écriture demandée entre-temps).
+var _lot := 0
+var _a_ecrire := false
 
 
 func _ready() -> void:
@@ -130,7 +147,8 @@ static func vide() -> Dictionary:
 			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
 			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0},
 			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}},
-			"magasin": {"pris": {}}}
+			"magasin": {"pris": {}},
+			"bagages": {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []}}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -231,6 +249,8 @@ func _adopter(lu: Dictionary) -> void:
 	donnees["compagnons"] = compagnons_propres(lu.get("compagnons"))
 	# Schéma 9 (lot 8) : ce qui a été pris au Magasin de meubles (absent avant : rien).
 	donnees["magasin"] = magasin_propre(lu.get("magasin"))
+	# Schéma 10 : les bagages (absents avant : aucun, rien dedans, rien dehors).
+	donnees["bagages"] = bagages_propres(lu.get("bagages"))
 	donnees["schema"] = SCHEMA
 
 
@@ -265,6 +285,41 @@ static func compagnons_propres(brut: Variant) -> Dictionary:
 		for e: String in v:
 			propres[cle][e] = str(v[e])
 	return propres
+
+
+## Les bagages relus proprement : { possedes, portes (seulement parmi les possédés), contenus (pour
+## chaque bagage, des clés « genre:id », pas plus que sa capacité, Reglages.BAGAGES_CAPACITE), dehors
+## ([{ cle, lieu, position [x, z], angle }], Reglages.BAGAGES_DEHORS_MAX au plus) }. Une entrée mal
+## formée est oubliée. Les règles sont dans Bagages (scripts/jeu/bagages.gd).
+static func bagages_propres(brut: Variant) -> Dictionary:
+	var d := _dico(brut)
+	var ids: Array = Reglages.BAGAGES_CAPACITE.keys()
+	var r := {"possedes": [], "portes": [], "contenus": {}, "dehors": []}
+	for cle in ["possedes", "portes"]:
+		var liste: Array = d.get(cle) if d.get(cle) is Array else []
+		for id in liste:
+			if ids.has(str(id)) and not r[cle].has(str(id)) and (cle == "possedes" or r["possedes"].has(str(id))):
+				r[cle].append(str(id))
+	var contenus := _dico(d.get("contenus"))
+	for id: String in ids:
+		var liste: Array = contenus.get(id) if contenus.get(id) is Array else []
+		var propre: Array = []
+		for cle in liste:
+			if cle is String and (cle as String).contains(":") and propre.size() < int(Reglages.BAGAGES_CAPACITE[id]):
+				propre.append(cle)
+		r["contenus"][id] = propre
+	var dehors_bruts: Array = d.get("dehors") if d.get("dehors") is Array else []
+	for o in dehors_bruts:
+		if not o is Dictionary or not o.get("cle") is String or not (o["cle"] as String).contains(":"):
+			continue
+		var p: Variant = o.get("position")
+		if not p is Array or (p as Array).size() != 2 or r["dehors"].size() >= Reglages.BAGAGES_DEHORS_MAX:
+			continue
+		# Au millimètre (et au millième de radian) : relu du fichier, c'est exactement la même chose.
+		r["dehors"].append({"cle": o["cle"], "lieu": int(o.get("lieu", 0)),
+				"position": [snappedf(float(p[0]), 0.001), snappedf(float(p[1]), 0.001)],
+				"angle": snappedf(float(o.get("angle", 0.0)), 0.001)})
+	return r
 
 
 ## La progression des listes, relue proprement (types JSON -> entiers et booléens).
@@ -305,7 +360,11 @@ static func placements_propres(bruts: Variant) -> Array:
 
 
 ## Écrit le fichier (temporaire, copies tournantes, renommage). Vrai si tout s'est bien passé.
+## Pendant un lot (par_lot()), l'écriture attend la fin du lot.
 func enregistrer() -> bool:
+	if _lot > 0:
+		_a_ecrire = true
+		return true
 	var octets := JSON.stringify(donnees, "\t").to_utf8_buffer()
 	var temporaire := chemin + ".tmp"
 	DirAccess.make_dir_recursive_absolute(chemin.get_base_dir())
@@ -326,6 +385,17 @@ func enregistrer() -> bool:
 	if not ok:
 		push_warning("Sauvegarde : écriture impossible (%s)" % chemin)
 	return ok
+
+
+## Fait `f` (plusieurs changements) puis écrit le fichier une seule fois : tout ou rien sur le disque.
+func par_lot(f: Callable) -> Variant:
+	_lot += 1
+	var r: Variant = f.call()
+	_lot -= 1
+	if _lot == 0 and _a_ecrire:
+		_a_ecrire = false
+		enregistrer()
+	return r
 
 
 # --- Étoiles -----------------------------------------------------------------------
@@ -366,6 +436,20 @@ func garder_compagnons(c: Dictionary) -> void:
 	donnees["compagnons"] = compagnons_propres(c)
 	enregistrer()
 	compagnons_changes.emit()
+
+
+# --- Bagages (sac à dos et valise) -----------------------------------------------------------
+
+## Les bagages tels qu'enregistrés (copie) ; les règles sont dans Bagages.
+func bagages() -> Dictionary:
+	return donnees["bagages"].duplicate(true)
+
+
+## Garde les bagages (écrit tout de suite, sauf pendant un lot).
+func garder_bagages(b: Dictionary) -> void:
+	donnees["bagages"] = bagages_propres(b)
+	enregistrer()
+	bagages_changes.emit()
 
 
 # --- Ma maison et temps de jeu (étape 7) --------------------------------------------------

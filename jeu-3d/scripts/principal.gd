@@ -87,6 +87,15 @@ extends Node3D
 ## au-dessus du gros bouton en propose une autre ; « S'asseoir » sur la bûche ou le banc du belvédère,
 ## « Dormir près du feu » dans le sac de couchage (la nuit vient, puis le matin) ; les animaux de la
 ## montagne se caressent comme ceux du village. Le bouton « Nuit » y règle la nuit de la montagne.
+##
+## Le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain », demande de l'enfant) :
+## elle les prend dans Ma maison (le coin des bagages, gros bouton « Prendre le sac à dos ») ou au Magasin
+## de meubles ; le sac est sur son dos, la valise roule derrière elle (SuiteBagages). Près d'un petit
+## objet de Ma maison, ou d'un objet sorti dans le village, le bouton au-dessus du gros bouton propose
+## « Mettre dans le sac » (ou « … la valise » quand le sac est plein). « Mon sac » (en haut à gauche, quand
+## elle porte un bagage) ouvre PanneauSac : toucher un objet, puis « Sortir » (dans Ma maison, posé devant
+## elle ; dans le village, par terre devant elle, et il y reste ; ailleurs, on ne sort rien) ; « Laisser à
+## la maison » range un bagage dans son coin (seulement dans Ma maison). Règles : Bagages.
 
 signal lieu_change(numero: int)
 
@@ -173,6 +182,15 @@ var montagne: Montagne
 var bouton_feu: Button
 var bouton_maillot: Button
 var en_maillot := false
+## Lot « Sac à dos… » : les bagages portés (SuiteBagages), les objets sortis dans le village
+## (ObjetsDehors), « Mettre dans le sac » (au-dessus du gros bouton), « Mon sac » et son panneau.
+var bagages: SuiteBagages
+var objets_dehors: ObjetsDehors
+var bouton_mettre: Button
+var bouton_sac: Button
+var panneau_sac: PanneauSac
+## Ce que « Mettre dans le sac » mettrait : { lieu « maison » ou « dehors », indice ou position… } ou {}.
+var _a_mettre := {}
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
@@ -216,6 +234,12 @@ func _ready() -> void:
 	compagnons.name = "Compagnons"
 	add_child(compagnons)
 	compagnons.suivre(joueuse, camera.camera)
+	bagages = SuiteBagages.new()
+	bagages.name = "Bagages"
+	add_child(bagages)
+	bagages.suivre(joueuse)
+	objets_dehors = ObjetsDehors.creer(village)
+	village.add_child(objets_dehors)
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
@@ -365,6 +389,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		compagnons.ma_maison = ma_maison
 		actions_maison = ActionsMaison.creer(ma_maison, joueuse)
 		interieur.add_child(actions_maison)
+		bagages.entrer_maison(ma_maison)
 	else:
 		actions_maison = ActionsMaison.creer_maison(interieur, joueuse)
 		if actions_maison:
@@ -433,6 +458,7 @@ func sortir(vers_place := false) -> void:
 	coffre = null
 	ma_maison = null
 	compagnons.ma_maison = null
+	bagages.entrer_maison(null)
 	actions_maison = null
 	magasin = null
 	_atelier_seul = false
@@ -473,6 +499,8 @@ func _placer(point: Vector3, angle: float) -> void:
 		camera.placer_immediatement()
 	if compagnons:
 		compagnons.replacer()
+	if bagages:
+		bagages.replacer()
 
 
 func _regler_camera(reglage: Dictionary) -> void:
@@ -507,6 +535,9 @@ func _process(_delta: float) -> void:
 	if interieur:
 		interieur.montrer_murs(interieur.to_local(joueuse.global_position))
 	_mettre_a_jour_boutons(false)
+	# « Mon sac » et « Mettre dans le sac » suivent aussi ce qui bouge sans changer la cible (un objet
+	# sorti dehors, un bagage pris).
+	_afficher_boutons_sac()
 
 
 ## La pièce de la maison où elle est (0 : la première ; 0 aussi dehors ou sur un seuil).
@@ -637,6 +668,13 @@ func cible_proche() -> Dictionary:
 		if not m.is_empty() and m["distance"] < distance:
 			cible = {"type": "monstre", "valeur": m["indice"], "texte": m["texte"]}
 			distance = m["distance"]
+	# Lot « Sac à dos… » : le coin des bagages de Ma maison (« Prendre le sac à dos », « Prendre la valise »).
+	if ma_maison and bagages and not (actions and actions.en_cours()):
+		# Il passe avant la plante et le miroir d'à côté (le coin est entre eux).
+		var g := bagages.cible_proche(joueuse.global_position)
+		if not g.is_empty() and float(g["distance"]) - SuiteBagages.PRIORITE_COIN < distance:
+			cible = {"type": "bagage", "valeur": g["id"], "texte": g["texte"]}
+			distance = float(g["distance"]) - SuiteBagages.PRIORITE_COIN
 	if interieur and interieur.miroir != Vector3.INF:
 		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
 		if d < DISTANCE_MIROIR and d < distance:
@@ -669,7 +707,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon", "montagne":
+		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon", "montagne", "bagage":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
@@ -683,6 +721,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 	bouton_feu.visible = texte_feu != "" and not get_tree().paused
 	if texte_feu != "":
 		bouton_feu.text = texte_feu
+	_afficher_boutons_sac()
 	_afficher_temps()
 	_afficher_bouton_nuit()
 
@@ -719,6 +758,8 @@ func _action() -> void:
 			jouer_ballon(_cible["valeur"])
 		"montagne":
 			agir_montagne(_cible["valeur"])
+		"bagage":
+			prendre_bagage(_cible["valeur"])
 
 
 ## Lot 10 : « Plonger », « S'asseoir au bord », « Se lever » ou « Sortir de l'eau » à la piscine.
@@ -927,6 +968,8 @@ func figer(oui: bool) -> void:
 		bouton_feu.visible = false
 		bouton_decorer.visible = false
 		bouton_temps.visible = false
+		bouton_mettre.visible = false
+		bouton_sac.visible = false
 	else:
 		_mettre_a_jour_boutons(true)
 
@@ -1368,6 +1411,19 @@ func _creer_interface() -> void:
 	bouton_feu.pressed.connect(griller_guimauve)
 	bouton_feu.visible = false
 	interface.add_child(bouton_feu)
+	# Lot « Sac à dos… » : « Mettre dans le sac », à la même place (seulement quand aucun autre n'y est).
+	bouton_mettre = _gros_bouton("Mettre dans le sac", 30)
+	bouton_mettre.name = "BoutonMettre"
+	bouton_mettre.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bouton_mettre.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bouton_mettre.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_mettre.offset_left = -240
+	bouton_mettre.offset_right = 240
+	bouton_mettre.offset_bottom = -40 - 120 - 18
+	bouton_mettre.offset_top = -40 - 120 - 18 - 92
+	bouton_mettre.pressed.connect(mettre_dans_le_sac)
+	bouton_mettre.visible = false
+	interface.add_child(bouton_mettre)
 	bouton_sortir = _gros_bouton("Sortir", 34)
 	bouton_sortir.name = "BoutonSortir"
 	bouton_sortir.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -1483,6 +1539,19 @@ func _creer_interface() -> void:
 			panneau_temps.ouvrir("info"))
 	bouton_temps.visible = false
 	interface.add_child(bouton_temps)
+	# Lot « Sac à dos… » : « Mon sac », en haut à gauche (sous le temps de jeu dans Ma maison).
+	bouton_sac = _gros_bouton("Mon sac", 28)
+	bouton_sac.name = "BoutonSac"
+	bouton_sac.custom_minimum_size = Vector2(0, 76)
+	bouton_sac.pressed.connect(ouvrir_sac)
+	bouton_sac.visible = false
+	interface.add_child(bouton_sac)
+	panneau_sac = PanneauSac.new()
+	panneau_sac.name = "PanneauSac"
+	add_child(panneau_sac)
+	panneau_sac.sortir_demande.connect(sortir_du_sac)
+	panneau_sac.laisser_demande.connect(laisser_bagage)
+	panneau_sac.ferme.connect(func() -> void: figer(false))
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)
@@ -1547,3 +1616,215 @@ func _gros_bouton(texte: String, taille_police: int) -> Button:
 	for etat in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		bouton.add_theme_color_override(etat, Color(0.36, 0.22, 0.36))
 	return bouton
+
+
+# --- Le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») ---------------
+
+## Où l'on peut sortir un objet ici : « maison » (Ma maison), « dehors » (le village) ou "" (ailleurs).
+func lieu_pour_sortir() -> String:
+	if ma_maison:
+		return "maison"
+	if maison_actuelle == 0:
+		return "dehors"
+	return ""
+
+
+## Ce que « Mettre dans le sac » prendrait : le petit objet de Ma maison le plus proche (posé, ni
+## caché ni en train d'être utilisé), ou l'objet sorti dans le village le plus proche ; {} si rien, si
+## elle ne porte aucun bagage, ou si tout est plein.
+func objet_a_mettre() -> Dictionary:
+	if Bagages.pour_mettre() == "" or en_transition or joueuse.occupee:
+		return {}
+	var actions := actions_en_cours()
+	if actions and actions.en_cours():
+		return {}
+	if ma_maison:
+		var p := ma_maison.to_local(joueuse.global_position)
+		var meilleur := {}
+		for i in ma_maison.objets.size():
+			var o: Dictionary = ma_maison.objets[i]
+			if not MaMaison.est_petit(o["cle"]) or ma_maison.porte_par(i) >= 0 or ma_maison.caches.has(MaMaison.cle_cache(o)):
+				continue
+			var c := ma_maison.centre_case(o["case"])
+			var d := Vector2(c.x - p.x, c.z - p.z).length()
+			if d < ObjetsDehors.PORTEE and (meilleur.is_empty() or d < float(meilleur["distance"])):
+				meilleur = {"lieu": "maison", "indice": i, "cle": o["cle"], "distance": d}
+		return meilleur
+	if maison_actuelle == 0 and objets_dehors:
+		var g := objets_dehors.proche(joueuse.global_position)
+		if not g.is_empty():
+			g["lieu"] = "dehors"
+		return g
+	return {}
+
+
+func _afficher_boutons_sac() -> void:
+	var fige := get_tree().paused
+	bouton_sac.visible = Bagages.porte_un_bagage() and not fige and not en_transition
+	# Sous le temps de jeu dans Ma maison (il est en haut à gauche), sinon à sa place.
+	bouton_sac.position = Vector2(24, 24 + 72 + 16) if bouton_temps.visible else Vector2(24, 24)
+	var autre := bouton_tableau.visible or bouton_remettre.visible or bouton_maillot.visible or bouton_feu.visible
+	_a_mettre = {} if fige or autre else objet_a_mettre()
+	bouton_mettre.visible = not _a_mettre.is_empty()
+	if not _a_mettre.is_empty():
+		bouton_mettre.text = Bagages.DANS[Bagages.pour_mettre()]
+
+
+## « Prendre le sac à dos » / « Prendre la valise » (le coin des bagages de Ma maison).
+func prendre_bagage(id: String) -> bool:
+	var fait := bagages.prendre(id)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## « Mettre dans le sac » : l'objet proche (objet_a_mettre()) vole dans le sac à dos (ou la valise s'il
+## est plein). L'objet est mis dans le bagage et retiré de sa place en une seule écriture.
+func mettre_dans_le_sac() -> bool:
+	var a := objet_a_mettre()
+	var id := Bagages.pour_mettre()
+	if a.is_empty() or id == "":
+		return false
+	var cle := str(a["cle"])
+	var depart: Transform3D
+	var fait := false
+	if a["lieu"] == "maison":
+		var i: int = a["indice"]
+		var t := ma_maison.transformation_de(i)
+		var centre := Assembleur.boite_modele(MaMaison.chemin_modele(cle)).get_center()
+		depart = ma_maison.global_transform * Transform3D(t.basis, t * centre)
+		fait = Sauvegarde.par_lot(func() -> bool:
+			if not Bagages.mettre(id, cle):
+				return false
+			ma_maison.retirer(i)
+			return true)
+	else:
+		depart = a["transformation"]
+		fait = Sauvegarde.par_lot(func() -> bool:
+			if not Bagages.mettre(id, cle):
+				return false
+			Bagages.reprendre(Bagages.LIEU_VILLAGE, a["position"])
+			return true)
+	if fait:
+		var personnage := (joueuse.get_node_or_null("Modele") as ModelePersonnage)
+		if personnage and personnage.personnage and joueuse.is_on_floor():
+			personnage.personnage.jouer_action("interagir")
+		bagages.voler_vers_bagage(cle, depart, id)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## « Mon sac » : le panneau des bagages (le monde est figé).
+func ouvrir_sac() -> void:
+	if get_tree().paused or en_transition or not Bagages.porte_un_bagage():
+		return
+	figer(true)
+	panneau_sac.ouvrir(lieu_pour_sortir())
+
+
+## « Sortir » l'objet de rang `k` du bagage `id` (PanneauSac). Dans Ma maison, il est posé devant elle
+## (au sol, ou sur le meuble devant elle) ; dans le village, par terre devant elle. Le panneau se
+## ferme pour qu'elle le voie sortir ; s'il n'y a pas de place, un petit message, rien ne change.
+func sortir_du_sac(id: String, k: int) -> bool:
+	var contenu := Bagages.contenu(id)
+	if k < 0 or k >= contenu.size():
+		return false
+	var cle := str(contenu[k])
+	var devant := joueuse.global_basis.z
+	devant.y = 0.0
+	devant = devant.normalized() if devant.length() > 0.01 else Vector3.BACK
+	var lacet := atan2(-devant.x, -devant.z)
+	var arrivee: Transform3D
+	var cache := ""
+	match lieu_pour_sortir():
+		"maison":
+			var local_devant := ma_maison.global_basis.inverse() * devant
+			var c := ma_maison.case_pour_sortir(cle, ma_maison.to_local(joueuse.global_position), local_devant)
+			if c == Vector2i(-1, -1):
+				panneau_sac.dire("Pas de place ici : avance un peu, puis réessaie.")
+				return false
+			var angle := posmod(int(round(atan2(-local_devant.x, -local_devant.z) / (PI * 0.5))), 4)
+			var pose: bool = Sauvegarde.par_lot(func() -> bool:
+				var sortie := Bagages.retirer(id, k)
+				if sortie == "":
+					return false
+				if not ma_maison.poser(sortie, c, angle):
+					Bagages.remettre(id, k, sortie)
+					return false
+				return true)
+			if not pose:
+				panneau_sac.dire("Pas de place ici : avance un peu, puis réessaie.")
+				return false
+			var i := ma_maison.objets.size() - 1
+			cache = MaMaison.cle_cache(ma_maison.objets[i])
+			ma_maison.cacher(cache, true)
+			var t := ma_maison.transformation_de(i)
+			var centre := Assembleur.boite_modele(MaMaison.chemin_modele(cle)).get_center()
+			arrivee = ma_maison.global_transform * Transform3D(t.basis, t * centre)
+		"dehors":
+			var place := place_dehors(joueuse.global_position + devant * 0.6)
+			if place == Vector3.INF:
+				panneau_sac.dire("Pas de place ici : avance un peu, puis réessaie.")
+				return false
+			if Bagages.dehors_plein():
+				panneau_sac.dire("Il y a déjà beaucoup d'objets dehors : remets-en dans ton sac.")
+				return false
+			var local := village.to_local(place)
+			var pose: bool = Sauvegarde.par_lot(func() -> bool:
+				var sortie := Bagages.retirer(id, k)
+				if sortie == "":
+					return false
+				if not Bagages.deposer(sortie, Bagages.LIEU_VILLAGE, Vector2(local.x, local.z), lacet):
+					Bagages.remettre(id, k, sortie)
+					return false
+				return true)
+			if not pose:
+				return false
+			var t := ObjetsDehors.transformation(cle, Vector3(local.x, objets_dehors.sol(Vector2(local.x, local.z)), local.z), lacet)
+			var centre := Assembleur.boite_modele(MaMaison.chemin_modele(cle)).get_center()
+			arrivee = village.global_transform * Transform3D(t.basis, t * centre)
+		_:
+			panneau_sac.dire(PanneauSac.MESSAGE_AILLEURS)
+			return false
+	panneau_sac.fermer()
+	var maison := ma_maison
+	bagages.voler_hors_du_bagage(cle, id, arrivee, func() -> void:
+		if cache != "" and is_instance_valid(maison):
+			maison.cacher(cache, false))
+	return true
+
+
+## Une place libre par terre dans le village, près de `p` (monde) : dans le village, loin de son bord, et
+## rien de solide (mur, banc, arbre…) à moins de 20 cm ; Vector3.INF sinon. Essaie aussi un peu à côté.
+func place_dehors(p: Vector3) -> Vector3:
+	var forme := SphereShape3D.new()
+	forme.radius = 0.2
+	var requete := PhysicsShapeQueryParameters3D.new()
+	requete.shape = forme
+	requete.collision_mask = joueuse.collision_mask
+	requete.exclude = [joueuse.get_rid()]
+	var cote := joueuse.global_basis.x
+	for decalage: float in [0.0, 0.35, -0.35]:
+		var q := p + cote * decalage
+		var local := village.to_local(q)
+		if absf(local.x) > LIMITE_VILLAGE - 1.0 or absf(local.z) > LIMITE_VILLAGE - 1.0:
+			continue
+		var sol := village.hauteur_sol(Vector2(local.x, local.z))
+		if sol < -0.05:
+			continue  # pas dans la mare
+		requete.transform = Transform3D(Basis.IDENTITY, village.to_global(Vector3(local.x, sol + 0.26, local.z)))
+		if get_world_3d().direct_space_state.intersect_shape(requete, 1).is_empty():
+			return village.to_global(Vector3(local.x, sol, local.z))
+	return Vector3.INF
+
+
+## « Laisser à la maison » le bagage `id` (dans Ma maison) : il retourne dans son coin, avec ce qu'il
+## contient. Le panneau reste ouvert s'il porte encore un bagage.
+func laisser_bagage(id: String) -> bool:
+	if ma_maison == null or not Bagages.laisser(id):
+		return false
+	Sons.jouer("coffre")
+	if Bagages.porte_un_bagage():
+		panneau_sac.remplir()
+	else:
+		panneau_sac.fermer()
+	return true

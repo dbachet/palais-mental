@@ -173,12 +173,19 @@ func test_le_magasin_de_meubles_a_tout() -> void:
 	var m: Boutique = principal.magasin
 	verifier(m.genre == "meubles" and m.miroir == null, "magasin de meubles, sans miroir")
 	var vues := {}
+	var bagages_vus := 0
 	for a: Dictionary in m.articles:
 		var cle := str(a["cle"])
+		verifier(str(a["nom"]) != "" and str(a["nom"]) != cle, "« %s » a un nom (« %s »)" % [cle, a["nom"]])
+		# Lot « Sac à dos… » : le sac à dos et la valise y sont aussi (« Prendre le sac à dos »).
+		if cle.begins_with("bagage:"):
+			bagages_vus += 1
+			verifier(m.texte(m.articles.find(a)).begins_with("Prendre "), "« %s » : bouton « Prendre … »" % cle)
+			continue
 		verifier(not vues.has(cle), "« %s » une seule fois" % cle)
 		vues[cle] = true
-		verifier(str(a["nom"]) != "" and str(a["nom"]) != cle, "« %s » a un nom (« %s »)" % [cle, a["nom"]])
 		verifier(m.texte(m.articles.find(a)) == "Prendre", "« %s » : bouton « Prendre »" % cle)
+	verifier(bagages_vus == 2, "le sac à dos et la valise sont au magasin")
 	var cles := MaMaison.toutes_les_cles()
 	verifier(vues.size() == cles.size(), "autant d'articles que d'objets de Décorer (%d / %d)" % [vues.size(), cles.size()])
 	for cle in cles:
@@ -470,7 +477,7 @@ func test_le_miroir_ne_dessine_que_de_pres() -> void:
 
 
 func test_sauvegarde_schema_9() -> void:
-	verifier(SauvegardeScript.SCHEMA == 9, "schéma actuel : 9")
+	verifier(SauvegardeScript.SCHEMA >= 9, "schéma actuel : 9 ou plus (10 depuis les bagages)")
 	var chemin := _dossier + "schema8.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"schema": 8, "etoiles": 17, "sac": {"cupcake": 2},
@@ -481,12 +488,12 @@ func test_sauvegarde_schema_9() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(s.schema_lu == 8 and s.donnees["schema"] == 9, "schéma 8 lu, migré en 9")
+	verifier(s.schema_lu == 8 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 8 lu, migré au schéma actuel")
 	verifier(s.donnees["magasin"] == {"pris": {}}, "rien de pris au magasin au départ")
 	verifier(s.etoiles() == 17 and s.quantite("cupcake") == 2 and s.compagnons()["choisis"] == ["fee"], "le reste est gardé")
 	verifier(s.prendre_au_magasin("meuble:radio") and s.prendre_au_magasin("meuble:radio"), "prendre deux radios")
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 9 and int(lu["magasin"]["pris"]["meuble:radio"]) == 2, "écrit en schéma 9")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and int(lu["magasin"]["pris"]["meuble:radio"]) == 2, "écrit au schéma actuel")
 	s.utiliser(chemin)
 	verifier(s.pris_au_magasin("meuble:radio") == 2 and s.etoiles() == 17, "relu à l'identique, étoiles intactes")
 	# Des données abîmées : nettoyées.

@@ -168,6 +168,9 @@ func _ready() -> void:
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
+	if village.animaux:
+		village.animaux.joueuse = joueuse
+		village.animaux.camera = camera.camera
 	# 30 images/s quand le monde est figé et qu'on ne touche plus l'écran (PLAN §7).
 	var economie := EconomieImages.new()
 	economie.name = "EconomieImages"
@@ -405,6 +408,12 @@ func cible_proche() -> Dictionary:
 			distance = u["distance"]
 			if u["indice"] < 0:
 				return cible  # assise ou allongée : seulement « Se lever »
+	# Lot 6 : dehors, un animal tout près (« Caresser le chat », « Nourrir les canards »).
+	if maison_actuelle == 0 and village.animaux and not (actions and actions.en_cours()):
+		var a := village.animaux.cible_proche(joueuse.global_position)
+		if not a.is_empty() and a["distance"] < distance:
+			cible = {"type": "animal", "valeur": a["indice"], "texte": a["texte"]}
+			distance = a["distance"]
 	if interieur and interieur.miroir != Vector3.INF:
 		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
 		if d < DISTANCE_MIROIR and d < distance:
@@ -437,7 +446,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser":
+		"utiliser", "animal":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
@@ -462,6 +471,24 @@ func _action() -> void:
 		"utiliser":
 			if actions_en_cours():
 				actions_en_cours().utiliser(_cible["valeur"])
+		"animal":
+			caresser(_cible["valeur"])
+
+
+## Lot 6 : caresse (ou nourrit) l'animal `k` du village ; elle se tourne vers lui et tend la main.
+func caresser(k: int) -> bool:
+	if village.animaux == null or not village.animaux.caresser(k):
+		return false
+	var a: Animal = village.animaux.animaux[k]
+	var vers := a.global_position - joueuse.global_position
+	if Vector2(vers.x, vers.z).length() > 0.05 and joueuse.etat_eau != "nage":
+		var angle := atan2(vers.x, vers.z)
+		var t := create_tween()
+		t.tween_method(func(u: float) -> void: joueuse.rotation.y = lerp_angle(joueuse.rotation.y, angle, u), 0.0, 1.0, 0.25)
+		var modele := joueuse.get_node_or_null("Modele") as ModelePersonnage
+		if modele and modele.personnage and joueuse.is_on_floor():
+			modele.personnage.jouer_action("interagir")
+	return true
 
 
 # --- Apprendre : figer le monde, cartes --------------------------------------------------
@@ -705,6 +732,8 @@ func cibles_actives() -> Array:
 			for c: Dictionary in actions_en_cours().cibles():
 				c["position"] = village.global_transform * (c["position"] as Vector3)
 				cibles.append(c)
+		if village.animaux:
+			cibles.append_array(village.animaux.cibles())
 		return cibles
 	if decouvrir:
 		cibles = decouvrir.cibles()
@@ -772,6 +801,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				ouvrir_atelier()
 			"utiliser":
 				actions_en_cours().utiliser(choisie["indice"])
+			"animal":
+				caresser(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true

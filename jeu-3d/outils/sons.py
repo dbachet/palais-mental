@@ -315,6 +315,50 @@ def sons():
     p = poser(p, glisse([(0, 420), (0.07, 760)], 0.4), 0.13)
     s["plouf"] = finir(p, -26, 0.5, reverb=0.12)
 
+    # Animaux (lot 6) : des sons d'animaux très doux, jamais criards (on caresse souvent).
+    # Ronron (chat) : un petit « mrrp » qui monte, puis un ronronnement grave, feutré, qui pulse.
+    p = silence(1.0)
+    p = poser(p, glisse([(0, 240), (0.12, 330)], 0.5, forme="triangle", attaque=0.03), 0.0)
+    hasard = random.Random(71)
+    n = int(0.85 * FREQ)
+    souffle = passe_bas([hasard.gauss(0.0, 1.0) for _ in range(n)], 420, ordre=4)
+    crete = max(abs(v) for v in souffle) + 1e-9
+    ronron = []
+    for i in range(n):
+        t = i / FREQ
+        pulse = 0.5 + 0.5 * math.sin(DEUX_PI * 24 * t)  # 24 battements par seconde
+        env = montee(i, int(0.08 * FREQ)) * min(1.0, (0.85 - t) / 0.25)
+        ronron.append(env * pulse * (0.55 * souffle[i] / crete + 0.45 * math.sin(DEUX_PI * 150 * t)))
+    p = poser(p, ronron, 0.12)
+    s["ronron"] = finir(p, -27, 1.0, reverb=0.08)
+
+    # Ouaf (chien) : un « wouf » rond et bas qui descend, feutré, puis un plus petit.
+    p = silence(0.6)
+    for debut, volume, f0 in ((0.0, 1.0, 360), (0.24, 0.6, 400)):
+        p = poser(p, glisse([(0, f0), (0.05, f0 * 1.08), (0.16, f0 * 0.62)], volume, forme="triangle", attaque=0.018), debut)
+        p = poser(p, bruit_feutre(0.12, 900, 0.25 * volume, graine=72, attaque=0.015, extinction=0.04), debut)
+    s["ouaf"] = finir(p, -26, 0.6, reverb=0.08)
+
+    # Coin (canard) : deux « couin » doux et nasillards (triangle filtré), qui descendent un peu.
+    p = silence(0.6)
+    for debut, f0 in ((0.0, 560), (0.2, 520)):
+        p = poser(p, glisse([(0, f0), (0.04, f0 * 1.05), (0.13, f0 * 0.86)], 0.8, forme="triangle", attaque=0.016), debut)
+        p = poser(p, glisse([(0, f0 * 2), (0.04, f0 * 2.1), (0.13, f0 * 1.72)], 0.18, attaque=0.02), debut)
+    s["coin"] = finir(p, -27, 0.6, reverb=0.1)
+
+    # Piou (poule, poussin) : deux petits « piou » qui montent (jamais au-dessus de mi 6).
+    p = silence(0.45)
+    p = poser(p, glisse([(0, 880), (0.09, 1250)], 0.7, attaque=0.016), 0.0)
+    p = poser(p, glisse([(0, 990), (0.08, 1300)], 0.5, attaque=0.016), 0.16)
+    s["piou"] = finir(p, -29, 0.45, reverb=0.12)
+
+    # Caresse (lapin, hérisson, écureuil) : un petit froissement feutré et deux notes de clochette douces.
+    p = silence(0.7)
+    p = poser(p, bruit_feutre(0.25, 1100, 0.18, graine=73, attaque=0.05, extinction=0.08), 0.0)
+    p = poser(p, note(MI5, 0.5, 0.55, DOUX, attaque=0.02, extinction=0.14), 0.04)
+    p = poser(p, note(SOL5, 0.5, 0.45, CLOCHETTE, attaque=0.02), 0.16)
+    s["caresse"] = finir(p, -27, 0.7)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

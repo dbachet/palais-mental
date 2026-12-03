@@ -84,6 +84,13 @@ extends SceneTree
 ##   joie=1                              les compagnons se réjouissent (bonne réponse) juste avant la capture
 ##   entree=0.3,1                       lot 5 : la joueuse avance comme avec le joystick (x, y) pendant
 ##                                       « images » images (avec lacet=0 : vers (x, 0, y) dans le monde)
+##   animal=chien                       lot 6 : la joueuse se place devant le premier chien du village (chien:1 :
+##                                       le deuxième), tournée vers lui, la caméra derrière elle ; au bord de la mare
+##                                       pour un canard. « recul=1.1 » : sa distance à l'animal (m) ; « cote=40 » : la
+##                                       caméra 40° sur le côté (0 : juste derrière elle)
+##   animaux=0                           cache les animaux (pour mesurer ce qu'ils coûtent)
+##   caresser=0.4                        …puis elle le caresse (ou nourrit les canards) et la capture est prise
+##                                       0,4 s après (cœurs, bond de joie)
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -102,7 +109,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"meublee2": "", "piece": "", "passage": "",
 		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": "",
 		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
-		"entree": ""}
+		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1"}
 
 
 func _initialize() -> void:
@@ -243,8 +250,19 @@ func _capturer() -> void:
 			espace.get_node("Calcul").get_child(0).get_child(1).text = "Combien font 7 × 8 ?"
 	if _options["maison"] != "":
 		_camera_maison(principal)
+	if _options["animaux"] == "0" and principal.village.animaux:
+		principal.village.animaux.visible = false
+		principal.village.animaux.process_mode = Node.PROCESS_MODE_DISABLED
+	if _options["animal"] != "":
+		await _pres_animal(principal)
 	for i in int(_options["images"]):
 		await process_frame
+	if _options["caresser"] != "":
+		var proche: Dictionary = principal.village.animaux.cible_proche(principal.joueuse.global_position)
+		if proche.is_empty() or not principal.caresser(proche["indice"]):
+			print("ÉCHEC : aucun animal à caresser")
+		for i in int(round(float(_options["caresser"]) * 60.0)):
+			await process_frame
 	if _options["saut"] != "":
 		var joueuse = principal.get_node("Joueuse")
 		joueuse.sauter()
@@ -271,6 +289,49 @@ func _capturer() -> void:
 	var erreur := image.save_png(chemin)
 	print("Capture : %s (%s)" % [chemin, error_string(erreur)])
 	quit(0 if erreur == OK else 1)
+
+
+## Lot 6 : la joueuse devant un animal (`animal=espèce[:rang]`), tournée vers lui, la caméra derrière elle.
+func _pres_animal(principal: Node) -> void:
+	var v: PackedStringArray = str(_options["animal"]).split(":")
+	var rang := int(v[1]) if v.size() > 1 else 0
+	var trouve: Node3D = null
+	for a in principal.village.animaux.animaux:
+		if a.espece == v[0]:
+			if rang == 0:
+				trouve = a
+				break
+			rang -= 1
+	if trouve == null:
+		print("ÉCHEC : pas d'animal « %s »" % _options["animal"])
+		return
+	var joueuse: Node3D = principal.get_node("Joueuse")
+	var pa: Vector2 = trouve.promeneur.position
+	var place: Vector2
+	if trouve.promeneur.milieu == "eau":
+		# Au bord de la mare, du côté du canard.
+		var mare = principal.village.mare
+		var c := Vector2(mare.global_position.x, mare.global_position.z)
+		var dir := (pa - c).normalized() if pa.distance_to(c) > 0.1 else Vector2(-1, 0)
+		place = c + dir * (mare.rayon + 0.55)
+	else:
+		var avant := Vector2(sin(trouve.promeneur.cap), cos(trouve.promeneur.cap))
+		place = pa + avant * float(_options["recul"])
+		var carte = principal.village.animaux.carte
+		if not carte.libre(place):
+			for k in 16:
+				var essai := pa + avant.rotated(k * TAU / 16.0) * float(_options["recul"])
+				if carte.libre(essai):
+					place = essai
+					break
+	joueuse.global_position = Vector3(place.x, 0.05, place.y)
+	joueuse.rotation.y = atan2(pa.x - place.x, pa.y - place.y)
+	joueuse.reset_physics_interpolation()
+	var camera: CameraSuivi = principal.get_node("CameraSuivi")
+	camera.placer_immediatement()
+	camera.recentrage_auto = false
+	camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+	await physics_frame
 
 
 ## Retour iPad (toits) : une caméra libre autour d'une maison, pour voir la jonction murs / toit.

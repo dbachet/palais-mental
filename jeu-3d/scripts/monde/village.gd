@@ -102,6 +102,8 @@ var _mare_centre := Vector2.ZERO
 var _mare_rayon := 0.0
 ## La mare (ZoneEau), si village.cfg en a une.
 var mare: ZoneEau
+## Les animaux qui se promènent (lot 6), si village.cfg en a (section « animaux »).
+var animaux: AnimauxVillage
 
 
 func _ready() -> void:
@@ -131,6 +133,7 @@ func _ready() -> void:
 	_construire_objets_de_ville()
 	_construire_murs_invisibles()
 	_finir()
+	_construire_animaux()
 	# Les listes des maisons 1 à 5 (autoload Listes) : tout de suite, puis à chaque mise à jour.
 	appliquer_listes()
 	Listes.listes_pretes.connect(appliquer_listes)
@@ -158,6 +161,36 @@ func maison(numero: int) -> MaisonExterieure:
 		if m.numero == numero:
 			return m
 	return null
+
+
+## Hauteur du sol (m) en `p` (x, z) : la place et les chemins sont de fines couches au-dessus du pré,
+## la mare est creusée (les animaux s'y posent sans s'enfoncer ni flotter).
+func hauteur_sol(p: Vector2) -> float:
+	if _mare_rayon > 0.0 and p.distance_to(_mare_centre) < _mare_rayon + MARE["rive"]:
+		return sol_mare(p.distance_to(_mare_centre), _mare_rayon)
+	var r := p.length()
+	if r < _rayon_place + 0.35:
+		if r < 3.7:
+			return 0.034
+		if r < 4.3:
+			return 0.03
+		return 0.026 if r < _rayon_place else 0.018
+	for trace: Array in _traces:
+		for i in trace.size() - 1:
+			var proche := Geometry2D.get_closest_point_to_segment(p, trace[i], trace[i + 1])
+			if p.distance_to(proche) < _largeur_chemin * 0.5:
+				return 0.022
+	return 0.0
+
+
+## Les animaux (lot 6, demande de l'enfant), après tout le décor (ils évitent ses obstacles).
+func _construire_animaux() -> void:
+	if not _cfg.has_section("animaux"):
+		return
+	animaux = AnimauxVillage.new()
+	animaux.name = "Animaux"
+	add_child(animaux)
+	animaux.construire(self, _cfg.get_value("animaux", "liste", []))
 
 
 # --- Ciel, sol, place, chemins --------------------------------------------------

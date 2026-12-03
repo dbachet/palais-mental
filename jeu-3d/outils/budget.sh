@@ -10,7 +10,11 @@
 #   (sans ombre portée : une seule passe ; différence entre la même vue avec et sans eux), et les
 #   vues de la place et de Ma maison meublée avec elle et ses trois compagnons, dans les mêmes
 #   limites que sans eux (250 / 150 appels) ;
-#   la mare (lot 5) : elle y nage avec ses trois compagnons, dans les limites du dehors.
+#   la mare (lot 5) : elle y nage avec ses trois compagnons, dans les limites du dehors ;
+#   les animaux du village (lot 6) : le village avec ses 13 animaux et trois compagnons, de près
+#   d'un animal, à la mare avec les canards et leurs miettes, dans les limites du dehors ; et tous
+#   les animaux seuls (même vue de haut avec et sans eux) : 60 appels de dessin et 60 000 primitives
+#   au plus.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -143,6 +147,38 @@ mesurer_compagnons trois_compagnons interface=0 distance=3
 mesurer mare_nage 250 300000 pos=21,-20.6 rot=200 lacet=20 compagnons=fee,lapin,dragon images=120
 mesurer mare_de_haut 250 300000 pos=21,-20.6 rot=200 lacet=20 distance=12 tangage=-45 compagnons=mouton,licorne,lapin images=120
 mesurer mare_plouf 250 300000 pos=21,-20.6 rot=200 lacet=20 compagnons=fee,lapin,dragon images=120 saut=0.12
+
+# Lot 6 : les animaux du village (faits par code). Le village vu de haut (tous les animaux, presque tous
+# en copie lointaine), sur la place avec trois compagnons, tout près du chien et d'un chat, à la mare
+# avec les canards (miettes), et les animaux seuls (même vue avec et sans eux).
+mesurer village_animaux_de_haut 250 300000 pos=0,8 distance=24 tangage=-50 compagnons=fee,lapin,dragon images=120
+mesurer place_animaux_compagnons 250 300000 compagnons=mouton,licorne,lapin images=200 lacet=30
+mesurer pres_du_chien 250 300000 animal=chien compagnons=mouton,licorne,lapin images=60
+mesurer pres_du_chat 250 300000 animal=chat:1 compagnons=fee,lapin,dragon caresser=0.4 images=60
+mesurer canards_miettes 250 300000 animal=canard compagnons=fee,lapin,dragon images=200 caresser=0.6
+mesurer_animaux() { # nom options...
+	local nom="$1"
+	shift
+	local avec sans
+	avec=$(./outils/capture.sh sortie="$DOSSIER/animaux_avec.png" "$@" 2>&1 | grep "^Mesure" || true)
+	sans=$(./outils/capture.sh sortie="$DOSSIER/animaux_sans.png" animaux=0 "$@" 2>&1 | grep "^Mesure" || true)
+	if [ -z "$avec" ] || [ -z "$sans" ]; then
+		echo "ÉCHEC : pas de mesure pour les animaux" | tee -a "$TABLEAU"
+		echecs=$((echecs + 1))
+		return
+	fi
+	local appels prims
+	appels=$(( $(echo "$avec" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') - $(echo "$sans" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') ))
+	prims=$(( $(echo "$avec" | sed -E 's/.* ([0-9]+) primitives.*/\1/') - $(echo "$sans" | sed -E 's/.* ([0-9]+) primitives.*/\1/') ))
+	local etat="ok"
+	if [ "$appels" -gt 60 ] || [ "$prims" -gt 60000 ]; then
+		etat="TROP"
+		echecs=$((echecs + 1))
+	fi
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 60 "$prims" 60000 "$etat" | tee -a "$TABLEAU"
+}
+mesurer_animaux animaux_seuls pos=0,8 distance=24 tangage=-50 interface=0 images=120
+mesurer_animaux animaux_seuls_place interface=0 images=200 lacet=30
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

@@ -3,7 +3,9 @@ extends Node3D
 ## La vendeuse d'un magasin (lot 8 de la feuille de route 2) : le personnage du jeu (PersonnageQuaternius)
 ## avec une autre tenue, une autre coiffure et d'autres couleurs, qui respire (animation Idle) derrière
 ## son comptoir. Quand la joueuse approche la première fois, elle fait un petit signe de la main et dit
-## une phrase douce : une bulle au-dessus de sa tête (toujours) et la voix du jeu (Voix, en français).
+## une phrase douce : une bulle au-dessus de sa tête (toujours ; BulleEcran, toujours entière à
+## l'écran) et la voix du jeu (Voix, en français). Elle se tient sur une marche derrière son comptoir
+## (Boutique) : on voit son visage, ses épaules et son signe de la main.
 ## Elle parle aussi quand on prend ou qu'on garde quelque chose (parler()). Jamais de prix.
 
 ## Distance (m) à laquelle elle dit bonjour, et durée (s) de la bulle.
@@ -11,9 +13,11 @@ const DISTANCE_BONJOUR := 3.0
 const DUREE_BULLE := 3.5
 ## Rayon de sa collision (cylindre) : on ne la traverse pas.
 const RAYON := 0.3
+## Hauteur (m, au-dessus de ses pieds) du point où se pose sa bulle : juste au-dessus de sa tête.
+const HAUTEUR_BULLE := 1.1
 
 var personnage: PersonnageQuaternius
-var bulle: Label3D
+var bulle: BulleEcran
 ## Qui elle accueille (la joueuse).
 var joueuse: Node3D
 var bonjour := ""
@@ -40,21 +44,8 @@ static func creer(tenue: Dictionary, phrase_bonjour: String) -> Vendeuse:
 		GardeRobe.appliquer(p, t)
 	else:
 		p.free()
-	v.bulle = Label3D.new()
-	v.bulle.name = "Bulle"
-	v.bulle.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	v.bulle.font_size = 40
-	v.bulle.pixel_size = 0.0045
-	v.bulle.modulate = Color(0.36, 0.22, 0.36)
-	v.bulle.outline_modulate = Color(1.0, 0.98, 0.95)
-	v.bulle.outline_size = 24
-	v.bulle.width = 400.0
-	v.bulle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.bulle.position = Vector3(0, 1.45, 0)
-	v.bulle.no_depth_test = true
-	v.bulle.render_priority = 2
-	v.bulle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	v.bulle.visible = false
+	# La bulle est dessinée à l'écran (BulleEcran) : elle passe à la ligne et ne sort jamais de l'écran.
+	v.bulle = BulleEcran.creer(v, HAUTEUR_BULLE)
 	v.add_child(v.bulle)
 	var corps := StaticBody3D.new()
 	corps.name = "Collision"

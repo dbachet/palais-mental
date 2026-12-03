@@ -103,6 +103,7 @@ extends SceneTree
 ##                                       ou son rang), tournée vers lui, la caméra derrière elle (« cote » degrés)
 ##   essayer=fete                       …essaie cette tenue (« Essayer »), capture « apres » s plus tard
 ##   miroir=1                           …la joueuse devant le miroir, tournée vers lui, la caméra derrière elle
+##   vendeuse=1                         …la joueuse à 2,3 m devant la vendeuse, tournée vers elle, la caméra derrière elle
 ##   garder=1                           …puis « Garder »
 ##   prendre=1                          …« Prendre » l'article devant elle (le gros bouton), capture « apres » s plus tard
 ##   aire=balancoire:0                  lot 9 : la joueuse devant ce jeu de l'aire (balancoire:0, balancoire:1, toboggan,
@@ -143,7 +144,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
 		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
-		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0",
+		"magasin": "", "article": "", "essayer": "", "miroir": "0", "vendeuse": "0", "garder": "0", "prendre": "0",
 		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1", "piscine": "", "maillot": "0",
 		"montagne": ""}
 
@@ -409,6 +410,10 @@ func _magasin(principal: Node) -> void:
 		var devant: Vector3 = a.get("devant", vers_porte.normalized())
 		cible = c
 		joueuse.global_position = c + devant * (float(a["rayon"]) + 0.55) + Vector3(0, 0.05, 0)
+	elif _options["vendeuse"] == "1" and m.vendeuse:
+		cible = m.vendeuse.global_position
+		cible.y = 0.0
+		joueuse.global_position = cible + m.vendeuse.global_basis.z * 2.3 + Vector3(0, 0.05, 0)
 	elif _options["miroir"] == "1" and m.miroir:
 		cible = m.miroir.global_position
 		joueuse.global_position = cible + m.miroir.global_basis.z * 1.0 + Vector3(0, 0.05, 0)

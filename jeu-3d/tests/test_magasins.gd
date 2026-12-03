@@ -1,7 +1,8 @@
 extends "res://tests/cas_de_test.gd"
 ## Lot 8 de la feuille de route 2 : les magasins (Boutique d'habits, maison 7 ; Magasin de meubles,
 ## maison 8). Entrer et sortir, essayer et garder une tenue devant le miroir, prendre un meuble pour
-## Ma maison, la vendeuse, rien à payer, la sauvegarde (schéma 9).
+## Ma maison, la vendeuse (visible derrière son comptoir, sa bulle toujours à l'écran), rien à payer,
+## la sauvegarde (schéma 9).
 ## La Sauvegarde est redirigée vers user://tests_magasins/… ; l'horloge de TempsJeu est fixée.
 
 const SauvegardeScript := preload("res://scripts/autoload/sauvegarde.gd")
@@ -357,6 +358,91 @@ func test_la_vendeuse() -> void:
 		await principal.sortir()
 	_sans_argent("C'est dans ta maison ! (tu en as 3)", "message")
 	_sans_argent("Tu la gardes ! Elle est à toi.", "message")
+	principal.free()
+	_remettre()
+
+
+## La vendeuse se voit de la boutique : sur sa marche, visage et épaules au-dessus du comptoir, tournée
+## vers la pièce ; rien du décor contre les mannequins, qui ont une tête de mannequin (un œuf lisse).
+func test_la_vendeuse_se_voit_et_rien_ne_gene() -> void:
+	_rediriger()
+	var principal: Node = await _principal()
+	for n in [7, 8]:
+		await principal.entrer(n)
+		var m: Boutique = principal.magasin
+		var interieur: Interieur = principal.interieur
+		var v := m.vendeuse
+		var dessus := 0.0
+		for meuble: Dictionary in interieur.meubles:
+			if str(meuble["id"]).begins_with("comptoir"):
+				var boite: AABB = interieur.global_transform * (meuble["boite"] as AABB)
+				dessus = maxf(dessus, boite.end.y)
+				# Elle est derrière le comptoir, pas dedans.
+				var pv := Vector2(v.global_position.x, v.global_position.z)
+				var dedans := pv.x > boite.position.x + 0.02 and pv.x < boite.end.x - 0.02 and pv.y > boite.position.z + 0.02 and pv.y < boite.end.z - 0.02
+				verifier(not dedans, "magasin %d : la vendeuse n'est pas dans « %s »" % [n, meuble["id"]])
+		verifier(dessus > 0.3, "magasin %d : un comptoir" % n)
+		# Le personnage fait environ 0,95 m : ses épaules sont vers 0,6 m au-dessus de ses pieds.
+		var epaules := v.global_position.y + 0.6
+		verifier(epaules > dessus + 0.15, "magasin %d : ses épaules dépassent du comptoir (%.2f m, comptoir %.2f m)" % [n, epaules, dessus])
+		var vers_piece := interieur.global_position - v.global_position
+		vers_piece.y = 0.0
+		verifier(v.global_basis.z.normalized().dot(vers_piece.normalized()) > 0.6, "magasin %d : elle regarde la pièce" % n)
+		if n == 8:
+			var support: AABB = interieur.bonbonniere["support"]
+			verifier_proche(float(interieur.bonbonniere["position"].y), support.end.y, 0.04, "la bonbonnière est posée sur le comptoir")
+		for a: Dictionary in m.articles:
+			if not a.has("noeud"):
+				continue
+			var c: Vector3 = m.to_global(a["position"])
+			for meuble: Dictionary in interieur.meubles:
+				var boite: AABB = interieur.global_transform * (meuble["boite"] as AABB)
+				if boite.size.y < 0.1:
+					continue  # un tapis
+				var px := clampf(c.x, boite.position.x, boite.end.x)
+				var pz := clampf(c.z, boite.position.z, boite.end.z)
+				var d := Vector2(c.x, c.z).distance_to(Vector2(px, pz))
+				verifier(d > float(a["rayon"]) + 0.5, "« %s » loin du mannequin « %s » (%.2f m)" % [meuble["id"], a["cle"], d])
+			var support: Node3D = a["noeud"]
+			verifier(support.get_children().any(func(e: Node) -> bool: return e is MeshInstance3D and (e as MeshInstance3D).mesh is SphereMesh),
+					"« %s » : une tête de mannequin" % a["cle"])
+		await principal.sortir()
+	principal.free()
+	_remettre()
+
+
+## La bulle de la vendeuse passe à la ligne et reste entière à l'écran, même pour une longue phrase,
+## même quand elle est au bord de l'image ou derrière la caméra.
+func test_la_bulle_reste_a_l_ecran() -> void:
+	_rediriger()
+	var principal: Node = await _principal()
+	await principal.entrer(7)
+	var m: Boutique = principal.magasin
+	var v := m.vendeuse
+	var camera: CameraSuivi = principal.camera
+	var j: Joueuse = principal.joueuse
+	j.global_position = v.global_position + v.global_basis.z * 2.3
+	j.global_position.y = 0.05
+	j.reset_physics_interpolation()
+	var longue := "Bonjour ! Essaie tout ce que tu veux, prends ton temps, regarde-toi dans le miroir magique et garde ce qui te plaît le plus."
+	var ecran := principal.get_viewport().get_visible_rect()
+	var dedans := ecran.grow(-BulleEcran.MARGE + 0.5)
+	# Derrière elle, puis vers la vendeuse au bord droit, au bord gauche, et dos à elle.
+	for ecart in [0.0, 35.0, -35.0, 180.0]:
+		var vers := v.global_position - j.global_position
+		camera.lacet = atan2(vers.x, vers.z) + PI + deg_to_rad(ecart)
+		camera.placer_immediatement()
+		v.parler(longue)
+		await _attendre(2)
+		var r := v.bulle.rect()
+		verifier(v.bulle.visible and r.size.x > 100.0, "bulle visible (écart %d°)" % ecart)
+		verifier(dedans.encloses(r), "bulle entière à l'écran (écart %d°) : %s dans %s" % [ecart, r, ecran])
+		verifier(r.size.x <= BulleEcran.LARGEUR_MAX + 0.5 and r.size.y > 2.0 * BulleEcran.TAILLE_TEXTE, "le texte passe à la ligne (%s)" % r)
+	# Une phrase courte tient sur une ligne, dans une bulle à sa taille.
+	v.parler("Bon choix !")
+	await _attendre(2)
+	verifier(v.bulle.rect().size.x < BulleEcran.LARGEUR_MAX * 0.7 and dedans.encloses(v.bulle.rect()), "une petite bulle pour une phrase courte")
+	await principal.sortir()
 	principal.free()
 	_remettre()
 

@@ -12,7 +12,7 @@ extends Node3D
 ##   sur elle (coiffure, accessoires et maquillage gardés), elle tourne sur elle-même et la caméra passe
 ##   devant elle. Puis « Garder » (près du mannequin ou du miroir) la garde pour de bon (Sauvegarde,
 ##   comme l'atelier) ; « Remettre ma tenue » ou sortir du magasin sans garder remet la tenue gardée.
-##   Les mannequins sont le personnage du jeu habillé, la tête lisse et sans cheveux, cuit une fois en
+##   Les mannequins sont le personnage du jeu habillé, une tête d'œuf lisse sur un cou, cuit une fois en
 ##   maillages fixes (MeshInstance3D.bake_mesh_from_current_skeleton_pose(), gardés pour les visites
 ##   suivantes) : aucun squelette ne tourne pour eux.
 ## - « meubles » (Magasin de meubles) : chaque meuble et chaque gourmandise de Décorer
@@ -50,6 +50,8 @@ const PROFONDEUR_MARCHE := 0.26
 const HAUT_SOCLE := 0.1
 const RAYON_SOCLE := 0.32
 const PLATRE := Color(0.98, 0.95, 0.92)
+## Largeur de la tête d'un mannequin, en part de la largeur de la tête du personnage.
+const TETE_MANNEQUIN := 0.52
 ## Durée (s) du petit message (« C'est dans ta maison ! »).
 const DUREE_MESSAGE := 2.4
 const COULEURS_ESTRADES := [Color(1.0, 0.86, 0.9), Color(0.86, 0.84, 1.0), Color(0.82, 0.95, 0.88), Color(1.0, 0.93, 0.78)]
@@ -59,6 +61,8 @@ const BOIS_FONCE := Color(0.82, 0.62, 0.48)
 ## Les mannequins cuits, gardés d'une visite à l'autre : id de tenue -> [[ArrayMesh, Transform3D, [Material]]].
 static var _mannequins := {}
 static var _platre: StandardMaterial3D
+static var _oeuf: SphereMesh
+static var _cou: CylinderMesh
 
 var interieur: Interieur
 ## « habits » ou « meubles ».
@@ -120,10 +124,10 @@ func _construire() -> void:
 		_portant(p)
 	for p: Dictionary in _cfg.get_value("magasin", "piles", []):
 		_piles(p)
+	_construire_vendeuse()
 	var mi := _decor.instance("Decor")
 	if mi:
 		add_child(mi)
-	_construire_vendeuse()
 	_construire_interface()
 
 
@@ -228,23 +232,58 @@ func _cuire(ids: Array[String]) -> void:
 		var platre := [p.materiau("peau"), p.materiau("mains")]
 		for n in p.squelette.get_children():
 			var mi := n as MeshInstance3D
-			if mi == null or not mi.visible or mi.mesh == null or mi.name == "Cheveux":
+			if mi == null or not mi.visible or mi.mesh == null or mi.name in ["Cheveux", "Accessoires"]:
 				continue
 			# Sans rendu (tests sans écran), la peau n'est pas liée au squelette : la forme de repos.
 			var cuit: Mesh = mi.mesh
 			if mi.get_skin_reference() != null and mi.get_skin_reference().get_skeleton().is_valid():
 				cuit = ArrayMesh.new()
 				mi.bake_mesh_from_current_skeleton_pose(cuit)
+			var place := atelier.global_transform.affine_inverse() * mi.global_transform
+			if mi.name == "Tete":
+				# Pas la grosse tête chibi : une tête de mannequin, un œuf lisse plus petit sur un cou.
+				morceaux.append_array(tete_mannequin(place * cuit.get_aabb()))
+				continue
 			var matieres: Array = []
 			for s in cuit.get_surface_count():
 				var m := mi.get_active_material(s)
 				# La tête lisse, les bras et les jambes : une matière de mannequin, sans visage.
 				matieres.append(matiere_platre() if (m in platre or mi.name == "Tete") else m)
 			# La place du morceau par rapport aux pieds du mannequin (échelle du personnage comprise).
-			morceaux.append([cuit, atelier.global_transform.affine_inverse() * mi.global_transform, matieres])
+			morceaux.append([cuit, place, matieres])
 		_mannequins[str(p.get_meta("tenue"))] = morceaux
 	remove_child(atelier)
 	atelier.free()
+
+
+## La tête d'un mannequin, à la place de la tête du personnage (`boite` : sa boîte, repère des pieds) :
+## un œuf de plâtre lisse, plus petit, posé sur un cou, sans visage ni cheveux. Deux morceaux
+## [maillage, place, [matière]] ; les maillages sont partagés par tous les mannequins.
+static func tete_mannequin(boite: AABB) -> Array:
+	if _oeuf == null:
+		_oeuf = SphereMesh.new()
+		_oeuf.radius = 0.5
+		_oeuf.height = 1.0
+		_oeuf.radial_segments = 20
+		_oeuf.rings = 10
+		_cou = CylinderMesh.new()
+		_cou.top_radius = 0.5
+		_cou.bottom_radius = 0.58
+		_cou.height = 1.0
+		_cou.radial_segments = 12
+		_cou.rings = 1
+		_cou.cap_top = false
+	var largeur := minf(boite.size.x, boite.size.z) * TETE_MANNEQUIN
+	var haut := largeur * 1.25
+	var centre := boite.get_center()
+	var bas := boite.position.y
+	var cou_haut := largeur * 0.3
+	var cou := Transform3D(Basis().scaled(Vector3(largeur * 0.36, cou_haut, largeur * 0.36)),
+			Vector3(centre.x, bas + cou_haut * 0.5 - 0.02, centre.z))
+	# L'œuf, un peu penché vers l'arrière comme une tête de vitrine.
+	var oeuf := Transform3D(Basis(Vector3.RIGHT, -0.12).scaled(Vector3(largeur, haut, largeur * 1.05)),
+			Vector3(centre.x, bas + cou_haut + haut * 0.5 - 0.03, centre.z))
+	return [[_cou, cou, [matiere_platre()]], [_oeuf, oeuf, [matiere_platre()]]]
 
 
 func _son(nom: String) -> void:
@@ -563,8 +602,21 @@ func _construire_vendeuse() -> void:
 	var d: Dictionary = _cfg.get_value("magasin", "vendeuse")
 	vendeuse = Vendeuse.creer(d.get("tenue", {}), str(phrases.get("bonjour", "Bonjour !")))
 	var p2: Vector2 = d.get("position", Vector2.ZERO)
-	vendeuse.position = Vector3(p2.x, 0, p2.y)
-	vendeuse.rotation.y = deg_to_rad(float(d.get("rotation", 0.0)))
+	var angle := deg_to_rad(float(d.get("rotation", 0.0)))
+	# Une marche derrière le comptoir : elle dépasse du comptoir (visage, épaules, signe de la main).
+	var haut := float(d.get("marche", 0.0))
+	if haut > 0.0:
+		var demi: Vector2 = d.get("marche_demi", Vector2(0.3, 0.45))
+		var p_marche: Vector2 = d.get("marche_position", p2)
+		var marche := BoxMesh.new()
+		marche.size = Vector3(demi.x * 2.0, haut, demi.y * 2.0)
+		_decor.ajouter_forme(marche, Transform3D(Basis(), Vector3(p_marche.x, haut * 0.5, p_marche.y)), BOIS_FONCE)
+		var bord := BoxMesh.new()
+		bord.size = Vector3(demi.x * 2.0 + 0.02, 0.025, demi.y * 2.0 + 0.02)
+		_decor.ajouter_forme(bord, Transform3D(Basis(), Vector3(p_marche.x, haut - 0.0125, p_marche.y)), BOIS)
+		_boite(Vector3(p_marche.x, 0, p_marche.y), demi, 0.0, haut)
+	vendeuse.position = Vector3(p2.x, haut, p2.y)
+	vendeuse.rotation.y = angle
 	add_child(vendeuse)
 	interieur.obstacles.append({"type": "cercle", "centre": p2, "rayon": Vendeuse.RAYON})
 

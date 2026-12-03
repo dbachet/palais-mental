@@ -24,7 +24,7 @@ func _remettre_sauvegarde() -> void:
 
 func test_chaque_son_existe_et_se_charge() -> void:
 	var noms := Sons.tous_les_noms()
-	verifier(noms.size() == 31, "23 sons (dont le « hop » du saut, le « croc », la lampe, les minutes, le bonbon, le « plouf » de la mare et les 5 sons doux des animaux) et 8 bruits de pas (%d)" % noms.size())
+	verifier(noms.size() == 35, "27 sons (dont le « hop » du saut, le « croc », la lampe, les minutes, le bonbon, le « plouf » de la mare, les 5 sons doux des animaux et les 4 de la nuit : rire, coucou, nuit, matin) et 8 bruits de pas (%d)" % noms.size())
 	for nom in noms:
 		var chemin := Sons.DOSSIER + nom + ".wav"
 		if not verifier(ResourceLoader.exists(chemin), "%s existe" % chemin):

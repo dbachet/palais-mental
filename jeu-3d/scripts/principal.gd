@@ -56,6 +56,13 @@ extends Node3D
 ## chaque changement de lieu, se cachent pendant l'atelier et la décoration (vue de haut), et se
 ## réjouissent d'une bonne réponse.
 
+##
+## La nuit (lot 7 de la feuille de route 2, demande de l'enfant : « nuit avec monstres ») : dehors, le
+## bouton « Nuit » (« Jour » la nuit), en haut à droite, fait venir la nuit ou le matin (Village.cycle,
+## CycleJour). Les maisons ne changent pas. La nuit, près d'un petit monstre gentil, le gros bouton
+## propose « Dire bonjour », puis « Jouer à cache-cache », puis « Trouvé ! » (MonstresNuit) ; les
+## compagnons brillent doucement dehors.
+
 signal lieu_change(numero: int)
 
 const DUREE_FONDU := 0.4
@@ -125,6 +132,8 @@ var panneau_temps: PanneauTemps
 var compagnons: SuiteCompagnons
 var bouton_decorer: Button
 var bouton_temps: Button
+## Lot 7 : « Nuit » / « Jour », dehors.
+var bouton_nuit: Button
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
@@ -171,6 +180,14 @@ func _ready() -> void:
 	if village.animaux:
 		village.animaux.joueuse = joueuse
 		village.animaux.camera = camera.camera
+	if village.monstres:
+		village.monstres.joueuse = joueuse
+		village.monstres.camera = camera.camera
+	if village.decor_nuit:
+		village.decor_nuit.camera = camera.camera
+	if village.cycle:
+		village.cycle.nuit_changee.connect(func(_n: bool) -> void: _afficher_bouton_nuit())
+		_afficher_bouton_nuit()
 	# 30 images/s quand le monde est figé et qu'on ne touche plus l'écran (PLAN §7).
 	var economie := EconomieImages.new()
 	economie.name = "EconomieImages"
@@ -234,6 +251,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	Sons.jouer("entrer")
 	await _fondre(1.0)
 	remove_child(village)
+	Compagnon.regler_lueur(0.0)  # dans les maisons, ni jour ni nuit : les compagnons ne brillent pas
 	interieur = nouvel_interieur
 	add_child(interieur)
 	move_child(interieur, 0)
@@ -301,6 +319,8 @@ func sortir(vers_place := false) -> void:
 	add_child(village)
 	move_child(village, 0)
 	maison_actuelle = 0
+	if village.cycle:
+		Compagnon.regler_lueur(village.cycle.lueur_compagnons())
 	var maison := village.maison(numero)
 	if maison:
 		var dehors := maison.direction_facade()
@@ -414,6 +434,12 @@ func cible_proche() -> Dictionary:
 		if not a.is_empty() and a["distance"] < distance:
 			cible = {"type": "animal", "valeur": a["indice"], "texte": a["texte"]}
 			distance = a["distance"]
+	# Lot 7 : la nuit, un petit monstre tout près (« Dire bonjour », « Jouer à cache-cache », « Trouvé ! »).
+	if maison_actuelle == 0 and village.monstres and not (actions and actions.en_cours()):
+		var m := village.monstres.cible_proche(joueuse.global_position)
+		if not m.is_empty() and m["distance"] < distance:
+			cible = {"type": "monstre", "valeur": m["indice"], "texte": m["texte"]}
+			distance = m["distance"]
 	if interieur and interieur.miroir != Vector3.INF:
 		var d := _distance_sol(joueuse.global_position, interieur.global_transform * interieur.miroir)
 		if d < DISTANCE_MIROIR and d < distance:
@@ -446,13 +472,14 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal":
+		"utiliser", "animal", "monstre":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
 	bouton_decorer.visible = ma_maison != null and not get_tree().paused
 	bouton_temps.visible = ma_maison != null and not get_tree().paused
 	_afficher_temps()
+	_afficher_bouton_nuit()
 
 
 func _action() -> void:
@@ -473,6 +500,8 @@ func _action() -> void:
 				actions_en_cours().utiliser(_cible["valeur"])
 		"animal":
 			caresser(_cible["valeur"])
+		"monstre":
+			parler_monstre(_cible["valeur"])
 
 
 ## Lot 6 : caresse (ou nourrit) l'animal `k` du village ; elle se tourne vers lui et tend la main.
@@ -489,6 +518,41 @@ func caresser(k: int) -> bool:
 		if modele and modele.personnage and joueuse.is_on_floor():
 			modele.personnage.jouer_action("interagir")
 	return true
+
+
+## Lot 7 : « Dire bonjour », « Jouer à cache-cache » ou « Trouvé ! » au monstre `k` ; elle se tourne
+## vers lui et fait un petit signe de la main.
+func parler_monstre(k: int) -> bool:
+	if village.monstres == null or not village.monstres.interagir(k):
+		return false
+	var m: Monstre = village.monstres.monstres[k]
+	var vers := m.global_position - joueuse.global_position
+	if Vector2(vers.x, vers.z).length() > 0.05 and joueuse.etat_eau != "nage":
+		var angle := atan2(vers.x, vers.z)
+		var t := create_tween()
+		t.tween_method(func(u: float) -> void: joueuse.rotation.y = lerp_angle(joueuse.rotation.y, angle, u), 0.0, 1.0, 0.25)
+		var modele := joueuse.get_node_or_null("Modele") as ModelePersonnage
+		if modele and modele.personnage and joueuse.is_on_floor():
+			modele.personnage.jouer_action("interagir")
+	_mettre_a_jour_boutons(true)
+	return true
+
+
+## Lot 7 : « Nuit » ou « Jour » : la nuit vient (ou le matin), doucement.
+func basculer_nuit() -> void:
+	if village.cycle == null or maison_actuelle != 0 or en_transition:
+		return
+	village.cycle.basculer()
+	_afficher_bouton_nuit()
+
+
+func _afficher_bouton_nuit() -> void:
+	if bouton_nuit == null or village == null or village.cycle == null:
+		return
+	var nuit := village.cycle.est_nuit()
+	bouton_nuit.text = "Jour" if nuit else "Nuit"
+	bouton_nuit.icon = Icones.texture("soleil" if nuit else "lune")
+	bouton_nuit.visible = maison_actuelle == 0 and not get_tree().paused
 
 
 # --- Apprendre : figer le monde, cartes --------------------------------------------------
@@ -734,6 +798,8 @@ func cibles_actives() -> Array:
 				cibles.append(c)
 		if village.animaux:
 			cibles.append_array(village.animaux.cibles())
+		if village.monstres:
+			cibles.append_array(village.monstres.cibles())
 		return cibles
 	if decouvrir:
 		cibles = decouvrir.cibles()
@@ -803,6 +869,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				actions_en_cours().utiliser(choisie["indice"])
 			"animal":
 				caresser(choisie["indice"])
+			"monstre":
+				parler_monstre(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -960,6 +1028,22 @@ func _creer_interface() -> void:
 	bouton_decorer.pressed.connect(ouvrir_decoration)
 	bouton_decorer.visible = false
 	interface.add_child(bouton_decorer)
+	# Lot 7 : « Nuit » / « Jour », à la place de « Sortir » (qui n'est que dans les maisons).
+	bouton_nuit = _gros_bouton("Nuit", 32)
+	bouton_nuit.name = "BoutonNuit"
+	bouton_nuit.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	bouton_nuit.offset_left = -200
+	bouton_nuit.offset_right = -24
+	bouton_nuit.offset_top = 24
+	bouton_nuit.offset_bottom = 24 + 84
+	bouton_nuit.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bouton_nuit.add_theme_constant_override("icon_max_width", 40)
+	bouton_nuit.add_theme_constant_override("h_separation", 10)
+	for etat in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		bouton_nuit.add_theme_color_override(etat, Color(0.42, 0.34, 0.7))
+	bouton_nuit.pressed.connect(basculer_nuit)
+	bouton_nuit.visible = false
+	interface.add_child(bouton_nuit)
 	# Le temps de jeu restant, discret, en haut à gauche (le toucher : ajouter du temps).
 	bouton_temps = _gros_bouton("", 26)
 	bouton_temps.name = "BoutonTemps"

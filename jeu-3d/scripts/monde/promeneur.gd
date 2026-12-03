@@ -20,6 +20,8 @@ extends RefCounted
 ## Toujours : il ne la gêne jamais. Aucun corps physique ; si elle s'approche à moins de `espace_joueuse`
 ## m, il glisse doucement de côté. Il s'écarte aussi des autres promeneurs (`voisins`).
 ## Il ne sort jamais des cases de son milieu (« sol » : LIBRE ; « eau » : EAU, pour les canards).
+## - « dort » : (coucher(), la nuit, lot 7) il rentre à son coin, s'y couche (geste « dort ») et ne bouge
+##   plus, sauf pour s'écarter d'elle ou d'un voisin ; reveiller() le remet en pause.
 
 ## Gestes calmes possibles (le nœud qui le possède sait les jouer).
 var gestes: PackedStringArray = ["renifle"]
@@ -57,8 +59,13 @@ var temps_etat := 0.0
 var duree_etat := 3.0
 ## Vrai si le dernier pas a été dévié (contournement) : les tests le comptent.
 var devie := false
+## La nuit (lot 7) : vrai une fois couché à son coin (coucher()).
+var dort := false
+var _va_dormir := false
 
 var _vitesse_voulue := 0.0
+## Vrai quand il rentre se coucher (il marche, sans courir).
+var _vitesse_dodo := false
 var _geste_arrivee := ""
 var _attente_suivre := 0.0
 
@@ -91,6 +98,37 @@ func aller_vers(p: Vector2, geste_arrivee := "") -> void:
 	_geste_arrivee = geste_arrivee
 
 
+## La nuit (lot 7) : il va se coucher à `lieu` (ramené sur une case convenable), puis dort.
+func coucher(lieu: Vector2) -> void:
+	if dort or _va_dormir:
+		return
+	var q := carte.plus_proche_libre(lieu, milieu, 3.0) if carte else lieu
+	_va_dormir = true
+	if q == Vector2.INF or q.distance_to(position) < 0.2:
+		_endormir()
+		return
+	aller_vers(q, "dort")
+	duree_etat = position.distance_to(q) / maxf(vitesse_suivre * 0.5, 0.1) + 4.0
+	_vitesse_dodo = true
+
+
+## Le matin : il se réveille (pause, puis il reprend sa promenade).
+func reveiller() -> void:
+	if not dort and not _va_dormir:
+		return
+	dort = false
+	_va_dormir = false
+	_vitesse_dodo = false
+	_changer("pause", hasard.randf_range(0.5, 2.5))
+
+
+func _endormir() -> void:
+	_va_dormir = false
+	_vitesse_dodo = false
+	dort = true
+	_changer("dort", 0.0, "dort")
+
+
 ## Un pas de `delta` s. `joueuse` : sa position (x, z) ; `avant_joueuse` : où elle regarde (x, z, unité).
 func avancer(delta: float, joueuse := Vector2.INF, avant_joueuse := Vector2(0, 1)) -> void:
 	if delta <= 0.0:
@@ -98,6 +136,11 @@ func avancer(delta: float, joueuse := Vector2.INF, avant_joueuse := Vector2(0, 1
 	temps_etat += delta
 	devie = false
 	var d_joueuse := position.distance_to(joueuse) if joueuse != Vector2.INF else INF
+	if dort:
+		regard = Vector2.INF
+		vitesse = move_toward(vitesse, 0.0, delta * 3.0)
+		_ecarter(delta, d_joueuse, joueuse)
+		return
 	var cible := Vector2.INF
 	var vit := 0.0
 	regard = Vector2.INF
@@ -117,10 +160,13 @@ func avancer(delta: float, joueuse := Vector2.INF, avant_joueuse := Vector2(0, 1
 				regard = joueuse
 		"va":
 			if position.distance_to(but) < 0.12 or temps_etat > duree_etat:
+				if _va_dormir:
+					_endormir()
+					return
 				_changer("pause", hasard.randf_range(1.5, 3.0), _geste_arrivee)
 			else:
 				cible = but
-				vit = vitesse_suivre * 0.8
+				vit = maxf(vitesse_marche, vitesse_suivre * 0.5) if _vitesse_dodo else vitesse_suivre * 0.8
 	if etat in ["pause", "marche", "regarde"]:
 		if meneur:
 			# Derrière son meneur (les canetons), sans jamais se poser sur lui.
@@ -176,7 +222,13 @@ func avancer(delta: float, joueuse := Vector2.INF, avant_joueuse := Vector2(0, 1
 				voulu_cap = atan2(fait.x, fait.y)
 	elif regard != Vector2.INF and position.distance_to(regard) > 0.05:
 		voulu_cap = atan2(regard.x - position.x, regard.y - position.y)
-	# Il ne la gêne jamais : il glisse de côté si elle vient sur lui ; et s'écarte des voisins.
+	_ecarter(delta, d_joueuse, joueuse)
+	var vivacite := 6.0 if etat in ["suit", "va"] else 4.0
+	cap = lerp_angle(cap, voulu_cap, 1.0 - exp(-vivacite * delta))
+
+
+## Il ne la gêne jamais : il glisse de côté si elle vient sur lui ; et s'écarte des voisins.
+func _ecarter(delta: float, d_joueuse: float, joueuse: Vector2) -> void:
 	if d_joueuse < espace_joueuse:
 		var loin := (position - joueuse).normalized() if d_joueuse > 0.01 else Vector2(sin(cap), cos(cap))
 		var glisse := _pas_libre(loin, minf(espace_joueuse - d_joueuse, 2.5 * delta))
@@ -191,8 +243,6 @@ func avancer(delta: float, joueuse := Vector2.INF, avant_joueuse := Vector2(0, 1
 			var pousse := ecart.normalized() * minf(mini - ecart.length(), 0.6 * delta)
 			if carte == null or carte.libre(position + pousse, milieu):
 				position += pousse
-	var vivacite := 6.0 if etat in ["suit", "va"] else 4.0
-	cap = lerp_angle(cap, voulu_cap, 1.0 - exp(-vivacite * delta))
 
 
 ## Le pas `pas` (m) dans la direction `dir`, ou dans une direction un peu écartée si elle est

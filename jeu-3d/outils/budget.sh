@@ -14,7 +14,11 @@
 #   les animaux du village (lot 6) : le village avec ses 13 animaux et trois compagnons, de près
 #   d'un animal, à la mare avec les canards et leurs miettes, dans les limites du dehors ; et tous
 #   les animaux seuls (même vue de haut avec et sans eux) : 60 appels de dessin et 60 000 primitives
-#   au plus.
+#   au plus ;
+#   la nuit (lot 7) : le village la nuit (étoiles, lune, lanternes, fenêtres, lucioles, monstres,
+#   animaux endormis, compagnons qui brillent) depuis la place, de haut, vers le ciel et près d'un
+#   monstre qui danse, dans les limites du dehors ; le crépuscule (transition) ; et les huit monstres
+#   seuls (même vue de haut la nuit avec et sans eux) : 30 appels de dessin et 40 000 primitives au plus.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -179,6 +183,41 @@ mesurer_animaux() { # nom options...
 }
 mesurer_animaux animaux_seuls pos=0,8 distance=24 tangage=-50 interface=0 images=120
 mesurer_animaux animaux_seuls_place interface=0 images=200 lacet=30
+
+# Lot 7 : la nuit. Sur la place (quatre directions de la caméra, trois compagnons qui brillent), de haut,
+# vers le ciel (étoiles et lune), près d'un monstre à qui elle dit bonjour (danse, étincelles), pendant
+# le crépuscule, et les monstres seuls (même vue de haut la nuit avec et sans eux).
+mesurer nuit_place_nord 250 300000 nuit=1 compagnons=fee,lapin,dragon images=120
+mesurer nuit_place_sud 250 300000 nuit=1 compagnons=mouton,licorne,lapin images=120 lacet=180
+mesurer nuit_place_est 250 300000 nuit=1 compagnons=fee,lapin,dragon images=120 lacet=-90
+mesurer nuit_place_ouest 250 300000 nuit=1 compagnons=fee,lapin,dragon images=120 lacet=90
+mesurer nuit_ciel 250 300000 nuit=1 images=120 tangage=25 distance=4
+mesurer nuit_de_haut 250 300000 nuit=1 pos=0,8 distance=24 tangage=-50 compagnons=fee,lapin,dragon images=120
+mesurer nuit_bonjour 250 300000 nuit=1 monstre=pompon compagnons=mouton,licorne,lapin bonjour=0.6
+mesurer nuit_mare 250 300000 nuit=1 pos=21,-20.6 rot=200 lacet=20 compagnons=fee,lapin,dragon images=120
+mesurer crepuscule 250 300000 basculer=2.0 compagnons=fee,lapin,dragon images=60
+mesurer_monstres() { # nom options...
+	local nom="$1"
+	shift
+	local avec sans
+	avec=$(./outils/capture.sh sortie="$DOSSIER/monstres_avec.png" nuit=1 "$@" 2>&1 | grep "^Mesure" || true)
+	sans=$(./outils/capture.sh sortie="$DOSSIER/monstres_sans.png" nuit=1 monstres=0 "$@" 2>&1 | grep "^Mesure" || true)
+	if [ -z "$avec" ] || [ -z "$sans" ]; then
+		echo "ÉCHEC : pas de mesure pour les monstres" | tee -a "$TABLEAU"
+		echecs=$((echecs + 1))
+		return
+	fi
+	local appels prims
+	appels=$(( $(echo "$avec" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') - $(echo "$sans" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') ))
+	prims=$(( $(echo "$avec" | sed -E 's/.* ([0-9]+) primitives.*/\1/') - $(echo "$sans" | sed -E 's/.* ([0-9]+) primitives.*/\1/') ))
+	local etat="ok"
+	if [ "$appels" -gt 30 ] || [ "$prims" -gt 40000 ]; then
+		etat="TROP"
+		echecs=$((echecs + 1))
+	fi
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 30 "$prims" 40000 "$etat" | tee -a "$TABLEAU"
+}
+mesurer_monstres monstres_seuls pos=0,8 distance=24 tangage=-50 interface=0 images=120
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

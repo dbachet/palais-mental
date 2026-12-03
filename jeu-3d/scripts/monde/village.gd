@@ -19,6 +19,11 @@ extends Node3D
 ##
 ## `obstacles` décrit les mêmes collisions en 2D (vue de dessus) : la grille de navigation
 ## des tests s'en sert pour vérifier que chaque porte est atteignable depuis la place.
+##
+## La nuit (lot 7, demande de l'enfant : « nuit avec monstres ») : `cycle` (CycleJour) fait passer le
+## ciel, les lumières et le décor de la nuit (DecorNuit : étoiles, lune, lanternes, fenêtres, lucioles)
+## du jour à la nuit ; les animaux vont dormir et les petits monstres gentils (MonstresNuit, section
+## [monstres] de village.cfg) sortent. `abris` : les buissons, arbres et rochers où ils se cachent.
 
 const FICHIER := "res://donnees/village.cfg"
 const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
@@ -37,6 +42,8 @@ const TRANSAT := {"longueur": 1.85, "largeur": 0.66, "dessus": 0.38}
 ## lit, pour que la tête de la fille allongée s'y pose (ActionsMaison.pose_allongee()).
 const COUSSIN := Vector3(0.005, 0.07, 0.28)
 const PENTE_COUSSIN := 0.25
+## Hauteur du milieu du verre des lanternes, en unités du modèle (lantern.glb : verre de 1,286 à 1,486).
+const VERRE_LANTERNE := 1.386
 
 ## La mare où l'on peut entrer (lot 5 de la feuille de route 2, « pouvoir aller dans la mare ») : la
 ## surface de l'eau est à `niveau` (m) ; autour du bord, une rive en pente douce sur `rive` m ; dans
@@ -104,6 +111,18 @@ var _mare_rayon := 0.0
 var mare: ZoneEau
 ## Les animaux qui se promènent (lot 6), si village.cfg en a (section « animaux »).
 var animaux: AnimauxVillage
+## Lot 7 : le jour et la nuit, le décor de la nuit et les petits monstres (section « monstres »).
+var cycle: CycleJour
+var decor_nuit: DecorNuit
+var monstres: MonstresNuit
+## Où l'on peut se cacher (cache-cache des monstres) : [{ centre: Vector2, rayon: float, type: « buisson »,
+## « arbre » ou « rocher » }].
+var abris: Array[Dictionary] = []
+## Les lanternes (x, z), allumées la nuit.
+var lanternes: Array[Vector2] = []
+var _environnement: Environment
+var _ciel: ProceduralSkyMaterial
+var _soleil: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -134,6 +153,7 @@ func _ready() -> void:
 	_construire_murs_invisibles()
 	_finir()
 	_construire_animaux()
+	_construire_nuit()
 	# Les listes des maisons 1 à 5 (autoload Listes) : tout de suite, puis à chaque mise à jour.
 	appliquer_listes()
 	Listes.listes_pretes.connect(appliquer_listes)
@@ -193,6 +213,51 @@ func _construire_animaux() -> void:
 	animaux.construire(self, _cfg.get_value("animaux", "liste", []))
 
 
+## Lot 7 : la nuit (cycle, décor, monstres), réglée tout de suite comme dans la sauvegarde.
+func _construire_nuit() -> void:
+	cycle = CycleJour.new()
+	cycle.name = "CycleJour"
+	cycle.environnement = _environnement
+	cycle.ciel = _ciel
+	cycle.soleil = _soleil
+	add_child(cycle)
+	decor_nuit = DecorNuit.new()
+	decor_nuit.name = "DecorNuit"
+	add_child(decor_nuit)
+	var fenetres: Array[Transform3D] = []
+	for m in maisons:
+		for f in MaisonExterieure.fenetres_locales():
+			fenetres.append(m.transform * f)
+	var coins: Array[Vector2] = []
+	for a in abris:
+		if a["type"] == "buisson":
+			coins.append(a["centre"])
+	for massif: Array in _cfg.get_value("fleurs", "massifs", []):
+		coins.append(Vector2(massif[0], massif[1]))
+	decor_nuit.construire(lanternes, VERRE_LANTERNE * float(_cfg.get_value("lanternes", "echelle", 2.0)), fenetres, coins,
+			hauteur_sol)
+	cycle.decor = decor_nuit
+	if _cfg.has_section("monstres"):
+		monstres = MonstresNuit.new()
+		monstres.name = "Monstres"
+		add_child(monstres)
+		monstres.construire(self, animaux.carte if animaux else CartePassage.depuis_village(self), _cfg.get_value("monstres", "liste", []))
+	cycle.nuit_changee.connect(_nuit_changee)
+	var nuit := false
+	var sauvegarde := get_node_or_null("/root/Sauvegarde")
+	if sauvegarde:
+		nuit = bool(sauvegarde.reglage("nuit", false))
+	cycle.regler(nuit, true)
+
+
+## La nuit choisie (ou le matin) : les animaux vont dormir (se réveillent), les monstres sortent (rentrent).
+func _nuit_changee(nuit: bool) -> void:
+	if animaux:
+		animaux.regler_nuit(nuit)
+	if monstres:
+		monstres.regler_nuit(nuit, cycle.nuit == cycle.cible)
+
+
 # --- Ciel, sol, place, chemins --------------------------------------------------
 
 func _construire_ciel_et_soleil() -> void:
@@ -219,6 +284,8 @@ func _construire_ciel_et_soleil() -> void:
 	monde.name = "Environnement"
 	monde.environment = env
 	add_child(monde)
+	_environnement = env
+	_ciel = ciel
 	var soleil := DirectionalLight3D.new()
 	soleil.name = "Soleil"
 	soleil.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
@@ -230,6 +297,7 @@ func _construire_ciel_et_soleil() -> void:
 	soleil.shadow_blur = 1.5
 	soleil.shadow_opacity = 0.7
 	add_child(soleil)
+	_soleil = soleil
 
 
 func _construire_sol() -> void:
@@ -280,6 +348,9 @@ static func _rectangles_autour(tout: Rect2, trou: Rect2) -> Array[Rect2]:
 
 
 ## Un plan horizontal à la hauteur `y` qui couvre `tout` sauf `trou` (un maillage, normales vers le haut).
+## Lot 7 : les triangles tournent dans le sens des aiguilles d'une montre vus du ciel (face avant de
+## Godot) ; dans l'autre sens (lot 5 et 6), le pré était éliminé comme une face arrière et l'on voyait à
+## sa place le « sol » du ciel procédural, sans lumière ni ombre (plus sombre en rendu Mobile).
 static func _plan_troue(tout: Rect2, trou: Rect2, y: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -289,7 +360,7 @@ static func _plan_troue(tout: Rect2, trou: Rect2, y: float) -> ArrayMesh:
 		var b := Vector3(r.end.x, y, r.position.y)
 		var c := Vector3(r.end.x, y, r.end.y)
 		var d := Vector3(r.position.x, y, r.end.y)
-		for v in [a, d, b, b, d, c]:
+		for v in [a, b, d, b, c, d]:
 			st.set_uv(Vector2(v.x, v.z))
 			st.add_vertex(v)
 	return st.commit()
@@ -453,10 +524,14 @@ func _construire_vegetation() -> void:
 			match groupe:
 				"arbres":
 					_cylindre(p, 0.4 * taille / 3.0, 3.0)
+					abris.append({"centre": p, "rayon": 0.4 * taille / 3.0, "type": "arbre"})
 				"rochers":
 					var boite := Assembleur.boite_modele(chemin)
 					var rayon := maxf(boite.size.x, boite.size.z) * 0.5 * taille * 0.85
 					_cylindre(p, rayon, boite.size.y * taille)
+					abris.append({"centre": p, "rayon": rayon, "type": "rocher"})
+				"buissons":
+					abris.append({"centre": p, "rayon": 0.3 * taille / 3.0, "type": "buisson"})
 	_construire_bordure_arbres()
 	_construire_fleurs_et_herbe()
 
@@ -548,6 +623,7 @@ func _construire_objets_de_ville() -> void:
 	var echelle: float = _cfg.get_value("lanternes", "echelle", 2.0)
 	for l: Array in _cfg.get_value("lanternes", "liste", []):
 		var p := Vector2(l[0], l[1])
+		lanternes.append(p)
 		_decor_ville.ajouter_modele(lanterne, Transform3D(Basis.from_scale(Vector3.ONE * echelle), Vector3(p.x, 0, p.y)))
 		_cylindre(p, 0.2, 3.0)
 	var banc := DOSSIER_VILLE + "stall-bench.glb"

@@ -14,7 +14,9 @@ extends Node3D
 ## (pas d'os, pas d'animation importée).
 ##
 ## Gestes (Promeneur.geste) : « assis », « couche », « renifle », « toilette », « picore »,
-## « grignote », « debout », « plonge » ; la tête suit `Promeneur.regard` (elle, quand elle approche) ;
+## « grignote », « debout », « plonge », et « dort » la nuit (lot 7 : couché, la tête posée et tournée
+## sur le côté, souffle lent ; les canards, la tête sous l'aile) ; la tête suit `Promeneur.regard` (elle,
+## quand elle approche) ;
 ## rejouir() : un petit bond de joie (caresse).
 
 ## Ce que chaque espèce sait faire, et son caractère.
@@ -204,10 +206,13 @@ func poser(delta: float) -> void:
 	var etat := promeneur.etat if promeneur else "pause"
 	var geste := promeneur.geste if promeneur else ""
 	# Les gestes en fondu (0,35 s), et seulement à l'arrêt.
-	for nom in ["assis", "couche", "renifle", "toilette", "picore", "grignote", "debout", "plonge"]:
+	for nom in ["assis", "couche", "renifle", "toilette", "picore", "grignote", "debout", "plonge", "dort"]:
 		var voulu := 1.0 if geste == nom and v < 0.08 else 0.0
-		_fondus[nom] = move_toward(float(_fondus.get(nom, 0.0)), voulu, delta / 0.35)
+		_fondus[nom] = move_toward(float(_fondus.get(nom, 0.0)), voulu, delta / (0.8 if nom == "dort" else 0.35))
 	var f := _fondus
+	# Endormi : couché comme « couche » (sauf les canards, qui flottent).
+	var dodo := float(f["dort"])
+	var couche := maxf(float(f["couche"]), dodo if allure != "nage" else 0.0)
 	# Le pas : la phase avance avec la vitesse (une foulée ≈ 0,22 m pour un chat).
 	var foulee := {"trot": 0.2, "bonds": 0.26, "picore": 0.12, "picore_petit": 0.07, "trottine": 0.07, "nage": 0.3}.get(allure, 0.2) as float
 	_pas += v * delta / foulee * PI
@@ -219,7 +224,7 @@ func poser(delta: float) -> void:
 	# Pattes (chat, chien, poule) : en avant, en arrière ; couché, repliées sous le corps.
 	var amplitude := 0.6 if allure == "picore" else 0.55
 	for i in _pattes.size():
-		_poser_pattes(_pattes[i], (1.0 if i == 0 else -1.0) * sin(_pas) * amplitude * marche, 1.0 - 0.7 * float(f["couche"]))
+		_poser_pattes(_pattes[i], (1.0 if i == 0 else -1.0) * sin(_pas) * amplitude * marche, 1.0 - 0.7 * couche)
 	match allure:
 		"trot":
 			corps_y = absf(sin(_pas)) * 0.008 * marche
@@ -237,11 +242,11 @@ func poser(delta: float) -> void:
 			corps_y = sin(_temps * 1.7 + float(get_instance_id() % 7)) * 0.006
 			corps_roulis = sin(_temps * 1.1) * 0.03
 	# Respiration douce.
-	var souffle := sin(_temps * TAU / 2.6) * 0.006
+	var souffle := sin(_temps * TAU / lerpf(2.6, 4.2, dodo)) * lerpf(0.006, 0.012, dodo)
 	# Assis (bascule vers l'arrière autour de `assis`), couché (le corps descend), debout (écureuil),
 	# plonge (canard : la tête sous l'eau, la queue en l'air).
 	var bascule := -0.48 * float(f["assis"]) - 1.0 * float(f["debout"]) + 0.75 * float(f["plonge"])
-	corps_y -= (_plan["hanches"] as float) * 0.75 * float(f["couche"])
+	corps_y -= (_plan["hanches"] as float) * 0.75 * couche
 	# Joie : un bond (et, pour le chat et le chien, la queue qui s'agite).
 	var u := 1.0 - _joie / DUREE_JOIE if _joie > 0.0 else 0.0
 	if _joie > 0.0:
@@ -271,6 +276,10 @@ func poser(delta: float) -> void:
 	tangage += float(f["assis"]) * 0.4  # assis, la tête reste droite malgré la bascule
 	tangage += float(f["debout"]) * 0.9
 	tangage += float(f["plonge"]) * 0.5
+	# Endormi : la tête posée, tournée sur le côté (le canard la glisse vers son dos).
+	tangage += dodo * (0.25 if allure == "nage" else 0.42)
+	lacet += dodo * (1.25 if allure == "nage" else 0.55)
+	roulis += dodo * 0.25
 	if _joie > 0.0:
 		roulis += sin(u * TAU) * 0.3
 	_lacet_tete = lerp_angle(_lacet_tete, lacet, 1.0 - exp(-6.0 * delta)) if delta > 0.0 else lacet
@@ -283,7 +292,7 @@ func poser(delta: float) -> void:
 			"chien":
 				_queue.rotation = Vector3(-0.2, sin(_temps * (14.0 if vif else 4.0)) * (0.55 if vif else 0.2), 0.0)
 			"chat":
-				_queue.rotation = Vector3(0.1 * float(f["couche"]) * 8.0 - 0.1, sin(_temps * (3.0 if vif else 1.3)) * 0.35, sin(_temps * 0.7) * 0.1)
+				_queue.rotation = Vector3(0.1 * couche * 8.0 - 0.1, sin(_temps * (3.0 if vif else 1.3)) * 0.35, sin(_temps * 0.7) * 0.1)
 			"ecureuil":
 				_queue.rotation = Vector3(sin(_temps * 2.2) * 0.06 - float(f["debout"]) * -0.6, sin(_temps * 1.5) * 0.12, 0.0)
 			_:

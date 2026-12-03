@@ -327,6 +327,22 @@ func _ajouter_plaque(assembleur: Assembleur) -> void:
 	assembleur.ajouter_forme(poignee, Transform3D(Basis(), Vector3(0.2, 0.75, z_battant + 0.03)), Color(1.0, 0.85, 0.4))
 
 
+## Les fenêtres (lot 7 : allumées la nuit) : une transformation par fenêtre, dans le repère de la maison,
+## juste derrière le mur (le cadre cache le bord), +Z vers dehors, mise à l'échelle d'un carreau un peu
+## plus grand que l'ouverture.
+static func fenetres_locales() -> Array[Transform3D]:
+	var r: Array[Transform3D] = []
+	var demi := demi_emprise()
+	var y := FENETRE_Y * ECHELLE
+	var taille := Vector3(FENETRE_TAILLE.x * ECHELLE + 0.22, FENETRE_TAILLE.y * ECHELLE + 0.24, 1.0)
+	for f in [[Vector3(-ECHELLE, y, demi.y), Vector3.BACK], [Vector3(ECHELLE, y, demi.y), Vector3.BACK],
+			[Vector3(0, y, -demi.y), Vector3.FORWARD], [Vector3(demi.x, y, 0), Vector3.RIGHT], [Vector3(-demi.x, y, 0), Vector3.LEFT]]:
+		var dehors: Vector3 = f[1]
+		var base := Basis(Vector3.UP, atan2(dehors.x, dehors.z)) * Basis.from_scale(taille)
+		r.append(Transform3D(base, (f[0] as Vector3) - dehors * 0.3))
+	return r
+
+
 ## Volets fermés sur toutes les fenêtres et panneau « bientôt » : visibles tant qu'il n'y a pas de liste.
 func _ajouter_fermeture() -> void:
 	_fermeture = Node3D.new()

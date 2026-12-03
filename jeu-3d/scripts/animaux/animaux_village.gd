@@ -12,6 +12,11 @@ extends Node3D
 ## « piou »), puis il la suit quelques secondes. Les canards : elle jette des miettes sur l'eau, les
 ## canards (et les canetons derrière leur mère) viennent les picorer.
 ##
+## La nuit (lot 7) : regler_nuit(vrai) les envoie se coucher à leur coin (Promeneur.coucher()) ; couchés,
+## ils dorment (geste « dort ») et de petits « z » montent au-dessus d'eux (un MultiMesh pour tous, caché
+## de jour). On peut encore caresser un animal endormi (cœurs, son doux) : il ne se réveille pas. Les
+## canards dorment sur l'eau : pas de miettes la nuit. Le matin, ils se réveillent et repartent.
+##
 ## Budget (PLAN §7) : chaque animal fait 2 à 5 appels de dessin de près (1 plus loin, rien au-delà de
 ## Animal.DISTANCE_MAX) ; toutes les ombres douces sont un seul MultiMesh, les cœurs un seul système de
 ## particules, les miettes un seul MultiMesh. Les animaux loin de la caméra ne sont pas animés (seule
@@ -43,8 +48,12 @@ var _miettes: Array[Vector3] = []
 var _maillage_miettes: MultiMeshInstance3D
 var _temps := 0.0
 var _animal_coeurs: Animal
+## La nuit (lot 7) : vrai quand ils doivent dormir.
+var nuit := false
+var _zzz: MultiMeshInstance3D
 
 static var _texture_coeur: ImageTexture
+static var _texture_z: ImageTexture
 
 
 ## Crée les animaux de `liste` ([espèce, robe, x, z, rayon du domaine, meneur], meneur : indice dans la
@@ -89,6 +98,7 @@ func construire(v: Village, liste: Array) -> void:
 	_construire_ombres()
 	_construire_coeurs()
 	_construire_miettes()
+	_construire_zzz()
 	for a in animaux:
 		a.sol = _sol(a)
 		a.suivre_promeneur(0.0)
@@ -136,6 +146,31 @@ func avancer(delta: float) -> void:
 		var o := a.ombre if d < Animal.DISTANCE_MAX else 0.0
 		_ombres.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(o, 1.0, o) * 2.0 + Vector3(0.001, 0, 0.001)),
 				Vector3(a.position.x, a.sol + 0.014, a.position.z)))
+	if _zzz.visible:
+		_placer_zzz(reference)
+
+
+## La nuit (lot 7) : vrai, ils rentrent se coucher à leur coin et s'endorment ; faux, ils se réveillent.
+func regler_nuit(oui: bool) -> void:
+	nuit = oui
+	_miettes.clear()
+	_afficher_miettes()
+	for a in animaux:
+		var p := a.promeneur
+		if oui:
+			# Les canards dorment là où ils sont ; les autres rentrent au milieu de leur coin.
+			var lieu := p.position if p.milieu == "eau" or p.meneur else p.domaine_centre
+			p.coucher(lieu)
+		else:
+			p.reveiller()
+	_zzz.visible = oui
+	if oui:
+		_placer_zzz(Vector3.INF)
+
+
+## Nombre d'animaux endormis (tests).
+func endormis() -> int:
+	return animaux.filter(func(a: Animal) -> bool: return a.promeneur.dort).size()
 
 
 ## La hauteur où l'animal se pose : le sol (la place est un peu plus haute), ou l'eau (canards).
@@ -151,6 +186,8 @@ func cible_proche(p: Vector3) -> Dictionary:
 	var q := Vector2(p.x, p.z)
 	for i in animaux.size():
 		var a := animaux[i]
+		if a.promeneur.milieu == "eau" and nuit:
+			continue  # les canards dorment sur l'eau : pas de miettes la nuit
 		var portee := PORTEE_NOURRIR if a.promeneur.milieu == "eau" else PORTEE_CARESSER
 		var d := q.distance_to(a.promeneur.position)
 		if d < portee and (meilleur.is_empty() or d < float(meilleur["distance"])):
@@ -172,8 +209,18 @@ func caresser(k: int) -> bool:
 	if k < 0 or k >= animaux.size():
 		return false
 	var a := animaux[k]
-	if a.est_joyeux():
+	if a.est_joyeux() or (a.promeneur.dort and _coeurs.emitting and _animal_coeurs == a):
 		return false
+	if nuit:
+		if a.promeneur.milieu == "eau":
+			return false
+		# La nuit (endormi, ou qui rentre se coucher) : une caresse tout doux, il ne se réveille pas.
+		caresses += 1
+		_lancer_coeurs(a)
+		var s := get_node_or_null("/root/Sons")
+		if s:
+			s.jouer(a.fiche()["son"])
+		return true
 	caresses += 1
 	a.rejouir()
 	_lancer_coeurs(a)
@@ -187,7 +234,67 @@ func caresser(k: int) -> bool:
 	return true
 
 
-# --- Ombres, cœurs, miettes -------------------------------------------------------------------
+# --- Ombres, cœurs, miettes, « z » ----------------------------------------------------------------
+
+## Deux « z » par animal, qui montent au-dessus des endormis (zzz.gdshader : ils montent seuls).
+func _construire_zzz() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/nuit/zzz.gdshader")
+	m.set_shader_parameter("forme", texture_z())
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = animaux.size() * 2
+	for i in mm.instance_count:
+		mm.set_instance_custom_data(i, Color(0.5 * (i % 2) + 0.13 * (i / 2), 0, 0, 0))
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3.ZERO))
+	var demi := village.cote * 0.5 + 2.0
+	mm.custom_aabb = AABB(Vector3(-demi, -2.0, -demi), Vector3(demi * 2.0, 6.0, demi * 2.0))
+	_zzz = MultiMeshInstance3D.new()
+	_zzz.name = "Zzz"
+	_zzz.multimesh = mm
+	_zzz.material_override = m
+	_zzz.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_zzz.visible = false
+	add_child(_zzz)
+
+
+## Les « z » au-dessus de la tête des animaux endormis (et rien pour les autres ni au loin).
+func _placer_zzz(reference: Vector3) -> void:
+	var mm := _zzz.multimesh
+	for i in animaux.size():
+		var a := animaux[i]
+		var loin := reference != Vector3.INF and a.global_position.distance_to(reference) > Animal.DISTANCE_DETAIL + 4.0
+		var taille := 0.0 if not a.promeneur.dort or loin else 0.2
+		var p := Vector3(a.promeneur.position.x, a.sol + a.haut * 0.85 + 0.12, a.promeneur.position.y)
+		for k in 2:
+			mm.set_instance_transform(i * 2 + k, Transform3D(Basis.from_scale(Vector3.ONE * maxf(taille * (1.0 - 0.25 * k), 0.001)), p))
+
+
+## Un « z » blanc, rond et épais, sur fond transparent (dessiné une fois).
+static func texture_z() -> ImageTexture:
+	if _texture_z == null:
+		var n := 64
+		var im := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		var traits := [[Vector2(16, 16), Vector2(48, 16)], [Vector2(48, 16), Vector2(16, 48)], [Vector2(16, 48), Vector2(48, 48)]]
+		for y in n:
+			for x in n:
+				var p := Vector2(x + 0.5, y + 0.5)
+				var d := INF
+				for t: Array in traits:
+					d = minf(d, Geometry2D.get_closest_point_to_segment(p, t[0], t[1]).distance_to(p))
+				# Le trait blanc (5 px de demi-épaisseur), un liseré lilas autour pour se lire sur le ciel clair.
+				var blanc := clampf(5.5 - d, 0.0, 1.0)
+				var bord := clampf(8.5 - d, 0.0, 1.0)
+				var c := Color(0.62, 0.55, 0.9).lerp(Color.WHITE, blanc)
+				im.set_pixel(x, y, Color(c, bord))
+		im.generate_mipmaps()
+		_texture_z = ImageTexture.create_from_image(im)
+	return _texture_z
+
 
 func _construire_ombres() -> void:
 	var g := Gradient.new()

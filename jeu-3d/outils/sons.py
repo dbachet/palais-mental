@@ -359,6 +359,35 @@ def sons():
     p = poser(p, note(SOL5, 0.5, 0.45, CLOCHETTE, attaque=0.02), 0.16)
     s["caresse"] = finir(p, -27, 0.7)
 
+    # La nuit (lot 7) : rien de grave ni de brusque, ce sont des monstres gentils.
+    # Rire (un petit monstre) : « hi-hi-hi » tout léger, trois petites notes qui sautillent vers le haut
+    # puis redescendent (triangle doux), très bas.
+    p = silence(0.6)
+    for k, (debut, f0) in enumerate(((0.0, SOL5), (0.11, LA5), (0.22, DO6), (0.34, LA5))):
+        p = poser(p, glisse([(0, f0 * 0.94), (0.05, f0 * 1.04), (0.09, f0)], 0.7 - 0.08 * k, forme="triangle", attaque=0.022), debut)
+    s["rire"] = finir(p, -30, 0.6, reverb=0.12)
+
+    # Coucou (dire bonjour, trouvé au cache-cache) : « cou-cou » qui monte (mi 5, la 5), puis une
+    # petite pluie d'étincelles de clochette (do 6, mi 6), doux.
+    p = silence(0.9)
+    p = poser(p, glisse([(0, MI5 * 0.97), (0.12, MI5)], 0.6, forme="triangle", attaque=0.02), 0.0)
+    p = poser(p, glisse([(0, LA5 * 0.97), (0.14, LA5)], 0.6, forme="triangle", attaque=0.02), 0.17)
+    for k, (debut, f) in enumerate(((0.36, DO6), (0.44, MI6), (0.52, SOL5), (0.6, DO6))):
+        p = poser(p, note(f, 0.3, 0.32, CLOCHETTE, attaque=0.012), debut)
+    s["coucou"] = finir(p, -27, 0.9)
+
+    # Nuit (la nuit vient) : une petite berceuse qui descend, lente (sol 5, mi 5, ré 5, do 5).
+    p = silence(1.0)
+    for debut, f in ((0.0, SOL5), (0.2, MI5), (0.4, RE5), (0.6, DO5)):
+        p = poser(p, note(f, 0.45, 0.55, CLOCHETTE, attaque=0.02), debut)
+    s["nuit"] = finir(p, -26, 1.0)
+
+    # Matin (le jour revient) : la même qui remonte, plus claire (do 5, mi 5, sol 5, do 6).
+    p = silence(1.0)
+    for debut, f in ((0.0, DO5), (0.16, MI5), (0.32, SOL5), (0.5, DO6)):
+        p = poser(p, note(f, 0.45, 0.55, CLOCHETTE, attaque=0.02), debut)
+    s["matin"] = finir(p, -26, 1.0)
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

@@ -91,6 +91,13 @@ extends SceneTree
 ##   animaux=0                           cache les animaux (pour mesurer ce qu'ils coûtent)
 ##   caresser=0.4                        …puis elle le caresse (ou nourrit les canards) et la capture est prise
 ##                                       0,4 s après (cœurs, bond de joie)
+##   nuit=1                             lot 7 : la nuit tout de suite (0.5 : le crépuscule, figé), sauvegardée
+##   basculer=2.0                       …ou : touche « Nuit » (« Jour » la nuit) et capture 2 s après (transition)
+##   monstre=pompon[:rang]              lot 7 (avec nuit=1) : la joueuse devant ce monstre (comme animal=), caméra
+##                                       « cote » ; « recul=1.3 » sa distance
+##   monstres=0                         cache les monstres (pour mesurer ce qu'ils coûtent)
+##   bonjour=0.6                        …puis « Dire bonjour » (ou le bouton proposé) et capture 0,6 s après
+##   cachecache=4                       …« Dire bonjour », puis « Jouer à cache-cache » : capture 4 s après
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -109,7 +116,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"meublee2": "", "piece": "", "passage": "",
 		"voix_simulees": "0", "maison": "", "tourne": "", "siege": "", "poser": "",
 		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
-		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1"}
+		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
+		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": ""}
 
 
 func _initialize() -> void:
@@ -253,8 +261,19 @@ func _capturer() -> void:
 	if _options["animaux"] == "0" and principal.village.animaux:
 		principal.village.animaux.visible = false
 		principal.village.animaux.process_mode = Node.PROCESS_MODE_DISABLED
+	if _options["nuit"] != "":
+		var v := float(_options["nuit"])
+		if v >= 1.0:
+			principal.village.cycle.regler(true, true)
+		else:
+			principal.village.cycle.poser(v)
+	if _options["monstres"] == "0" and principal.village.monstres:
+		principal.village.monstres.visible = false
+		principal.village.monstres.process_mode = Node.PROCESS_MODE_DISABLED
 	if _options["animal"] != "":
 		await _pres_animal(principal)
+	if _options["monstre"] != "":
+		await _pres_monstre(principal)
 	for i in int(_options["images"]):
 		await process_frame
 	if _options["caresser"] != "":
@@ -262,6 +281,23 @@ func _capturer() -> void:
 		if proche.is_empty() or not principal.caresser(proche["indice"]):
 			print("ÉCHEC : aucun animal à caresser")
 		for i in int(round(float(_options["caresser"]) * 60.0)):
+			await process_frame
+	if _options["basculer"] != "":
+		principal.basculer_nuit()
+		for i in int(round(float(_options["basculer"]) * 60.0)):
+			await process_frame
+	if _options["bonjour"] != "" or _options["cachecache"] != "":
+		var mn = principal.village.monstres
+		var proche: Dictionary = mn.cible_proche(principal.joueuse.global_position)
+		if proche.is_empty() or not principal.parler_monstre(proche["indice"]):
+			print("ÉCHEC : aucun monstre à qui dire bonjour")
+		elif _options["cachecache"] != "":
+			for i in 140:
+				await process_frame
+			if not principal.parler_monstre(proche["indice"]):
+				print("ÉCHEC : le monstre ne joue pas")
+		var attente := float(_options["cachecache"] if _options["cachecache"] != "" else _options["bonjour"])
+		for i in int(round(attente * 60.0)):
 			await process_frame
 	if _options["saut"] != "":
 		var joueuse = principal.get_node("Joueuse")
@@ -327,6 +363,44 @@ func _pres_animal(principal: Node) -> void:
 	joueuse.global_position = Vector3(place.x, 0.05, place.y)
 	joueuse.rotation.y = atan2(pa.x - place.x, pa.y - place.y)
 	joueuse.reset_physics_interpolation()
+	var camera: CameraSuivi = principal.get_node("CameraSuivi")
+	camera.placer_immediatement()
+	camera.recentrage_auto = false
+	camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+	await physics_frame
+
+
+## Lot 7 : la joueuse devant un monstre (`monstre=espèce[:rang]`), tournée vers lui, la caméra derrière elle.
+func _pres_monstre(principal: Node) -> void:
+	var v: PackedStringArray = str(_options["monstre"]).split(":")
+	var rang := int(v[1]) if v.size() > 1 else 0
+	var trouve: Node3D = null
+	for m in principal.village.monstres.monstres:
+		if m.espece == v[0]:
+			if rang == 0:
+				trouve = m
+				break
+			rang -= 1
+	if trouve == null:
+		print("ÉCHEC : pas de monstre « %s »" % _options["monstre"])
+		return
+	var joueuse: Node3D = principal.get_node("Joueuse")
+	var pa: Vector2 = trouve.promeneur.position
+	var avant := Vector2(sin(trouve.promeneur.cap), cos(trouve.promeneur.cap))
+	var recul := float(_options["recul"]) if _options["recul"] != "1.1" else 1.3
+	var carte = principal.village.monstres.carte
+	var place := pa + avant * recul
+	if not carte.libre(place):
+		for k in 16:
+			var essai := pa + avant.rotated(k * TAU / 16.0) * recul
+			if carte.libre(essai):
+				place = essai
+				break
+	joueuse.global_position = Vector3(place.x, 0.05, place.y)
+	joueuse.rotation.y = atan2(pa.x - place.x, pa.y - place.y)
+	joueuse.reset_physics_interpolation()
+	# Il la regarde déjà (le promeneur se tourne vers elle).
+	trouve.promeneur.cap = atan2(place.x - pa.x, place.y - pa.y)
 	var camera: CameraSuivi = principal.get_node("CameraSuivi")
 	camera.placer_immediatement()
 	camera.recentrage_auto = false

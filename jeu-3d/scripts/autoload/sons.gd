@@ -30,7 +30,7 @@ const DOSSIER := "res://assets/sons/"
 ## Les sons du jeu (assets/sons/<nom>.wav).
 const NOMS: PackedStringArray = ["carte", "trouve", "bouton", "juste", "a_revoir", "reveler", "niveau",
 		"ninja", "etoiles", "coffre", "entrer", "sortir", "saut", "croquer", "lampe", "minutes", "bonbon",
-		"plouf", "ronron", "ouaf", "coin", "piou", "caresse"]
+		"plouf", "ronron", "ouaf", "coin", "piou", "caresse", "rire", "coucou", "nuit", "matin"]
 const SURFACES: PackedStringArray = ["herbe", "bois"]
 ## Variantes de chaque bruit de pas (pas_herbe_1.wav à pas_herbe_4.wav).
 const VARIANTES_PAS := 4

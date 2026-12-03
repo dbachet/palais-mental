@@ -118,7 +118,9 @@ var _morceaux_queue: Array = []
 const DUREE_JOIE := 0.9
 const DUREE_APPARITION := 0.35
 
-static var _materiau_corps: StandardMaterial3D
+static var _materiau_corps: ShaderMaterial
+## Lot 7 (la nuit) : la lueur pastel des compagnons, dehors la nuit (0 de jour et dans les maisons).
+static var lueur := 0.0
 static var _materiau_aile: StandardMaterial3D
 static var _materiau_ombre: StandardMaterial3D
 static var _etoile_alpha: ImageTexture
@@ -682,15 +684,23 @@ func _fusion(morceaux: Array, nom: String) -> MeshInstance3D:
 	return mi
 
 
-static func _mat_corps() -> StandardMaterial3D:
+## Le matériau du corps : couleurs des sommets, lisière claire (comme un StandardMaterial3D, rugosité
+## 0,7) ; la nuit (lot 7), une lueur pastel douce (lueur_pastel.gdshader, regler_lueur()).
+static func _mat_corps() -> ShaderMaterial:
 	if _materiau_corps == null:
-		_materiau_corps = StandardMaterial3D.new()
-		_materiau_corps.vertex_color_use_as_albedo = true
-		_materiau_corps.roughness = 0.7
-		_materiau_corps.rim_enabled = true
-		_materiau_corps.rim = 0.35
-		_materiau_corps.rim_tint = 0.6
+		_materiau_corps = ShaderMaterial.new()
+		_materiau_corps.shader = preload("res://scripts/nuit/lueur_pastel.gdshader")
+		_materiau_corps.set_shader_parameter("lisiere", 0.35)
+		_materiau_corps.set_shader_parameter("lueur", lueur)
 	return _materiau_corps
+
+
+## Lot 7 : la lueur de tous les compagnons (0 : de jour ; environ 0,3 : dehors la nuit).
+static func regler_lueur(v: float) -> void:
+	if v == lueur and _materiau_corps != null:
+		return
+	lueur = v
+	_mat_corps().set_shader_parameter("lueur", v)
 
 
 static func _mat_aile() -> StandardMaterial3D:

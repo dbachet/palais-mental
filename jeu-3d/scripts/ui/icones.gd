@@ -6,7 +6,7 @@ extends RefCounted
 ## - Kenney Mobile Controls (CC0, assets/kenney/mobile-controls/) : rouage, coche, croix,
 ##   flèche qui tourne, haut-parleur ;
 ## - dessinées ici, en formes simples (champs de distance, bords lissés) : appareil photo, image,
-##   crayon, globe, livre, échanger, effacer, question.
+##   crayon, globe, livre, échanger, effacer, question ; lune et soleil (lot 7 : « Nuit » / « Jour »).
 ##
 ##   bouton.icon = Icones.texture("appareil_photo")
 
@@ -17,7 +17,7 @@ const KENNEY := {
 	"actualiser": "res://assets/kenney/mobile-controls/icon_arrow_rotate.png",
 	"son": "res://assets/kenney/mobile-controls/icon_sound.png",
 }
-const DESSINEES := ["appareil_photo", "image", "crayon", "globe", "livre", "echanger", "effacer", "question"]
+const DESSINEES := ["appareil_photo", "image", "crayon", "globe", "livre", "echanger", "effacer", "question", "lune", "soleil"]
 ## Pictogramme de chaque type de liste (au lieu de 📖 ✏️ 🌍).
 const PAR_TYPE := {"revision": "livre", "mots": "crayon", "langue": "globe"}
 ## Côté des icônes dessinées, en pixels (comme les icônes Kenney « Large »).
@@ -199,3 +199,21 @@ static func _question(p: Vector2) -> float:
 	var crochet := maxf(_anneau(p, Vector2(48, 38), 13, 8), -_polygone(p, PackedVector2Array([Vector2(48, 38), Vector2(20, 50), Vector2(20, 70), Vector2(48, 70)])))
 	var signe := minf(crochet, minf(_trait(p, Vector2(48, 51), Vector2(48, 58), 8), _cercle(p, Vector2(48, 70), 5)))
 	return maxf(_cercle(p, c, 40), -signe)
+
+
+# Lune (lot 7, « Nuit ») : un croissant bien rond (un disque moins un disque décalé) et deux petites étoiles.
+static func _lune(p: Vector2) -> float:
+	var croissant := maxf(_cercle(p, Vector2(44, 50), 34), -_cercle(p, Vector2(62, 38), 28))
+	var etoiles := minf(_cercle(p, Vector2(78, 70), 5), _cercle(p, Vector2(70, 84), 3.5))
+	return minf(croissant, etoiles)
+
+
+# Soleil (lot 7, « Jour ») : un disque et huit rayons arrondis.
+static func _soleil(p: Vector2) -> float:
+	var c := Vector2(48, 48)
+	var d := _cercle(p, c, 20)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var u := Vector2(cos(a), sin(a))
+		d = minf(d, _trait(p, c + u * 29, c + u * 40, 8))
+	return d

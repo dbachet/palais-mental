@@ -32,7 +32,7 @@
 #   longue-vue et la tente la nuit, dans les mêmes limites ;
 #   le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») : Ma maison avec sa
 #   cuisine et sa salle de bain (dans le bain, sous la douche), elle avec ses deux bagages et trois
-#   compagnons, des objets sortis dans le village, et l'annexe du Magasin de meubles ;
+#   compagnons, des objets sortis dans le village, à la montagne et à la piscine, et l'annexe du magasin Meubles ;
 #   l'école (lot 12) : devant elle (jour et nuit), la classe, et l'enquête (la question au panier, le guide
 #   devant un indice qui brille, Noisette endormie, la fin dans la classe), dans les limites du dehors et
 #   du dedans.
@@ -323,6 +323,10 @@ mesurer ma_maison_bain_mousse 150 300000 amenager=1 utiliser=bain apres=1.5 face
 mesurer ma_maison_douche 150 300000 amenager=1 utiliser=douche apres=1.5 face=160 porter=sac,valise compagnons=mouton,licorne,lapin
 mesurer village_objets_dehors 250 300000 porter=sac,valise contenu=8 dehors=4 compagnons=fee,lapin,dragon
 mesurer place_nord_sac_valise 250 300000 porter=sac,valise compagnons=mouton,licorne,lapin
+# Demande du parent (3 déc. 2026) : des objets sortis au camp de la montagne et sur la plage de la piscine,
+# avec trois compagnons (un objet en train de servir à la piscine : elle mange).
+mesurer montagne_objets_sortis 250 300000 porter=sac,valise contenu=6 dehors=4 lieu=montagne ici=3.2,6.2,180 compagnons=fee,lapin,dragon
+mesurer piscine_objets_sortis 250 300000 porter=sac objets=deco:pizza,objet:cupcake,meuble:radio,deco:glass contenu=4 dehors=4 lieu=piscine ici=-2,7,90 geste=1 apres=1.2 compagnons=mouton,licorne,lapin
 unset CAPTURE
 
 # Lot 12 : l'école et l'enquête « Le mystère de la mascotte ». Devant l'école (de jour, et la nuit), dans la

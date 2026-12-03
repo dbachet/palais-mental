@@ -6,7 +6,8 @@ extends CanvasLayer
 ## - Une rangée de cases par bagage porté (6 pour le sac à dos, 12 pour la valise) : chaque objet est
 ##   une grosse vignette ; les cases vides sont des ronds pâles (on voit la place qui reste).
 ## - Toucher un objet le choisit (bord rose vif) ; « Sortir » le sort : dans Ma maison, il est posé
-##   devant elle ; dans le village, par terre devant elle. Ailleurs, « Sortir » n'est pas proposé : un
+##   devant elle ; dans le village, à la piscine et à la montagne (demande du parent, 3 déc. 2026), par
+##   terre devant elle. Ailleurs, « Sortir » n'est pas proposé : un
 ##   petit message dit où on peut sortir les objets.
 ## - Dans Ma maison, « Laisser à la maison » sous chaque bagage le range dans son coin, avec ce qu'il
 ##   contient.
@@ -20,11 +21,12 @@ signal ferme
 
 const TAILLE_CASE := 112
 const COLONNES := 6
-const MESSAGE_AILLEURS := "On sort les objets dans Ma maison ou dehors, dans le village."
+const MESSAGE_AILLEURS := "On sort les objets dans Ma maison, dans le village, à la piscine ou à la montagne."
 const MESSAGE_CHOISIR := "Touche un objet, puis « Sortir »."
 const MESSAGE_VIDE := "Ton sac est vide. Près d'un petit objet, « Mettre dans le sac »."
 
-## Le lieu : « maison » (Ma maison), « dehors » (le village) ou "" (ailleurs : on ne sort rien).
+## Le lieu : « maison » (Ma maison), « dehors » (le village, la piscine, la montagne) ou "" (ailleurs : on
+## ne sort rien).
 var lieu := ""
 ## L'objet choisi : bagage et rang (-1 : rien).
 var choix_bagage := ""

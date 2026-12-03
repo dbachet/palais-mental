@@ -105,7 +105,7 @@ static func raison(gain: int, info := false) -> String:
 		return "Tu as déjà tout le temps possible pour aujourd'hui." if info else "Tu as assez joué pour aujourd'hui. À demain !"
 	if info:
 		return "Chaque séance terminée dans une autre maison te donne %d minutes de plus (%d minutes par jour au plus)." % [
-				gain, Reglages.TEMPS_JEU_MAX_MINUTES]
+				gain, int(TempsJeu.reglages()["max"])]
 	return "Termine une séance dans une autre maison : elle te donne %d minutes de plus." % gain
 
 

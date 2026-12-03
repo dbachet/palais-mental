@@ -14,6 +14,13 @@ extends Node
 ## Jamais pendant la révision (Apprendre, Interrogation, le coffre), l'atelier, une pause, l'espace
 ## parents, ni quand l'app est en arrière-plan.
 ## Rangé dans la Sauvegarde (clé « temps_jeu » : { date, utilise (secondes), gagne (minutes) }).
+##
+## Demande du parent (3 déc. 2026, « possibilité de modifier le temps de jeu depuis la partie parents ») :
+## les minutes offertes, gagnées par séance et le maximum par jour viennent des réglages de l'espace
+## parents (Sauvegarde.temps_parents(), schéma 13 ; au départ ceux de Reglages : 15 / +5 / 45), et
+## « Illimité » arrête de compter. Le temps qui reste aujourd'hui est toujours recalculé avec les
+## réglages du moment (jamais négatif) : baisser le maximum sous ce qu'elle a déjà joué le met à zéro,
+## le remonter rend du temps tout de suite.
 
 ## Le temps du jour vient de finir pendant le jeu libre (émis une seule fois par épuisement).
 signal temps_fini
@@ -26,6 +33,9 @@ var condition := Callable()
 var horloge := Callable(self, "_jour_systeme")
 ## Faux quand l'app est en arrière-plan (ou a perdu le focus).
 var au_premier_plan := true
+
+## « Illimité » : ce qui reste (une journée, jamais atteinte : le temps ne compte pas).
+const SECONDES_ILLIMITE := 86400.0
 
 ## Secondes jouées pas encore écrites dans la sauvegarde (enAttente de l'app web).
 var en_attente := 0.0
@@ -57,13 +67,36 @@ func etat() -> Dictionary:
 	return t
 
 
+## Les réglages de l'espace parents : { offert, seance, max (minutes), illimite }.
+func reglages() -> Dictionary:
+	return Sauvegarde.temps_parents()
+
+
+## Vrai quand l'espace parents a choisi « Illimité » : le temps de jeu ne compte plus.
+func illimite() -> bool:
+	return bool(reglages()["illimite"])
+
+
+## L'espace parents change les réglages (`t` : { offert, seance, max, illimite }, relus dans leurs
+## bornes) : ils sont écrits, et le temps restant d'aujourd'hui est recalculé tout de suite.
+func changer_reglages(t: Dictionary) -> void:
+	sauver()
+	Sauvegarde.garder_temps_parents(t)
+	_fini_signale = false
+	_seconde_affichee = -1
+	temps_change.emit(restant())
+
+
 ## Minutes de jeu du jour : offertes + gagnées par les séances (jamais plus que le plafond).
 func minutes_du_jour() -> int:
-	return mini(Reglages.TEMPS_JEU_OFFERT_MINUTES + int(etat()["gagne"]), Reglages.TEMPS_JEU_MAX_MINUTES)
+	var r := reglages()
+	return mini(int(r["offert"]) + int(etat()["gagne"]), int(r["max"]))
 
 
-## Secondes qui restent aujourd'hui.
+## Secondes qui restent aujourd'hui (jamais négatif ; « Illimité » : une journée entière).
 func restant() -> float:
+	if illimite():
+		return SECONDES_ILLIMITE
 	var t := etat()
 	return maxf(0.0, minutes_du_jour() * 60.0 - float(t["utilise"]) - en_attente)
 
@@ -73,12 +106,17 @@ func peut_jouer() -> bool:
 
 
 ## Minutes qu'une séance terminée donnerait maintenant (5, moins près du plafond, 0 au plafond).
+## « Illimité » : 0 (rien à gagner).
 func minutes_a_gagner() -> int:
-	return clampi(Reglages.TEMPS_JEU_MAX_MINUTES - minutes_du_jour(), 0, Reglages.TEMPS_JEU_SEANCE_MINUTES)
+	if illimite():
+		return 0
+	var r := reglages()
+	return clampi(int(r["max"]) - minutes_du_jour(), 0, int(r["seance"]))
 
 
 ## Une séance de révision vient de se terminer (une pièce en Apprendre ou en Interrogation, une
-## partie du coffre) : +5 minutes de jeu aujourd'hui, jamais au-delà de 45 minutes par jour. Renvoie
+## partie du coffre) : +5 minutes de jeu aujourd'hui (réglages de l'espace parents), jamais au-delà
+## du maximum du jour (45 minutes au départ). Renvoie
 ## les minutes ajoutées (0 au plafond). L'écran de fin les affiche (« +5 min ») avec un son doux.
 func gagner_seance() -> int:
 	var gain := minutes_a_gagner()
@@ -99,7 +137,7 @@ func sauver() -> void:
 	if en_attente <= 0.0:
 		return
 	var t := etat()
-	t["utilise"] = minf(float(t["utilise"]) + en_attente, Reglages.TEMPS_JEU_MAX_MINUTES * 60.0)
+	t["utilise"] = minf(float(t["utilise"]) + en_attente, Reglages.TEMPS_JEU_MAX_BORNES.y * 60.0)
 	en_attente = 0.0
 	Sauvegarde.garder_temps_jeu(t)
 
@@ -111,12 +149,14 @@ func activite() -> void:
 
 ## Vrai si le temps tourne en ce moment.
 func compte() -> bool:
-	return au_premier_plan and condition.is_valid() and bool(condition.call()) \
+	return not illimite() and au_premier_plan and condition.is_valid() and bool(condition.call()) \
 			and inactif < Reglages.TEMPS_JEU_PAUSE_APRES_SECONDES
 
 
 ## Texte discret du temps restant (jamais de secondes qui défilent : pas de chronomètre stressant).
 func texte() -> String:
+	if illimite():
+		return "Temps libre"
 	var r := restant()
 	if r <= 0.0:
 		return "Plus de temps de jeu"

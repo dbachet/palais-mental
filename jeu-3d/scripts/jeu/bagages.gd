@@ -12,7 +12,11 @@ extends RefCounted
 ## - « Sortir » (panneau du sac) : dans Ma maison, l'objet est posé devant elle comme avec Décorer (au
 ##   sol, ou sur le meuble devant elle) ; dans le village, il est posé par terre devant elle et y reste
 ##   (sauvegardé : « dehors ») jusqu'à ce qu'elle le remette dans un sac ; ailleurs (maisons de
-##   révision, magasins, piscine, montagne), on ne sort rien.
+##   révision, magasins, école), on ne sort rien.
+## - Demande du parent (3 déc. 2026, « pouvoir sortir les objets dans la montagne, à la piscine
+##   aussi ») : la piscine et la montagne sont aussi des lieux « dehors » (LIEUX), chacun avec ses
+##   objets et son maximum (Reglages.BAGAGES_DEHORS_MAX_LIEUX). À la montagne, un objet peut être posé
+##   sur un rocher : sa hauteur est gardée (« hauteur », m, repère du lieu).
 ## - Les comptes de Ma maison : un objet de Décorer est toujours à un seul endroit : posé, dans la
 ##   réserve de Décorer, dans un sac, ou dehors. La réserve (MaMaison.disponibles()) retire ce qui est
 ##   dans les sacs et dehors (hors_maison()) : rien ne se perd, rien ne se double.
@@ -31,9 +35,13 @@ const NOMS := {"sac_a_dos": "le sac à dos", "valise": "la valise"}
 const DANS := {"sac_a_dos": "Mettre dans le sac", "valise": "Mettre dans la valise"}
 ## Les objets qui vont d'abord dans la valise (quand elle la porte, avec de la place).
 const VALISE_D_ABORD: PackedStringArray = ["deco:bonbonniere"]
-## Le lieu où l'on peut sortir un objet par terre (le village) : numéro de lieu (0 : le village).
+## Les lieux où l'on peut sortir un objet par terre : numéro de lieu (0 : le village ; sinon le numéro de
+## l'intérieur, Piscine.NUMERO et Montagne.NUMERO).
 const LIEU_VILLAGE := 0
-## Objets posés dehors au plus (le budget du village).
+const LIEU_PISCINE := 9
+const LIEU_MONTAGNE := 10
+const LIEUX: PackedInt32Array = [0, 9, 10]
+## Objets posés dehors au plus dans le village (son budget) ; les autres lieux : dehors_max().
 const DEHORS_MAX := Reglages.BAGAGES_DEHORS_MAX
 
 
@@ -151,9 +159,9 @@ static func hors_maison(cle: String) -> int:
 	return n
 
 
-# --- Dehors (le village) ---------------------------------------------------------------------
+# --- Dehors (le village, la piscine, la montagne) ---------------------------------------
 
-## Les objets posés dehors dans le lieu `lieu` : [{ cle, lieu, position: [x, z], angle }] (copie).
+## Les objets posés dehors dans le lieu `lieu` : [{ cle, lieu, position: [x, z], angle (, hauteur) }] (copie).
 static func dehors(lieu := LIEU_VILLAGE) -> Array:
 	var r: Array = []
 	for o: Dictionary in _d()["dehors"]:
@@ -162,15 +170,24 @@ static func dehors(lieu := LIEU_VILLAGE) -> Array:
 	return r
 
 
-static func dehors_plein() -> bool:
-	return _d()["dehors"].size() >= DEHORS_MAX
+## Objets posés au plus dans le lieu `lieu` (0 pour un lieu inconnu).
+static func dehors_max(lieu := LIEU_VILLAGE) -> int:
+	return int(Reglages.BAGAGES_DEHORS_MAX_LIEUX.get(lieu, 0))
 
 
-## Pose `cle` dehors en (x, z) du lieu `lieu`, tourné de `angle` (radians). Faux si c'est plein.
-static func deposer(cle: String, lieu: int, position: Vector2, angle: float) -> bool:
-	if dehors_plein():
+static func dehors_plein(lieu := LIEU_VILLAGE) -> bool:
+	return dehors(lieu).size() >= dehors_max(lieu)
+
+
+## Pose `cle` dehors en (x, z) du lieu `lieu`, tourné de `angle` (radians) ; `hauteur` (m, repère du lieu) :
+## gardée seulement si c'est un nombre (la montagne : sur un rocher). Faux si c'est plein.
+static func deposer(cle: String, lieu: int, position: Vector2, angle: float, hauteur := NAN) -> bool:
+	if dehors_plein(lieu):
 		return false
-	_d()["dehors"].append({"cle": cle, "lieu": lieu, "position": [position.x, position.y], "angle": angle})
+	var o := {"cle": cle, "lieu": lieu, "position": [position.x, position.y], "angle": angle}
+	if not is_nan(hauteur):
+		o["hauteur"] = hauteur
+	_d()["dehors"].append(o)
 	_ecrire()
 	return true
 

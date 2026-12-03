@@ -9,6 +9,12 @@ extends CanvasLayer
 ##      volume des sons (curseur), bruits de pas (oui / non), vitesse de la voix (curseur),
 ##      « Essayer la voix », et la voix de chaque langue (française, anglaise, espagnole,
 ##      allemande) parmi celles de l'appareil ; tout est gardé dans la Sauvegarde.
+##   Demande du parent (3 déc. 2026, « possibilité de modifier le temps de jeu depuis la partie
+##   parents ») : la section « Temps de jeu », entre les listes et les réglages : minutes offertes
+##   chaque jour (15 au départ), gagnées par séance terminée (5), maximum par jour (45), avec de gros
+##   boutons − et + (de 5 en 5, dans les bornes de Reglages ; le maximum jamais sous les offertes),
+##   et « Temps de jeu illimité » (Oui / Non, Non au départ). Chaque appui est écrit tout de suite
+##   (TempsJeu.changer_reglages()) et le temps qui reste aujourd'hui est montré, recalculé.
 ## Le jeu est en pause tant que l'espace est ouvert ; l'espace, lui, tourne toujours.
 ## Pas d'emoji dans les boutons (iOS ne les affiche pas de façon sûre) : icônes de Icones.
 
@@ -29,6 +35,14 @@ var curseur_debit: HSlider
 var bouton_essayer_voix: Button
 ## Code de langue (« fr ») -> { "nom": Label, "avant": Button, "apres": Button, "ecouter": Button }.
 var rangees_voix := {}
+## Temps de jeu (demande du parent, 3 déc. 2026) : réglage (« offert », « seance », « max ») ->
+## { "valeur": Label, "moins": Button, "plus": Button }, « Illimité » oui / non, et ce qui reste aujourd'hui.
+var rangees_temps := {}
+var bouton_illimite_oui: Button
+var bouton_illimite_non: Button
+var _etiquette_reste: Label
+const NOMS_TEMPS := {"offert": "Minutes offertes chaque jour", "seance": "Gagnées par séance terminée",
+		"max": "Maximum par jour"}
 ## Ordre des langues dans les réglages (le français d'abord).
 const ORDRE_LANGUES := ["fr", "en", "es", "de"]
 const NOMS_VOIX := {"fr": "Voix française", "en": "Voix anglaise", "es": "Voix espagnole", "de": "Voix allemande"}
@@ -256,7 +270,7 @@ func _creer_panneau() -> void:
 	boite.add_theme_constant_override("separation", 12)
 	panneau.add_child(boite)
 	var haut := HBoxContainer.new()
-	var titre := StyleParents.texte("Espace parents : les listes des maisons", 32)
+	var titre := StyleParents.texte("Espace parents : listes, temps de jeu, réglages", 32)
 	titre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	haut.add_child(titre)
 	var fermer_bouton := StyleParents.gros_bouton("Fermer", "croix")
@@ -278,7 +292,126 @@ func _creer_panneau() -> void:
 	_contenu_etat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_contenu_etat.add_theme_constant_override("separation", 10)
 	colonne.add_child(_contenu_etat)
+	colonne.add_child(_creer_temps_jeu())
 	colonne.add_child(_creer_reglages())
+
+
+## La section « Temps de jeu » (demande du parent, 3 déc. 2026) : trois réglages en minutes avec de gros
+## boutons - et +, « Temps de jeu illimité » oui / non, et ce qui reste aujourd'hui.
+func _creer_temps_jeu() -> Control:
+	var boite := VBoxContainer.new()
+	boite.name = "TempsDeJeu"
+	boite.add_theme_constant_override("separation", 10)
+	boite.add_child(StyleParents.texte("Temps de jeu", 30))
+	for nom: String in ["offert", "seance", "max"]:
+		var ligne := HBoxContainer.new()
+		ligne.name = "Temps_" + nom
+		ligne.add_theme_constant_override("separation", 16)
+		var etiquette := StyleParents.texte_court(NOMS_TEMPS[nom])
+		etiquette.custom_minimum_size.x = 420
+		ligne.add_child(etiquette)
+		var moins := StyleParents.bouton("-", 52)
+		moins.name = "Moins"
+		moins.custom_minimum_size = Vector2(96, 66)
+		moins.pressed.connect(changer_temps.bind(nom, -1))
+		ligne.add_child(moins)
+		var valeur := StyleParents.texte_court("", 32)
+		valeur.name = "Valeur"
+		valeur.custom_minimum_size.x = 150
+		valeur.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ligne.add_child(valeur)
+		var plus := StyleParents.bouton("+", 44)
+		plus.name = "Plus"
+		plus.custom_minimum_size = Vector2(96, 66)
+		plus.pressed.connect(changer_temps.bind(nom, 1))
+		ligne.add_child(plus)
+		boite.add_child(ligne)
+		rangees_temps[nom] = {"valeur": valeur, "moins": moins, "plus": plus}
+	var ligne_illimite := HBoxContainer.new()
+	ligne_illimite.name = "Temps_illimite"
+	ligne_illimite.add_theme_constant_override("separation", 16)
+	var nom_illimite := StyleParents.texte_court("Temps de jeu illimité")
+	nom_illimite.custom_minimum_size.x = 420
+	ligne_illimite.add_child(nom_illimite)
+	var groupe := ButtonGroup.new()
+	bouton_illimite_oui = StyleParents.bouton_choix("Oui", groupe)
+	bouton_illimite_oui.name = "IllimiteOui"
+	bouton_illimite_oui.toggled.connect(func(oui: bool) -> void:
+		if oui:
+			regler_illimite(true))
+	ligne_illimite.add_child(bouton_illimite_oui)
+	bouton_illimite_non = StyleParents.bouton_choix("Non", groupe)
+	bouton_illimite_non.name = "IllimiteNon"
+	bouton_illimite_non.toggled.connect(func(non: bool) -> void:
+		if non:
+			regler_illimite(false))
+	ligne_illimite.add_child(bouton_illimite_non)
+	boite.add_child(ligne_illimite)
+	_etiquette_reste = StyleParents.texte("", StyleParents.TAILLE - 2, StyleParents.COULEUR_SUCCES)
+	_etiquette_reste.name = "Reste"
+	boite.add_child(_etiquette_reste)
+	return boite
+
+
+## Les réglages du temps de jeu après un appui sur - (`sens` -1) ou + (1) pour `nom` (« offert »,
+## « seance », « max ») : de Reglages.TEMPS_JEU_PAS_MINUTES, dans les bornes ; plus d'offertes que le
+## maximum le remonte, et le maximum ne descend jamais sous les offertes.
+static func temps_apres(t: Dictionary, nom: String, sens: int) -> Dictionary:
+	var r := t.duplicate()
+	var bornes: Vector2i = {"offert": Reglages.TEMPS_JEU_OFFERT_BORNES, "seance": Reglages.TEMPS_JEU_SEANCE_BORNES,
+			"max": Reglages.TEMPS_JEU_MAX_BORNES}[nom]
+	var bas := bornes.x if nom != "max" else maxi(bornes.x, int(r["offert"]))
+	r[nom] = clampi(int(r[nom]) + sens * Reglages.TEMPS_JEU_PAS_MINUTES, bas, bornes.y)
+	if nom == "offert" and int(r["offert"]) > int(r["max"]):
+		r["max"] = mini(int(r["offert"]), Reglages.TEMPS_JEU_MAX_BORNES.y)
+	return r
+
+
+## - ou + sur un réglage du temps de jeu : écrit tout de suite, le temps du jour est recalculé.
+func changer_temps(nom: String, sens: int) -> void:
+	var t := TempsJeu.reglages()
+	if bool(t["illimite"]):
+		return
+	var r := temps_apres(t, nom, sens)
+	if r != t:
+		TempsJeu.changer_reglages(r)
+		Sons.jouer("bouton")
+	_remplir_temps()
+
+
+## « Temps de jeu illimité » : oui, le temps ne compte plus ; non, il compte de nouveau.
+func regler_illimite(oui: bool) -> void:
+	var t := TempsJeu.reglages()
+	if bool(t["illimite"]) != oui:
+		t["illimite"] = oui
+		TempsJeu.changer_reglages(t)
+	_remplir_temps()
+
+
+## « 15 min » ; « 1 h » ; « 1 h 30 ».
+static func texte_minutes(m: int) -> String:
+	if m < 60:
+		return "%d min" % m
+	return "%d h" % (m / 60) if m % 60 == 0 else "%d h %02d" % [m / 60, m % 60]
+
+
+func _remplir_temps() -> void:
+	var t := TempsJeu.reglages()
+	var illimite := bool(t["illimite"])
+	for nom: String in rangees_temps:
+		var r: Dictionary = rangees_temps[nom]
+		r["valeur"].text = texte_minutes(int(t[nom])) if nom != "seance" else "+" + texte_minutes(int(t[nom]))
+		r["valeur"].modulate.a = 0.4 if illimite else 1.0
+		r["moins"].disabled = illimite or temps_apres(t, nom, -1) == t
+		r["plus"].disabled = illimite or temps_apres(t, nom, 1) == t
+	bouton_illimite_oui.set_pressed_no_signal(illimite)
+	bouton_illimite_non.set_pressed_no_signal(not illimite)
+	if illimite:
+		_etiquette_reste.text = "Le temps de jeu ne compte pas : on joue autant qu'on veut."
+	else:
+		var reste := int(ceil(TempsJeu.restant() / 60.0))
+		_etiquette_reste.text = "Aujourd'hui : %s de jeu en tout, il reste %s." % [texte_minutes(TempsJeu.minutes_du_jour()),
+				texte_minutes(reste)]
 
 
 ## La petite section « Réglages » : volume des sons et bruits de pas (autoload Sons).
@@ -454,6 +587,7 @@ func _remplir_reglages() -> void:
 	curseur_debit.set_value_no_signal(Voix.debit())
 	_etiquette_debit.text = texte_debit(Voix.debit())
 	_remplir_voix()
+	_remplir_temps()
 
 
 ## « 0,8 · un peu lente » : le débit (1 = normal sur l'iPad) et un mot pour le parent.

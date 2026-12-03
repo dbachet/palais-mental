@@ -80,7 +80,7 @@ func test_les_magasins_dans_le_village() -> void:
 	_rediriger()
 	var principal: Node = await _principal()
 	var village: Village = principal.village
-	var attendus := {7: ["habits", "Boutique d'habits"], 8: ["meubles", "Magasin de meubles"]}
+	var attendus := {7: ["habits", "Vêtements"], 8: ["meubles", "Meubles"]}
 	for n: int in attendus:
 		var m := village.maison(n)
 		verifier(m.magasin == attendus[n][0], "maison %d : magasin « %s » (%s)" % [n, attendus[n][0], m.magasin])

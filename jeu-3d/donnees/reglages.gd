@@ -128,6 +128,15 @@ const TEMPS_JEU_OFFERT_MINUTES := 15
 const TEMPS_JEU_SEANCE_MINUTES := 5
 ## Minutes de jeu par jour au plus, offertes comprises.
 const TEMPS_JEU_MAX_MINUTES := 45
+## Demande du parent (3 déc. 2026, « possibilité de modifier le temps de jeu depuis la partie parents ») :
+## ces trois valeurs sont celles de départ ; l'espace parents les change (Sauvegarde, clé « temps_parents »,
+## schéma 13 ; TempsJeu.reglages()). Bornes des réglages (minutes) et pas des boutons + et - :
+## offertes de 0 à 120, par séance de 0 à 30, maximum de 5 à 180 et jamais moins que les offertes.
+## « Illimité » (désactivé au départ) : le temps de jeu ne compte plus.
+const TEMPS_JEU_OFFERT_BORNES := Vector2i(0, 120)
+const TEMPS_JEU_SEANCE_BORNES := Vector2i(0, 30)
+const TEMPS_JEU_MAX_BORNES := Vector2i(5, 180)
+const TEMPS_JEU_PAS_MINUTES := 5
 ## TEMPS_JEU.pauseApresSecondes (app web) : sans toucher l'écran, le temps ne compte plus.
 const TEMPS_JEU_PAUSE_APRES_SECONDES := 60
 ## TempsJeu.tic() (app web) : le temps joué est écrit toutes les 5 secondes (enAttente >= 5).
@@ -148,3 +157,7 @@ const MAGASIN_MAX_PAR_OBJET := 6
 const BAGAGES_CAPACITE := {"sac_a_dos": 6, "valise": 12}
 ## Objets sortis dans le village au plus (le budget du village : un seul maillage pour eux tous).
 const BAGAGES_DEHORS_MAX := 40
+## Demande du parent (3 déc. 2026) : on sort aussi les objets à la piscine et à la montagne. Objets
+## sortis au plus dans chaque lieu (numéro de lieu : 0 le village, 9 la piscine, 10 la montagne ; un
+## maillage par lieu, un ou deux appels de dessin).
+const BAGAGES_DEHORS_MAX_LIEUX := {0: BAGAGES_DEHORS_MAX, 9: 16, 10: 24}

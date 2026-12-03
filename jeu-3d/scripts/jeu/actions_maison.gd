@@ -50,13 +50,24 @@ extends Node3D
 ## - baignoire : « Prendre un bain » : elle s'assoit au fond, les jambes allongées, dans la mousse
 ##   (qui cache ses jambes) ; le bouton devient « Sortir du bain » ;
 ## - les gourmandises de la cuisine (CatalogueDeco.A_MANGER) : « Manger », comme les autres.
+##
+## Demande du parent (3 déc. 2026, « une fois sortis, on doit pouvoir soit utiliser (manger, jouer,
+## petite animation) soit les remettre dans le sac ») : les objets sortis du sac dans le village, à la
+## piscine et à la montagne (ObjetsDehors.elements_actions(), definir_dehors()) ont la même action que
+## dans Ma maison (action_de()) :
+## - « Manger » : comme dans Ma maison, la gourmandise revient à sa place après (elle n'est pas
+##   mangée pour de bon : rien ne se perd) ; l'élément dit qui la cache (« cacheur ») ;
+## - radio, enceintes : « Jouer de la musique » (Interact, le petit air « reveler », des notes de
+##   musique qui montent en se balançant pendant 3 s, EffetsMaison.notes()), partout ;
+## - lampe : « Allumer » / « Éteindre » ; bonbonnière : « Prendre un bonbon » ;
+## - le reste : « Toucher », avec de petites paillettes qui s'envolent (EffetsMaison.paillettes()).
 
 ## Les actions, et le texte du gros bouton.
 const LIBELLES := {"manger": "Manger", "s_asseoir": "S'asseoir", "s_allonger": "S'allonger",
 		"allumer": "Allumer", "eteindre": "Éteindre", "toucher": "Toucher", "se_lever": "Se lever",
 		"bonbon": "Prendre un bonbon", "laver": "Se laver les mains", "cuisiner": "Cuisiner",
 		"frigo": "Ouvrir le frigo", "douche": "Prendre une douche", "chasse": "Tirer la chasse",
-		"bain": "Prendre un bain", "sortir_du_bain": "Sortir du bain"}
+		"bain": "Prendre un bain", "sortir_du_bain": "Sortir du bain", "musique": "Jouer de la musique"}
 ## Les actions qui passent avant le meuble qui porte l'objet (gros bouton) : PRIORITE.
 const AVANT_LE_MEUBLE: PackedStringArray = ["manger", "bonbon"]
 ## Distance (m, à plat) à l'objet en dessous de laquelle le bouton apparaît.
@@ -72,6 +83,8 @@ const SIEGES: PackedStringArray = ["chairCushion", "loungeChairRelax", "loungeCh
 const LITS: PackedStringArray = ["bedSingle", "bedDouble", "bedBunk"]
 const LAMPES: PackedStringArray = ["lampRoundTable", "lampSquareTable", "lampRoundFloor", "lampSquareFloor", "lampWall"]
 const MUSIQUE: PackedStringArray = ["radio", "speakerSmall", "speaker", "televisionVintage", "televisionModern"]
+## Parmi eux, ceux qui jouent de la musique (« Jouer de la musique ») ; les télévisions : « Toucher ».
+const JOUE_MUSIQUE: PackedStringArray = ["radio", "speakerSmall", "speaker"]
 const SANS_ACTION: PackedStringArray = ["rugRound", "rugSquare", "rugRectangle", "rugRounded", "rugDoormat"]
 ## Les actions où elle reste (jusqu'à « Se lever ») ; les autres finissent seules.
 const TENUES: PackedStringArray = ["s_asseoir", "s_allonger", "bain"]
@@ -79,7 +92,8 @@ const TENUES: PackedStringArray = ["s_asseoir", "s_allonger", "bain"]
 const ACTIONS_DECO := {"kitchenSink": "laver", "bathroomSinkSquare": "laver", "kitchenStove": "cuisiner",
 		"kitchenFridge": "frigo", "shower": "douche", "toilet": "chasse", "bathtub": "bain", "bonbonniere": "bonbon"}
 ## Durée (s) des actions d'un coup de la cuisine et de la salle de bain ; les autres : FIN_INTERAGIR.
-const DUREES := {"laver": 2.6, "cuisiner": 3.4, "frigo": 0.8 + AnimationManger.DUREE, "douche": 3.6, "chasse": 1.6}
+const DUREES := {"laver": 2.6, "cuisiner": 3.4, "frigo": 0.8 + AnimationManger.DUREE, "douche": 3.6, "chasse": 1.6,
+		"musique": 3.4}
 ## Le frigo : elle l'ouvre (Interact) puis mange une glace à l'eau sortie du frigo (à cet instant, s).
 const FRIGO_MANGER := 0.8
 ## Le bain : le dessous des fesses est à tant au-dessus du fond de la baignoire (m), le bassin à tant
@@ -183,7 +197,7 @@ var joueuse: Joueuse
 var zone := Rect2()
 ## Les éléments donnés de l'extérieur (bancs et transats du village), même format que `elements`.
 var externes: Array[Dictionary] = []
-## Les objets sortis dans le village dont on se sert (les bonbonnières : ObjetsDehors.elements_actions()).
+## Les objets sortis dans le lieu (village, piscine, montagne) dont on se sert (ObjetsDehors.elements_actions()).
 var dehors: Array[Dictionary] = []
 ## Distance (m) en dessous de laquelle le gros bouton apparaît (PORTEE, PORTEE_DEHORS dans le village).
 var portee := PORTEE
@@ -216,6 +230,8 @@ var _commence := false
 var _retour := -1.0
 var _en_main: Node3D
 var _cachee := ""
+## Qui cache la gourmandise mangée : ma_maison.cacher, ou ObjetsDehors.cacher (un objet sorti).
+var _cacheur := Callable()
 var _tween: Tween
 ## Bonbons pris depuis l'entrée dans la pièce (tests ; la couleur du suivant en dépend).
 var bonbons_pris := 0
@@ -320,6 +336,8 @@ static func action_de(genre: String, modele: String) -> String:
 		return "s_allonger"
 	if LAMPES.has(modele):
 		return "allumer"
+	if JOUE_MUSIQUE.has(modele):
+		return "musique"
 	return "toucher"
 
 
@@ -338,7 +356,7 @@ func _construire_elements() -> void:
 		elements.append(e)
 
 
-## Les objets sortis dans le village changent (ObjetsDehors) : leurs éléments sont refaits.
+## Les objets sortis dans le lieu changent (ObjetsDehors) : leurs éléments sont refaits.
 func definir_dehors(liste: Array[Dictionary]) -> void:
 	dehors = liste
 	_objets_changes()
@@ -353,7 +371,7 @@ func _elements_ma_maison() -> void:
 		if a == "":
 			continue
 		var t := ma_maison.transformation_de(i)
-		var e := {"id": MaMaison.cle_cache(o), "action": a, "modele": gi[1], "objet": i, "sur_meuble": bool(o["dessus"]),
+		var e := {"id": MaMaison.cle_cache(o), "action": a, "modele": gi[1], "objet": i, "cle": o["cle"], "sur_meuble": bool(o["dessus"]),
 				"boite": t * Assembleur.boite_modele(MaMaison.chemin_modele(o["cle"])), "devant": _horizontal(t.basis.z)}
 		e["tete"] = -e["devant"]
 		e["dessus"] = (e["boite"] as AABB).end.y
@@ -931,6 +949,7 @@ func arreter(sortie := false) -> void:
 	_lacher_gourmandise()
 	if sortie:
 		_cachee = ""
+		_cacheur = Callable()
 	_remettre_gourmandise()
 	_retour = -1.0
 	_liberer()
@@ -1130,6 +1149,9 @@ func _process(delta: float) -> void:
 			basculer_lampe(element["id"])
 		else:
 			_jouer("reveler" if MUSIQUE.has(element["modele"]) else "bouton")
+			# De petites paillettes s'envolent de l'objet touché.
+			var b: AABB = element["boite"]
+			_ajouter_effet(EffetsMaison.paillettes(Vector3(b.get_center().x, b.end.y, b.get_center().z), FIN_INTERAGIR - INSTANT_TOUCHER))
 	if _temps >= FIN_INTERAGIR:
 		_liberer()
 
@@ -1158,17 +1180,24 @@ func _jouer(nom: String) -> void:
 # ---------------------------------------------------------------------------------------
 
 func _commencer_manger() -> void:
+	# Dans Ma maison, l'objet posé (`objet`) ; dehors, l'objet sorti (`cle`, caché par son « cacheur »).
+	var cle := str(element.get("cle", ""))
 	var i: int = element["objet"]
-	if i < 0 or i >= ma_maison.objets.size():
+	if element.has("cacheur"):
+		_cacheur = element["cacheur"]
+	elif is_instance_valid(ma_maison) and i >= 0 and i < ma_maison.objets.size():
+		_cacheur = ma_maison.cacher
+		cle = ma_maison.objets[i]["cle"]
+	else:
 		return
 	_cachee = element["id"]
-	ma_maison.cacher(_cachee, true)
+	_cacheur.call(_cachee, true)
 	_animer("manger")
 	var personnage := _personnage()
 	if personnage == null:
 		return
 	# Une copie de la gourmandise dans la main droite (os hand_r), qui diminue à chaque bouchée.
-	var chemin := MaMaison.chemin_modele(ma_maison.objets[i]["cle"])
+	var chemin := MaMaison.chemin_modele(cle)
 	var boite := Assembleur.boite_modele(chemin)
 	var a := Assembleur.new()
 	var palette := ObjetsATrouver.palette()
@@ -1230,8 +1259,9 @@ func _lacher_gourmandise() -> void:
 func _remettre_gourmandise(son := false) -> void:
 	if _cachee == "":
 		return
-	if is_instance_valid(ma_maison):
-		ma_maison.cacher(_cachee, false)
+	if _cacheur.is_valid():
+		_cacheur.call(_cachee, false)
+	_cacheur = Callable()
 	_cachee = ""
 	if son:
 		_jouer("trouve")
@@ -1376,6 +1406,9 @@ func _commencer_effet() -> void:
 			_jouer("plouf")
 		"chasse":
 			pass
+		"musique":
+			# Des notes de musique qui montent au-dessus de la radio, et son petit air.
+			_ajouter_effet(EffetsMaison.notes(Vector3(b.get_center().x, b.end.y + 0.05, b.get_center().z), DUREES["musique"] - 0.5))
 
 
 ## La suite d'une action d'un coup de la cuisine ou de la salle de bain (chaque image).
@@ -1404,6 +1437,10 @@ func _suivre_effet() -> void:
 			if not _touche and _temps >= INSTANT_TOUCHER:
 				_touche = true
 				_jouer("plouf")
+		"musique":
+			if not _touche and _temps >= INSTANT_TOUCHER:
+				_touche = true
+				_jouer("reveler")
 		"douche":
 			if _temps >= fin:
 				# Elle ressort devant la douche.

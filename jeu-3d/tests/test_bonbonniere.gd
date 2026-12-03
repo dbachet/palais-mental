@@ -119,7 +119,7 @@ func test_catalogue_et_modele() -> void:
 
 
 func test_depart_et_migration_du_schema_11() -> void:
-	verifier(SauvegardeScript.SCHEMA == 12, "schéma 12")
+	verifier(SauvegardeScript.SCHEMA >= 12, "schéma 12 ou plus")
 	verifier(SauvegardeScript.vide()["maison"]["objets"] == [SauvegardeScript.BONBONNIERE_DEPART], "une sauvegarde neuve a sa bonbonnière")
 	var chemin := _dossier + "schema11.json"
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
@@ -132,7 +132,7 @@ func test_depart_et_migration_du_schema_11() -> void:
 	add_child(s)
 	s.utiliser(chemin)
 	var p: Array = s.placements()
-	verifier(s.schema_lu == 11 and s.donnees["schema"] == 12, "schéma 11 lu, migré au 12")
+	verifier(s.schema_lu == 11 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 11 lu, migré au schéma actuel")
 	verifier(p.size() == 2 and p[0]["cle"] == "offert:books" and p[1] == SauvegardeScript.BONBONNIERE_DEPART,
 			"ce qui était posé reste, la bonbonnière est ajoutée (%s)" % [p])
 	verifier(s.etoiles() == 8 and s.enquetes()["finies"] == 1, "le reste est gardé")
@@ -242,7 +242,7 @@ func test_sortir_dans_le_village_et_dans_ma_maison() -> void:
 		return
 	verifier(od.get_node("Objets").mesh.get_surface_count() == 2, "dehors : couleurs et verre")
 	await _devant(principal, actions, actions.elements[k]["boite"], Vector3.BACK)
-	verifier(principal.bouton_mettre.visible and principal.bouton_mettre.text == "Mettre dans la valise", "« Mettre dans la valise » dehors")
+	verifier(principal.bouton_mettre.visible and principal.bouton_mettre.text == "Remettre dans la valise", "« Remettre dans la valise » dehors")
 	await _prendre_un_bonbon(principal, "dans le village")
 	# Relance : toujours dehors, toujours un bonbon à prendre.
 	principal.free()

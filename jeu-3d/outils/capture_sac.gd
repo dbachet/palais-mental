@@ -15,6 +15,12 @@ extends "res://outils/capture.gd"
 ##   dehors=N          dans le village : N objets sortis par terre devant elle
 ##   bonbonniere=1     la bonbonnière de Ma maison est dans la valise (en premier), pas sur sa table ;
 ##                     « dehors= » sort alors de la valise (demande du parent : la bonbonnière dans la valise)
+##   lieu=montagne     (avec dehors=N) les objets sont sortis à la montagne (« piscine » : à la piscine), là
+##                     où elle est posée (« ici=x,z,degrés », repère du lieu) ; demande du parent (3 déc. 2026)
+##   geste=1           (avec dehors=N) puis elle se sert du premier objet sorti (le gros bouton : « Manger »,
+##                     « Jouer de la musique »…) ; capture « apres » s plus tard
+##   objets=a,b        les clés mises dans le sac (« contenu=N » : les N premières), à la place de CONTENU
+##   cote_objet=40     (avec dehors=N) la caméra regarde le premier objet sorti, de ce côté (degrés)
 ## Les actions de la cuisine et de la salle de bain : « utiliser=laver » (cuisiner, frigo, bain, douche,
 ## chasse ; « siege=deco:kitchenSink » pour choisir l'objet), comme capture.gd.
 ## Utilisation : CAPTURE=capture_sac.gd IMAGES_FIXES=1 ./outils/capture.sh amenager=1 utiliser=bain apres=1.5
@@ -34,7 +40,8 @@ const CONTENU := ["objet:cupcake", "deco:pizza", "deco:glass", "offert:books", "
 
 
 func _initialize() -> void:
-	for cle in ["amenager", "porter", "contenu", "vue", "mettre", "panneau", "sortir", "dehors", "bonbonniere"]:
+	for cle in ["amenager", "porter", "contenu", "vue", "mettre", "panneau", "sortir", "dehors", "bonbonniere", "lieu", "ici",
+			"geste", "cote_objet", "objets"]:
 		_options[cle] = ""
 	_options["choisir_sac"] = ""
 	super()
@@ -49,8 +56,9 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 		bagages.mettre("valise", "deco:bonbonniere")
 		var restants: Array = sauvegarde.placements().filter(func(o: Dictionary) -> bool: return o["cle"] != "deco:bonbonniere")
 		sauvegarde.garder_placements(restants)
+	var contenu: Array = Array(str(_options["objets"]).split(",", false)) if _options["objets"] != "" else CONTENU
 	for k in int(_options["contenu"]) if _options["contenu"] != "" else 0:
-		bagages.mettre(bagages.pour_mettre(), CONTENU[k % CONTENU.size()])
+		bagages.mettre(bagages.pour_mettre(), contenu[k % contenu.size()])
 	if _options["amenager"] == "1":
 		var bruts: Array = []
 		for a: Array in AMENAGEMENT:
@@ -124,8 +132,16 @@ func _gestes_sac(principal: Node) -> void:
 func _dehors(principal: Node) -> void:
 	var joueuse: Joueuse = principal.joueuse
 	var camera: CameraSuivi = principal.camera
+	var regard := 0.0
 	joueuse.global_position = Vector3(0.0, 0.05, 6.0)
-	joueuse.rotation.y = 0.0
+	if _options["lieu"] != "":
+		await principal.entrer(10 if _options["lieu"] == "montagne" else 9)  # Montagne.NUMERO, Piscine.NUMERO
+		var ici = principal.objets_ici()
+		var v: PackedStringArray = str(_options["ici"] if _options["ici"] != "" else "3.2,6.2,180").split(",")
+		var xz := Vector2(float(v[0]), float(v[1]))
+		regard = deg_to_rad(float(v[2]))
+		joueuse.global_position = ici.to_global(Vector3(xz.x, ici.sol(xz) + 0.05, xz.y))
+	joueuse.rotation.y = regard
 	joueuse.reset_physics_interpolation()
 	camera.recentrage_auto = false
 	camera.lacet = wrapf(PI + deg_to_rad(float(_options["cote"])), -PI, PI)
@@ -134,10 +150,29 @@ func _dehors(principal: Node) -> void:
 	await _attendre_jeu(0.3)
 	var bagage := "valise" if _options["bonbonniere"] == "1" else "sac_a_dos"
 	for k in int(_options["dehors"]):
-		joueuse.rotation.y = -0.6 + 0.6 * k
+		joueuse.rotation.y = regard - 0.6 + 0.6 * k
 		if not principal.sortir_du_sac(bagage, 0):
 			print("ÉCHEC : rien n'est sorti dehors")
 		await _attendre_jeu(0.7)
-	joueuse.rotation.y = 0.0
+	joueuse.rotation.y = regard
+	if _options["cote_objet"] != "" or _options["geste"] == "1":
+		# Elle se met devant le premier objet sorti, la caméra derrière elle.
+		var ici = principal.objets_ici()
+		if ici == null or ici.objets.is_empty():
+			print("ÉCHEC : aucun objet sorti")
+			return
+		var xz: Vector2 = ici.objets[0]["position"]
+		var pied: Vector3 = ici.to_local(joueuse.global_position)
+		var vers := (Vector2(pied.x, pied.z) - xz).normalized()
+		var place := xz + vers * 0.8
+		joueuse.global_position = ici.to_global(Vector3(place.x, ici.sol(place) + 0.05, place.y))
+		joueuse.rotation.y = atan2(-vers.x, -vers.y)
+		joueuse.reset_physics_interpolation()
+		camera.placer_immediatement()
+		camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote_objet"] if _options["cote_objet"] != "" else "35")), -PI, PI)
+		await _attendre_jeu(0.3)
+		principal._mettre_a_jour_boutons(true)
+		if _options["geste"] == "1":
+			principal.bouton_action.pressed.emit()
 	if _options["utiliser"] == "":
 		await _attendre_jeu(float(_options["apres"]))

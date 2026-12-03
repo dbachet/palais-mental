@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 12 :
+## Schéma 13 :
 ##   {
-##     "schema": 12,
+##     "schema": 13,
 ##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
 ##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -59,9 +59,11 @@ extends Node
 ##         "portes": ["sac_a_dos"],                   porte (les autres sont dans Ma maison), ce que
 ##         "contenus": { "sac_a_dos": ["objet:pear"], contient chacun (clés de Décorer, dans l'ordre ;
 ##                       "valise": [] },              6 et 12 au plus), et les objets sortis dans le
-##         "dehors": [{ "cle": "deco:mug", "lieu": 0, village (lieu 0) : clé, place (x, z) et angle
-##                      "position": [3.2, -1.5],     (radians). Un objet de Décorer est toujours à un
-##                      "angle": 1.57 }] }           seul endroit : posé, en réserve, dans un sac, dehors
+##         "dehors": [{ "cle": "deco:mug", "lieu": 0, village (lieu 0), à la piscine (9) ou à la montagne
+##                      "position": [3.2, -1.5],     (10) : clé, place (x, z), angle (radians) et, sur un
+##                      "angle": 1.57,               rocher de la montagne, hauteur (m ; schéma 13). Un
+##                      "hauteur": 0.62 }] }         objet de Décorer est toujours à un seul endroit :
+##                                                    posé, en réserve, dans un sac, dehors
 ##     "enquetes": {                                  lot 12 (schéma 11, Enquete) : les enquêtes « Le
 ##         "finies": 2,                               mystère de la mascotte » finies (dès 1 : le badge
 ##         "derniers_lieux": ["mare", "fontaine"] }   de détective), et les lieux des indices de la
@@ -69,6 +71,9 @@ extends Node
 ##                                                    enquête en cours n'est pas gardée : on la perd en
 ##                                                    quittant le jeu (les étoiles et les boîtes, elles,
 ##                                                    sont écrites à chaque réponse).
+##     "temps_parents": {                             schéma 13 (espace parents, TempsJeu) : minutes
+##         "offert": 15, "seance": 5, "max": 45,      offertes chaque jour, gagnées par séance, maximum
+##         "illimite": false }                        par jour ; « illimité » : le temps ne compte plus
 ##   }
 ## « À revoir » = les éléments en boîte 1 (comme « Mots à travailler » de l'app web).
 ##
@@ -102,6 +107,10 @@ extends Node
 ## bonbonnière fixe de Ma maison devient un objet de Décorer (« deco:bonbonniere ») ; elle est posée
 ## là où était l'ancienne, sur la petite table du mur est (BONBONNIERE_DEPART), pour que rien ne
 ## disparaisse. Une sauvegarde neuve commence de même. Rien d'autre ne change.
+## Migration du schéma 12 (demande du parent du 3 déc. 2026 : « possibilité de modifier le temps de jeu
+## depuis la partie parents ») : « temps_parents » est ajoutée avec les valeurs de départ (15 minutes
+## offertes, +5 par séance, 45 au plus, compté) ; les objets sortis peuvent aussi être à la piscine et à
+## la montagne. Rien d'autre ne change.
 ## par_lot() : plusieurs changements écrits d'un seul coup (un objet qui passe de Ma maison à un sac
 ## n'est jamais à moitié déplacé dans le fichier).
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
@@ -117,7 +126,7 @@ signal compagnons_changes
 ## Émis quand les bagages changent (pris, laissés, remplis, vidés ; objets dehors).
 signal bagages_changes
 
-const SCHEMA := 12
+const SCHEMA := 13
 ## La bonbonnière de départ de Ma maison (schéma 12) : sur le dessus de la petite table fixe
 ## « table_bonbons » (maison_6.cfg : grande pièce, colonne 7, rangée 5).
 const BONBONNIERE_DEPART := {"cle": "deco:bonbonniere", "piece": 0, "case": [7, 5], "angle": 3, "dessus": true}
@@ -165,7 +174,8 @@ static func vide() -> Dictionary:
 			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}},
 			"magasin": {"pris": {}},
 			"bagages": {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []},
-			"enquetes": {"finies": 0, "derniers_lieux": []}}
+			"enquetes": {"finies": 0, "derniers_lieux": []},
+			"temps_parents": temps_parents_propres({})}
 
 
 ## Change de fichier et le relit (tests : un fichier par test).
@@ -273,6 +283,8 @@ func _adopter(lu: Dictionary) -> void:
 	donnees["bagages"] = bagages_propres(lu.get("bagages"))
 	# Schéma 11 (lot 12) : les enquêtes de l'école (absentes avant : aucune finie).
 	donnees["enquetes"] = enquetes_propres(lu.get("enquetes"))
+	# Schéma 13 : les réglages du temps de jeu de l'espace parents (absents avant : 15 / +5 / 45, compté).
+	donnees["temps_parents"] = temps_parents_propres(lu.get("temps_parents"))
 	donnees["schema"] = SCHEMA
 
 
@@ -323,7 +335,7 @@ static func enquetes_propres(brut: Variant) -> Dictionary:
 
 ## Les bagages relus proprement : { possedes, portes (seulement parmi les possédés), contenus (pour
 ## chaque bagage, des clés « genre:id », pas plus que sa capacité, Reglages.BAGAGES_CAPACITE), dehors
-## ([{ cle, lieu, position [x, z], angle }], Reglages.BAGAGES_DEHORS_MAX au plus) }. Une entrée mal
+## ([{ cle, lieu, position [x, z], angle (, hauteur) }], Reglages.BAGAGES_DEHORS_MAX_LIEUX au plus par lieu) }. Une entrée mal
 ## formée est oubliée. Les règles sont dans Bagages (scripts/jeu/bagages.gd).
 static func bagages_propres(brut: Variant) -> Dictionary:
 	var d := _dico(brut)
@@ -347,13 +359,34 @@ static func bagages_propres(brut: Variant) -> Dictionary:
 		if not o is Dictionary or not o.get("cle") is String or not (o["cle"] as String).contains(":"):
 			continue
 		var p: Variant = o.get("position")
-		if not p is Array or (p as Array).size() != 2 or r["dehors"].size() >= Reglages.BAGAGES_DEHORS_MAX:
+		var lieu := int(o.get("lieu", 0)) if (o.get("lieu", 0) is int or o.get("lieu", 0) is float) else -1
+		# Un lieu inconnu est oublié : l'objet revient dans la réserve de Ma maison (rien ne se perd).
+		if not p is Array or (p as Array).size() != 2 or not Reglages.BAGAGES_DEHORS_MAX_LIEUX.has(lieu) \
+				or r["dehors"].filter(func(q: Dictionary) -> bool: return q["lieu"] == lieu).size() >= int(Reglages.BAGAGES_DEHORS_MAX_LIEUX[lieu]):
 			continue
 		# Au millimètre (et au millième de radian) : relu du fichier, c'est exactement la même chose.
-		r["dehors"].append({"cle": o["cle"], "lieu": int(o.get("lieu", 0)),
+		var propre := {"cle": o["cle"], "lieu": lieu,
 				"position": [snappedf(float(p[0]), 0.001), snappedf(float(p[1]), 0.001)],
-				"angle": snappedf(float(o.get("angle", 0.0)), 0.001)})
+				"angle": snappedf(float(o.get("angle", 0.0)), 0.001)}
+		# Schéma 13 : la hauteur d'un objet posé sur un rocher de la montagne.
+		if o.get("hauteur") is float or o.get("hauteur") is int:
+			propre["hauteur"] = snappedf(float(o["hauteur"]), 0.001)
+		r["dehors"].append(propre)
 	return r
+
+
+## Les réglages du temps de jeu (espace parents, schéma 13) relus proprement : { offert, seance, max
+## (minutes, dans leurs bornes de Reglages, max jamais sous offert), illimite } ; absents : ceux de départ.
+static func temps_parents_propres(brut: Variant) -> Dictionary:
+	var d := _dico(brut)
+	var entier := func(nom: String, defaut: int, bornes: Vector2i) -> int:
+		var v: Variant = d.get(nom, defaut)
+		return clampi(int(v) if (v is int or v is float) else defaut, bornes.x, bornes.y)
+	var offert: int = entier.call("offert", Reglages.TEMPS_JEU_OFFERT_MINUTES, Reglages.TEMPS_JEU_OFFERT_BORNES)
+	var seance: int = entier.call("seance", Reglages.TEMPS_JEU_SEANCE_MINUTES, Reglages.TEMPS_JEU_SEANCE_BORNES)
+	var maximum: int = entier.call("max", Reglages.TEMPS_JEU_MAX_MINUTES, Reglages.TEMPS_JEU_MAX_BORNES)
+	return {"offert": offert, "seance": seance, "max": maxi(maximum, offert),
+			"illimite": d.get("illimite", false) is bool and bool(d.get("illimite", false))}
 
 
 ## La progression des listes, relue proprement (types JSON -> entiers et booléens).
@@ -519,6 +552,17 @@ func garder_placements(objets: Array) -> void:
 
 
 ## Le temps de jeu enregistré tel quel (TempsJeu en tire celui du jour) : { date, utilise, gagne }.
+## Les réglages du temps de jeu de l'espace parents (copie) : { offert, seance, max, illimite }.
+func temps_parents() -> Dictionary:
+	return donnees["temps_parents"].duplicate()
+
+
+## Garde les réglages du temps de jeu (relus proprement : bornes, max jamais sous offert).
+func garder_temps_parents(t: Dictionary) -> void:
+	donnees["temps_parents"] = temps_parents_propres(t)
+	enregistrer()
+
+
 func temps_jeu() -> Dictionary:
 	return donnees["temps_jeu"].duplicate()
 

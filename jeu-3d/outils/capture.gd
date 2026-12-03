@@ -16,6 +16,7 @@ extends SceneTree
 ##   cachettes=1                         montre les repères des cachettes (mode debug)
 ##   parents=calcul|panneau|editeur      ouvre l'espace parents (calcul, panneau, ou éditeur de la liste de la maison 1)
 ##   parents=reglages                    …panneau défilé jusqu'à la section « Réglages » (volume, pas, voix)
+##   parents=temps                       …panneau défilé jusqu'à la section « Temps de jeu » (demande du parent)
 ##   voix_simulees=1                     des voix inventées (2 françaises, 1 anglaise, 1 allemande) à la place de
 ##                                       celles du système, pour voir les choix de voix sans synthèse vocale
 ##   decouvrir=1 (ou apprendre=1)        entre dans la maison 1 en mode « Apprendre » (objets à voir)
@@ -291,6 +292,14 @@ func _capturer() -> void:
 			var defile: ScrollContainer = reglages.get_parent().get_parent()
 			# Tout en bas : les rangées des voix (le titre « Réglages » peut sortir par le haut).
 			defile.scroll_vertical = int(reglages.position.y + reglages.size.y)
+		elif _options["parents"] == "temps":
+			# Demande du parent (3 déc. 2026) : la section « Temps de jeu » en haut de l'écran.
+			espace.afficher_panneau()
+			await process_frame
+			await process_frame
+			var temps: Control = espace.find_child("TempsDeJeu", true, false)
+			var defile_temps: ScrollContainer = temps.get_parent().get_parent()
+			defile_temps.scroll_vertical = int(minf(temps.position.y, temps.position.y + temps.size.y - defile_temps.size.y + 8.0))
 		elif _options["parents"] == "editeur":
 			espace.afficher_panneau()
 			espace.modifier_maison(1)

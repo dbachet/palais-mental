@@ -9,7 +9,11 @@ extends Node3D
 ## - « douche » : des gouttes qui tombent en pluie douce (« Prendre une douche ») ;
 ## - « mousse » : la baignoire pleine de mousse (des boules blanches à ras du bord) et des bulles qui
 ##   montent et éclatent (« Prendre un bain » : la mousse cache ses jambes).
-## Repère : celui du parent (l'intérieur de la maison).
+## Demande du parent (3 déc. 2026 : « utiliser (manger, jouer, petite animation) » les objets sortis) :
+## - « notes » : des notes de musique (une croche : tête ronde, hampe, crochet) roses, lilas et bleues
+##   qui montent en se balançant au-dessus de la radio (« Jouer de la musique ») ;
+## - « paillettes » : de petites boules dorées et roses qui s'envolent de l'objet touché (« Toucher »).
+## Repère : celui du parent (l'intérieur de la maison, ou le lieu du dehors).
 
 var genre := ""
 ## Durée (s) ; négative : jusqu'à ce qu'on le retire (la mousse du bain).
@@ -119,6 +123,51 @@ static func mousse(centre: Vector3, base: Basis, demi: Vector2) -> EffetsMaison:
 	return e
 
 
+## Des notes de musique qui montent de `point` (le dessus de la radio) pendant `secondes`.
+static func notes(point: Vector3, secondes := 3.0) -> EffetsMaison:
+	var e := EffetsMaison.new()
+	e.name = "Notes"
+	e.genre = "notes"
+	e.duree = secondes
+	e._point = point
+	e._creer_particules(6, Color(1, 1, 1, 1), 1.0, false)
+	e._particules.multimesh.mesh = _maillage_note()
+	return e
+
+
+## De petites paillettes qui s'envolent de `point` (le dessus de l'objet touché).
+static func paillettes(point: Vector3, secondes := 0.8) -> EffetsMaison:
+	var e := EffetsMaison.new()
+	e.name = "Paillettes"
+	e.genre = "paillettes"
+	e.duree = secondes
+	e._point = point
+	e._creer_particules(10, Color(1, 1, 1, 1), 1.0, false)
+	return e
+
+
+## Une croche de 1 m de haut environ (tête ronde un peu penchée, hampe, crochet), couleurs des sommets
+## blanches (la couleur de chaque note vient du MultiMesh).
+static func _maillage_note() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tete := SphereMesh.new()
+	tete.radius = 0.28
+	tete.height = 0.4
+	tete.radial_segments = 12
+	tete.rings = 6
+	st.append_from(tete, 0, Transform3D(Basis(Vector3.FORWARD, 0.45), Vector3(0, 0.0, 0)))
+	var hampe := BoxMesh.new()
+	hampe.size = Vector3(0.07, 0.85, 0.07)
+	st.append_from(hampe, 0, Transform3D(Basis.IDENTITY, Vector3(0.22, 0.42, 0)))
+	var crochet := BoxMesh.new()
+	crochet.size = Vector3(0.3, 0.09, 0.07)
+	st.append_from(crochet, 0, Transform3D(Basis(Vector3.FORWARD, 0.5), Vector3(0.34, 0.76, 0)))
+	var m := st.commit()
+	m.surface_set_material(0, _materiau(Color(1, 1, 1, 1), false))
+	return m
+
+
 func _ready() -> void:
 	_mettre_a_jour()
 
@@ -164,6 +213,26 @@ func _mettre_a_jour() -> void:
 				var p := _point + Vector3(cos(TAU * g.z) * r, -_hauteur * t, sin(TAU * g.z) * r)
 				mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3(0.006, 0.03, 0.006) * fondu), p))
 				mm.set_instance_color(k, Color(0.72, 0.88, 1.0, 0.75))
+		"notes":
+			var couleurs := [Color(1.0, 0.5, 0.72), Color(0.72, 0.55, 1.0), Color(0.45, 0.7, 1.0)]
+			for k in mm.instance_count:
+				var g := _graines[k]
+				var t := fmod(_temps * 0.45 + float(k) / mm.instance_count, 1.0)
+				var p := _point + Vector3(0.16 * sin(_temps * 3.0 + g.x * 6.0) + (g.y - 0.5) * 0.3, 0.8 * t, (g.z - 0.5) * 0.15)
+				var taille := 0.17 * sin(PI * t) * fondu
+				mm.set_instance_transform(k, Transform3D(Basis(Vector3.FORWARD, 0.25 * sin(_temps * 4.0 + g.z * 6.0))
+						.scaled(Vector3.ONE * maxf(taille, 0.0001)), p))
+				mm.set_instance_color(k, couleurs[k % couleurs.size()])
+		"paillettes":
+			var couleurs := [Color(1.0, 0.86, 0.35), Color(1.0, 0.6, 0.78), Color(1, 1, 1)]
+			var u := clampf(_temps / maxf(duree, 0.01), 0.0, 1.0)
+			for k in mm.instance_count:
+				var g := _graines[k]
+				var dir := Vector3(cos(TAU * g.x), 0.0, sin(TAU * g.x)) * (0.12 + 0.12 * g.y)
+				var p := _point + dir * u + Vector3(0, 0.05 + (0.25 + 0.15 * g.z) * sin(PI * 0.5 * u), 0)
+				var r := 0.022 * (1.0 - u * u) * (0.7 + 0.6 * g.z)
+				mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3.ONE * maxf(r, 0.0001)), p))
+				mm.set_instance_color(k, couleurs[k % couleurs.size()])
 		"mousse":
 			# 20 boules de mousse à ras du bord, puis 10 bulles qui montent et éclatent.
 			for k in mm.instance_count:

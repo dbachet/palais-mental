@@ -128,6 +128,8 @@ const RAYON_TOUCHER := 90.0
 const DISTANCE_MIROIR := 2.0
 ## « Ma maison » : la maison du jeu libre (étape 7).
 const MAISON_LIBRE := 6
+## Près d'un objet sorti dehors : « Remettre dans le sac » (ou « … dans la valise » quand le sac est plein).
+const REMETTRE := {"sac_a_dos": "Remettre dans le sac", "valise": "Remettre dans la valise"}
 ## La consigne sous le compteur, dans une maison de révision (textes de piece(), js/revision.js).
 const CONSIGNE_APPRENDRE := "Choisis un objet et tape dessus pour voir ce qui y est rangé."
 const CONSIGNE_TOUT_VU := "Tu as tout vu. Tu peux encore retourner voir les objets."
@@ -196,6 +198,9 @@ var en_maillot := false
 ## (ObjetsDehors), « Mettre dans le sac » (au-dessus du gros bouton), « Mon sac » et son panneau.
 var bagages: SuiteBagages
 var objets_dehors: ObjetsDehors
+## Demande du parent (3 déc. 2026) : les objets sortis à la piscine ou à la montagne (le lieu où elle est ;
+## null ailleurs).
+var objets_lieu: ObjetsDehors
 var bouton_mettre: Button
 var bouton_sac: Button
 var panneau_sac: PanneauSac
@@ -253,7 +258,7 @@ func _ready() -> void:
 	bagages.name = "Bagages"
 	add_child(bagages)
 	bagages.suivre(joueuse)
-	objets_dehors = ObjetsDehors.creer(village)
+	objets_dehors = ObjetsDehors.creer(Bagages.LIEU_VILLAGE, village.hauteur_sol)
 	village.add_child(objets_dehors)
 	enquete = Enquete.new()
 	add_child(enquete)
@@ -261,7 +266,8 @@ func _ready() -> void:
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
-	# Une bonbonnière sortie dans le village : « Prendre un bonbon » (demande du parent, 3 déc. 2026).
+	# Les objets sortis dans le village : « Manger », « Jouer de la musique », « Prendre un bonbon »…
+	# (demandes du parent, 3 déc. 2026).
 	objets_dehors.change.connect(func() -> void: actions_village.definir_dehors(objets_dehors.elements_actions()))
 	actions_village.definir_dehors(objets_dehors.elements_actions())
 	if village.animaux:
@@ -390,6 +396,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		piscine.enfants.camera = camera.camera
 		actions_maison = ActionsMaison.creer_lieu(piscine.sieges, Piscine.TERRAIN.grow(-1.0), joueuse)
 		interieur.add_child(actions_maison)
+		_creer_objets_lieu(Bagages.LIEU_PISCINE, piscine.hauteur_sol)
 	elif interieur is Montagne:
 		# Lot 11 : la montagne, son feu, sa nuit (réglée comme au village), ses bûches, son banc et son sac
 		# de couchage ; la joueuse et les compagnons suivent la pente.
@@ -399,6 +406,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		actions_maison = ActionsMaison.creer_lieu(montagne.sieges, Montagne.MARCHE.grow(-0.6), joueuse, montagne.hauteur_sol)
 		interieur.add_child(actions_maison)
 		montagne.actions = actions_maison
+		_creer_objets_lieu(Bagages.LIEU_MONTAGNE, montagne.hauteur_sol)
 		montagne.cycle.regler(village.cycle.est_nuit() if village.cycle else false, true)
 		montagne.cycle.nuit_changee.connect(func(_n: bool) -> void: _afficher_bouton_nuit())
 		joueuse.limite_terrain = Montagne.LIMITE
@@ -480,6 +488,7 @@ func sortir(vers_place := false) -> void:
 		remettre_maillot()
 	piscine = null
 	montagne = null
+	objets_lieu = null
 	remove_child(interieur)
 	interieur.queue_free()
 	interieur = null
@@ -1713,13 +1722,33 @@ func _gros_bouton(texte: String, taille_police: int) -> Button:
 
 # --- Le sac à dos et la valise (lot « Sac à dos, valise, cuisine et salle de bain ») ---------------
 
-## Où l'on peut sortir un objet ici : « maison » (Ma maison), « dehors » (le village) ou "" (ailleurs).
+## Où l'on peut sortir un objet ici : « maison » (Ma maison), « dehors » (le village, la piscine, la
+## montagne) ou "" (ailleurs).
 func lieu_pour_sortir() -> String:
 	if ma_maison:
 		return "maison"
-	if maison_actuelle == 0:
+	if objets_ici():
 		return "dehors"
 	return ""
+
+
+## Demande du parent (3 déc. 2026) : les objets sortis du lieu du dehors où elle est (village, piscine,
+## montagne), ou null.
+func objets_ici() -> ObjetsDehors:
+	if maison_actuelle == 0:
+		return objets_dehors
+	return objets_lieu if is_instance_valid(objets_lieu) else null
+
+
+## Les objets sortis à la piscine ou à la montagne (`numero` : leur lieu), et leurs actions.
+func _creer_objets_lieu(numero: int, sol: Callable) -> void:
+	objets_lieu = ObjetsDehors.creer(numero, sol)
+	interieur.add_child(objets_lieu)
+	var actions := actions_maison
+	objets_lieu.change.connect(func() -> void:
+		if is_instance_valid(actions) and is_instance_valid(objets_lieu):
+			actions.definir_dehors(objets_lieu.elements_actions()))
+	actions.definir_dehors(objets_lieu.elements_actions())
 
 
 ## Ce que « Mettre dans le sac » prendrait : le petit objet de Ma maison le plus proche (posé, ni
@@ -1743,10 +1772,12 @@ func objet_a_mettre() -> Dictionary:
 			if d < ObjetsDehors.PORTEE and (meilleur.is_empty() or d < float(meilleur["distance"])):
 				meilleur = {"lieu": "maison", "indice": i, "cle": o["cle"], "distance": d}
 		return meilleur
-	if maison_actuelle == 0 and objets_dehors:
-		var g := objets_dehors.proche(joueuse.global_position)
+	var ici := objets_ici()
+	if ici:
+		var g := ici.proche(joueuse.global_position)
 		if not g.is_empty():
 			g["lieu"] = "dehors"
+			g["numero_lieu"] = ici.lieu
 		return g
 	return {}
 
@@ -1756,11 +1787,15 @@ func _afficher_boutons_sac() -> void:
 	bouton_sac.visible = Bagages.porte_un_bagage() and not fige and not en_transition
 	# Sous le temps de jeu dans Ma maison (il est en haut à gauche), sinon à sa place.
 	bouton_sac.position = Vector2(24, 24 + 72 + 16) if bouton_temps.visible else Vector2(24, 24)
-	var autre := bouton_tableau.visible or bouton_remettre.visible or bouton_maillot.visible or bouton_feu.visible
+	# À la piscine, « Mettre mon maillot » laisse sa place à « Remettre dans le sac » près d'un objet sorti
+	# (deux gros boutons au plus : l'action de l'objet et celui-ci).
+	var autre := bouton_tableau.visible or bouton_remettre.visible or bouton_feu.visible
 	_a_mettre = {} if fige or autre else objet_a_mettre()
 	bouton_mettre.visible = not _a_mettre.is_empty()
 	if not _a_mettre.is_empty():
-		bouton_mettre.text = Bagages.DANS[Bagages.pour_mettre(str(_a_mettre["cle"]))]
+		bouton_maillot.visible = false
+		var id := Bagages.pour_mettre(str(_a_mettre["cle"]))
+		bouton_mettre.text = (REMETTRE if _a_mettre["lieu"] == "dehors" else Bagages.DANS)[id]
 
 
 ## « Prendre le sac à dos » / « Prendre la valise » (le coin des bagages de Ma maison).
@@ -1792,10 +1827,11 @@ func mettre_dans_le_sac() -> bool:
 			return true)
 	else:
 		depart = a["transformation"]
+		var lieu: int = a["numero_lieu"]
 		fait = Sauvegarde.par_lot(func() -> bool:
 			if not Bagages.mettre(id, cle):
 				return false
-			Bagages.reprendre(Bagages.LIEU_VILLAGE, a["position"])
+			Bagages.reprendre(lieu, a["position"])
 			return true)
 	if fait:
 		var personnage := (joueuse.get_node_or_null("Modele") as ModelePersonnage)
@@ -1854,27 +1890,31 @@ func sortir_du_sac(id: String, k: int) -> bool:
 			var centre := Assembleur.boite_modele(MaMaison.chemin_modele(cle)).get_center()
 			arrivee = ma_maison.global_transform * Transform3D(t.basis, t * centre)
 		"dehors":
+			var ici := objets_ici()
 			var place := place_dehors(joueuse.global_position + devant * 0.6)
 			if place == Vector3.INF:
 				panneau_sac.dire("Pas de place ici : avance un peu, puis réessaie.")
 				return false
-			if Bagages.dehors_plein():
-				panneau_sac.dire("Il y a déjà beaucoup d'objets dehors : remets-en dans ton sac.")
+			if Bagages.dehors_plein(ici.lieu):
+				panneau_sac.dire("Il y a déjà beaucoup d'objets ici : remets-en dans ton sac.")
 				return false
-			var local := village.to_local(place)
+			var local := ici.to_local(place)
+			# À la montagne, la hauteur est gardée (posé sur un rocher, il reste dessus).
+			var hauteur := local.y if ici.lieu == Bagages.LIEU_MONTAGNE else NAN
 			var pose: bool = Sauvegarde.par_lot(func() -> bool:
 				var sortie := Bagages.retirer(id, k)
 				if sortie == "":
 					return false
-				if not Bagages.deposer(sortie, Bagages.LIEU_VILLAGE, Vector2(local.x, local.z), lacet):
+				if not Bagages.deposer(sortie, ici.lieu, Vector2(local.x, local.z), lacet, hauteur):
 					Bagages.remettre(id, k, sortie)
 					return false
 				return true)
 			if not pose:
 				return false
-			var t := ObjetsDehors.transformation(cle, Vector3(local.x, objets_dehors.sol(Vector2(local.x, local.z)), local.z), lacet)
+			var y := local.y if not is_nan(hauteur) else ici.sol(Vector2(local.x, local.z))
+			var t := ObjetsDehors.transformation(cle, Vector3(local.x, y, local.z), lacet)
 			var centre := Assembleur.boite_modele(MaMaison.chemin_modele(cle)).get_center()
-			arrivee = village.global_transform * Transform3D(t.basis, t * centre)
+			arrivee = ici.global_transform * Transform3D(t.basis, t * centre)
 		_:
 			panneau_sac.dire(PanneauSac.MESSAGE_AILLEURS)
 			return false
@@ -1886,27 +1926,70 @@ func sortir_du_sac(id: String, k: int) -> bool:
 	return true
 
 
-## Une place libre par terre dans le village, près de `p` (monde) : dans le village, loin de son bord, et
-## rien de solide (mur, banc, arbre…) à moins de 20 cm ; Vector3.INF sinon. Essaie aussi un peu à côté.
+## Une place libre par terre près de `p` (monde), dans le lieu du dehors où elle est ; Vector3.INF sinon.
+## Essaie aussi un peu à côté. Rien de solide (mur, banc, arbre, parasol, bûche…) à moins de 20 cm :
+## - le village : dans le village, loin de son bord, pas dans la mare ;
+## - la piscine (demande du parent, 3 déc. 2026) : sur la plage, dans les haies, ni dans le bassin ni dans
+##   la pataugeoire (ni tout au bord de l'eau) ;
+## - la montagne : là où l'on marche (Montagne.zone_de_marche, sans le bord), pas dans l'étang, sur le
+##   sol ou sur le dessus d'un rocher (une pente douce : pas sur son flanc).
 func place_dehors(p: Vector3) -> Vector3:
+	var ici := objets_ici()
+	if ici == null:
+		return Vector3.INF
 	var forme := SphereShape3D.new()
 	forme.radius = 0.2
 	var requete := PhysicsShapeQueryParameters3D.new()
 	requete.shape = forme
 	requete.collision_mask = joueuse.collision_mask
 	requete.exclude = [joueuse.get_rid()]
+	var espace := get_world_3d().direct_space_state
 	var cote := joueuse.global_basis.x
 	for decalage: float in [0.0, 0.35, -0.35]:
-		var q := p + cote * decalage
-		var local := village.to_local(q)
-		if absf(local.x) > LIMITE_VILLAGE - 1.0 or absf(local.z) > LIMITE_VILLAGE - 1.0:
-			continue
-		var sol := village.hauteur_sol(Vector2(local.x, local.z))
-		if sol < -0.05:
-			continue  # pas dans la mare
-		requete.transform = Transform3D(Basis.IDENTITY, village.to_global(Vector3(local.x, sol + 0.26, local.z)))
-		if get_world_3d().direct_space_state.intersect_shape(requete, 1).is_empty():
-			return village.to_global(Vector3(local.x, sol, local.z))
+		var local := ici.to_local(p + cote * decalage)
+		var xz := Vector2(local.x, local.z)
+		var sol := NAN
+		var dessus := 0.26
+		match ici.lieu:
+			Bagages.LIEU_VILLAGE:
+				if absf(local.x) > LIMITE_VILLAGE - 1.0 or absf(local.z) > LIMITE_VILLAGE - 1.0:
+					continue
+				sol = ici.sol(xz)
+				if sol < -0.05:
+					continue  # pas dans la mare
+			Bagages.LIEU_PISCINE:
+				if not Piscine.TERRAIN.grow(-0.8).has_point(xz):
+					continue
+				var mouille := false
+				for v: Vector2 in [Vector2.ZERO, Vector2(0.3, 0), Vector2(-0.3, 0), Vector2(0, 0.3), Vector2(0, -0.3)]:
+					mouille = mouille or ici.sol(xz + v) < -0.02
+				if mouille:
+					continue  # ni dans l'eau, ni tout au bord
+				sol = ici.sol(xz)
+			Bagages.LIEU_MONTAGNE:
+				var hors := xz.distance_to(Montagne.ETANG) < Montagne.RAYON_ETANG + 0.3
+				for v: Vector2 in [Vector2.ZERO, Vector2(0.5, 0), Vector2(-0.5, 0), Vector2(0, 0.5), Vector2(0, -0.5)]:
+					hors = hors or not Montagne.zone_de_marche(xz + v)
+				if hors:
+					continue
+				# Le sol ou le dessus d'un rocher : un rayon tiré d'en haut (les rochers ont leur collision).
+				var terrain := ici.sol(xz)
+				var rayon := PhysicsRayQueryParameters3D.create(ici.to_global(Vector3(local.x, terrain + 1.5, local.z)),
+						ici.to_global(Vector3(local.x, terrain - 0.2, local.z)), joueuse.collision_mask, [joueuse.get_rid()])
+				var touche := espace.intersect_ray(rayon)
+				if touche.is_empty():
+					sol = terrain
+				else:
+					var n: Vector3 = ici.global_basis.inverse() * (touche["normal"] as Vector3)
+					var y := ici.to_local(touche["position"]).y
+					if n.normalized().y < 0.8 or y > terrain + 1.2:
+						continue  # le flanc d'un rocher, ou un mur invisible
+					sol = maxf(y, terrain)
+				# La pente : la boule de vérification un peu plus haut.
+				dessus = 0.36
+		requete.transform = Transform3D(Basis.IDENTITY, ici.to_global(Vector3(local.x, sol + dessus, local.z)))
+		if espace.intersect_shape(requete, 1).is_empty():
+			return ici.to_global(Vector3(local.x, sol, local.z))
 	return Vector3.INF
 
 

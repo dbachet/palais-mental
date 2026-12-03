@@ -26,6 +26,8 @@ func _init() -> void:
 func _rediriger() -> void:
 	TempsJeu.set_process(false)
 	Sauvegarde.utiliser(_dossier + "sauvegarde_%d.json" % randi())
+	# Ma maison vide au départ (une sauvegarde neuve a sa bonbonnière depuis le schéma 12 : test_bonbonniere.gd).
+	Sauvegarde.garder_placements([])
 
 
 func _remettre() -> void:

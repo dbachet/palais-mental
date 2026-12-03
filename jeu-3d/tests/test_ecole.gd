@@ -465,15 +465,15 @@ func test_sauvegarde_schema_11() -> void:
 	s.demarrage_auto = false
 	add_child(s)
 	s.utiliser(chemin)
-	verifier(SauvegardeScript.SCHEMA == 11, "schéma 11")
-	verifier(s.schema_lu == 10 and s.donnees["schema"] == 11, "schéma 10 lu, migré")
+	verifier(SauvegardeScript.SCHEMA >= 11, "schéma 11 ou plus (12 depuis la bonbonnière)")
+	verifier(s.schema_lu == 10 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 10 lu, migré")
 	verifier(s.enquetes() == {"finies": 0, "derniers_lieux": []} and not s.a_le_badge(), "aucune enquête, pas de badge")
 	verifier(s.etoiles() == 12 and s.quantite("cupcake") == 1, "le reste est gardé")
 	s.finir_enquete(["mare", "aire", "mare", "histoire:bac"])
 	verifier(s.a_le_badge() and s.enquetes() == {"finies": 1, "derniers_lieux": ["mare", "aire", "histoire:bac"]}, "une enquête finie (%s)" % [s.enquetes()])
 	s.enregistrer()
 	var lu = SauvegardeScript.lire_fichier(chemin)
-	verifier(int(lu["schema"]) == 11 and lu["enquetes"]["finies"] == 1, "écrit au schéma 11")
+	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu["enquetes"]["finies"] == 1, "écrit au schéma actuel")
 	verifier(SauvegardeScript.enquetes_propres({"finies": -3, "derniers_lieux": [1, "mare", "mare"]}) == {"finies": 0, "derniers_lieux": ["mare"]},
 			"des données abîmées : nettoyées")
 	verifier(SauvegardeScript.enquetes_propres("n'importe quoi") == {"finies": 0, "derniers_lieux": []}, "rien de lisible : vide")

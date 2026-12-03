@@ -16,6 +16,9 @@ extends RefCounted
 ## - Les comptes de Ma maison : un objet de Décorer est toujours à un seul endroit : posé, dans la
 ##   réserve de Décorer, dans un sac, ou dehors. La réserve (MaMaison.disponibles()) retire ce qui est
 ##   dans les sacs et dehors (hors_maison()) : rien ne se perd, rien ne se double.
+## - Demande du parent (3 déc. 2026, « mettre la bonbonnière dans la valise ») : les gros objets
+##   (VALISE_D_ABORD : la bonbonnière) vont dans la valise quand elle la porte et qu'il y a de la place,
+##   sinon dans le sac à dos comme les autres.
 ## Toutes les clés sont des clés de Décorer (« offert:id », « meuble:id », « deco:id », « objet:id »).
 
 const SAC := "sac_a_dos"
@@ -26,6 +29,8 @@ const CAPACITE := Reglages.BAGAGES_CAPACITE
 ## Les noms lus par l'enfant (« mon sac à dos »), et le texte du bouton « Mettre dans … ».
 const NOMS := {"sac_a_dos": "le sac à dos", "valise": "la valise"}
 const DANS := {"sac_a_dos": "Mettre dans le sac", "valise": "Mettre dans la valise"}
+## Les objets qui vont d'abord dans la valise (quand elle la porte, avec de la place).
+const VALISE_D_ABORD: PackedStringArray = ["deco:bonbonniere"]
 ## Le lieu où l'on peut sortir un objet par terre (le village) : numéro de lieu (0 : le village).
 const LIEU_VILLAGE := 0
 ## Objets posés dehors au plus (le budget du village).
@@ -97,9 +102,11 @@ static func place(id: String) -> int:
 	return int(CAPACITE.get(id, 0)) - contenu(id).size()
 
 
-## Le bagage porté qui reçoit le prochain objet (le sac à dos tant qu'il a de la place, puis la valise),
-## ou "" (aucun bagage porté, ou tout est plein).
-static func pour_mettre() -> String:
+## Le bagage porté qui reçoit le prochain objet (le sac à dos tant qu'il a de la place, puis la valise ;
+## la valise d'abord pour `cle` dans VALISE_D_ABORD), ou "" (aucun bagage porté, ou tout est plein).
+static func pour_mettre(cle := "") -> String:
+	if VALISE_D_ABORD.has(cle) and porte(VALISE) and place(VALISE) > 0:
+		return VALISE
 	for id in portes():
 		if place(id) > 0:
 			return id

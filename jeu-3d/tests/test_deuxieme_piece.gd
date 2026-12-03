@@ -23,6 +23,8 @@ func _rediriger() -> void:
 	TempsJeu.set_process(false)
 	TempsJeu.au_premier_plan = true
 	Sauvegarde.utiliser(_dossier + "sauvegarde_%d.json" % randi())
+	# Ma maison vide au départ (une sauvegarde neuve a sa bonbonnière depuis le schéma 12 : test_bonbonniere.gd).
+	Sauvegarde.garder_placements([])
 
 
 func _remettre() -> void:
@@ -415,7 +417,8 @@ func test_migration_schema_6_vers_7() -> void:
 	verifier(SauvegardeScript.SCHEMA >= 7, "schéma actuel : 7 ou plus (8 depuis les compagnons)")
 	verifier(s.schema_lu == 6 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 6 lu, migré au schéma actuel")
 	var p: Array = s.placements()
-	verifier(p.size() == 3 and p.all(func(o: Dictionary) -> bool: return o["piece"] == 0), "les anciens objets vont dans la pièce 1")
+	# Schéma 12 : plus la bonbonnière, sur sa table de la grande pièce.
+	verifier(p.size() == 4 and p.all(func(o: Dictionary) -> bool: return o["piece"] == 0), "les anciens objets vont dans la pièce 1")
 	verifier(p[0]["case"] == [2, 3] and p[0]["angle"] == 1 and p[1]["dessus"] == true and p[2]["case"] == [1, 5],
 			"leurs cases, angles et « dessus » ne changent pas")
 	verifier(s.temps_jeu()["gagne"] == 5 and s.etoiles() == 4, "le reste est gardé")
@@ -424,7 +427,7 @@ func test_migration_schema_6_vers_7() -> void:
 	Sauvegarde.utiliser(chemin)
 	var principal: Node = await _ma_maison()
 	var m: MaMaison = principal.ma_maison
-	verifier(m.objets.size() == 3 and m.objets.all(func(o: Dictionary) -> bool: return m.piece_de_case(o["case"]) == 0),
+	verifier(m.objets.size() == 4 and m.objets.all(func(o: Dictionary) -> bool: return m.piece_de_case(o["case"]) == 0),
 			"dans la grande pièce")
 	verifier(m.objet_en(Vector2i(2, 3)) == 0 and m.objet_dessus(Vector2i(2, 3)) == 1 and m.objet_en(Vector2i(1, 5)) == 2,
 			"aux mêmes cases")
@@ -439,9 +442,9 @@ func test_migration_schema_6_vers_7() -> void:
 	Sauvegarde.garder_placements(bruts)
 	principal = await _ma_maison()
 	m = principal.ma_maison
-	verifier(m.objets.size() == 4 and m.objets[3]["cle"] == "offert:plantSmall2" and m.objets[3]["case"] == Vector2i(9, 4),
+	verifier(m.objets.size() == 5 and m.objets[4]["cle"] == "offert:plantSmall2" and m.objets[4]["case"] == Vector2i(9, 4),
 			"pièce inconnue et case hors de la chambre oubliées ; la plante est dans la chambre")
-	verifier(Sauvegarde.placements().size() == 4, "et la sauvegarde est nettoyée")
+	verifier(Sauvegarde.placements().size() == 5, "et la sauvegarde est nettoyée")
 	principal.free()
 	_remettre()
 

@@ -31,6 +31,9 @@ extends Node3D
 ##   bonbon dans la main, son doux « bonbon »), dans Ma maison et dans les maisons de révision
 ##   qui en ont une (creer_maison() : seulement la bonbonnière, rien d'autre ne change dans la
 ##   révision). Rien n'est écrit, rien ne change dans le sac ni dans la révision.
+##   Demande du parent (3 déc. 2026) : celle de Ma maison est un objet de Décorer (« deco:bonbonniere ») :
+##   « Prendre un bonbon » là où elle est posée (au sol, ou sur un meuble : elle se place devant le
+##   meuble), et dans le village quand elle l'a sortie de son sac (definir_dehors(), ObjetsDehors).
 ## Se lever (retour iPad : sur une chaise face au mur, elle se relevait dans le mur et tombait
 ## dans le vide) : la place où elle se relève est cherchée au moment de se lever (place_debout()),
 ## devant le siège, puis sur les côtés, derrière, puis là où elle était avant de s'asseoir, et
@@ -74,7 +77,7 @@ const SANS_ACTION: PackedStringArray = ["rugRound", "rugSquare", "rugRectangle",
 const TENUES: PackedStringArray = ["s_asseoir", "s_allonger", "bain"]
 ## Les actions des objets de la cuisine et de la salle de bain (modèle du Furniture Kit -> action).
 const ACTIONS_DECO := {"kitchenSink": "laver", "bathroomSinkSquare": "laver", "kitchenStove": "cuisiner",
-		"kitchenFridge": "frigo", "shower": "douche", "toilet": "chasse", "bathtub": "bain"}
+		"kitchenFridge": "frigo", "shower": "douche", "toilet": "chasse", "bathtub": "bain", "bonbonniere": "bonbon"}
 ## Durée (s) des actions d'un coup de la cuisine et de la salle de bain ; les autres : FIN_INTERAGIR.
 const DUREES := {"laver": 2.6, "cuisiner": 3.4, "frigo": 0.8 + AnimationManger.DUREE, "douche": 3.6, "chasse": 1.6}
 ## Le frigo : elle l'ouvre (Interact) puis mange une glace à l'eau sortie du frigo (à cet instant, s).
@@ -180,6 +183,8 @@ var joueuse: Joueuse
 var zone := Rect2()
 ## Les éléments donnés de l'extérieur (bancs et transats du village), même format que `elements`.
 var externes: Array[Dictionary] = []
+## Les objets sortis dans le village dont on se sert (les bonbonnières : ObjetsDehors.elements_actions()).
+var dehors: Array[Dictionary] = []
 ## Distance (m) en dessous de laquelle le gros bouton apparaît (PORTEE, PORTEE_DEHORS dans le village).
 var portee := PORTEE
 ## Lot 11 (la montagne) : la hauteur du sol en (x, z) du repère du nœud, Callable(Vector2) -> float ;
@@ -329,6 +334,14 @@ func _construire_elements() -> void:
 				"tete": -_horizontal(bb["devant"]), "dessus": (bb["boite"] as AABB).end.y})
 	for e in externes:
 		elements.append(e)
+	for e in dehors:
+		elements.append(e)
+
+
+## Les objets sortis dans le village changent (ObjetsDehors) : leurs éléments sont refaits.
+func definir_dehors(liste: Array[Dictionary]) -> void:
+	dehors = liste
+	_objets_changes()
 
 
 ## Les objets posés et les meubles fixes de Ma maison.
@@ -351,6 +364,11 @@ func _elements_ma_maison() -> void:
 			e["dessus"] = ma_maison.hauteur_dessus_meuble(o["cle"]) + (ma_maison.hauteur_dessus(o["case"]) if o["dessus"] else 0.0)
 			e["chemin"] = MaMaison.chemin_modele(o["cle"])
 			e["modele_transformation"] = t
+		if a == "bonbon" and o["dessus"]:
+			# La bonbonnière sur un meuble : elle se place devant le meuble, pas dedans.
+			var support := _support_de_case(o["case"])
+			if support.size != Vector3.ZERO:
+				e["support"] = support
 		elements.append(e)
 	for m: Dictionary in interieur.meubles:
 		if not interieur.bonbonniere.is_empty() and m["boite"] == interieur.bonbonniere["support"]:
@@ -370,6 +388,19 @@ func _elements_ma_maison() -> void:
 			e["chemin"] = Interieur.DOSSIER_MEUBLES + str(m["modele"]) + ".glb"
 			e["modele_transformation"] = m["modele_transformation"]
 		elements.append(e)
+
+
+## La boîte du meuble (posé au sol ou fixe) de la case `c` de Ma maison, ou une boîte vide.
+func _support_de_case(c: Vector2i) -> AABB:
+	var i := ma_maison.objet_en(c)
+	if i >= 0:
+		return ma_maison.transformation_de(i) * Assembleur.boite_modele(MaMaison.chemin_modele(ma_maison.objets[i]["cle"]))
+	var p := ma_maison.centre_case(c)
+	for m: Dictionary in interieur.meubles:
+		var b: AABB = m["boite"]
+		if p.x > b.position.x and p.x < b.end.x and p.z > b.position.z and p.z < b.end.z:
+			return b
+	return AABB()
 
 
 ## Largeur et profondeur de l'élément `e` (Vector2) : sa « taille » quand il est tourné (banc,

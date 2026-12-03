@@ -22,6 +22,8 @@ func _rediriger() -> void:
 	TempsJeu.set_process(false)
 	_chemin = _dossier + "sauvegarde_%d.json" % randi()
 	Sauvegarde.utiliser(_chemin)
+	# Ma maison vide au départ (une sauvegarde neuve a sa bonbonnière depuis le schéma 12 : test_bonbonniere.gd).
+	Sauvegarde.garder_placements([])
 
 
 func _remettre() -> void:
@@ -71,7 +73,7 @@ func test_catalogue_cuisine_salle_de_bain() -> void:
 	var par_categorie := {}
 	for id in ids:
 		var cle := "deco:" + id
-		verifier(ResourceLoader.exists(MaMaison.chemin_modele(cle)), "modèle de %s" % cle)
+		verifier(Assembleur.modele_existe(MaMaison.chemin_modele(cle)), "modèle de %s" % cle)
 		verifier(MaMaison.vignette(cle) != null, "vignette de %s" % cle)
 		verifier(not MaMaison.nom(cle).contains(":") and MaMaison.nom(cle) != id, "nom lisible de %s" % cle)
 		var c := CatalogueDeco.categorie(cle)
@@ -322,7 +324,7 @@ func test_migration_schema_9_vers_10() -> void:
 	verifier(s.bagages() == {"possedes": [], "portes": [], "contenus": {"sac_a_dos": [], "valise": []}, "dehors": []},
 			"aucun bagage au départ")
 	verifier(s.etoiles() == 21 and s.quantite("cupcake") == 2 and s.pris_au_magasin("meuble:radio") == 1
-			and s.placements().size() == 1, "le reste est gardé")
+			and s.placements().size() == 2, "le reste est gardé (et la bonbonnière, schéma 12)")
 	s.enregistrer()
 	var lu = SauvegardeScript.lire_fichier(chemin)
 	verifier(int(lu["schema"]) == SauvegardeScript.SCHEMA and lu.has("bagages"), "écrit au schéma actuel")
@@ -547,9 +549,10 @@ func test_laisser_a_la_maison_et_magasin() -> void:
 	verifier(principal.interieur.salles.size() == 2, "le magasin a une annexe")
 	var dans_annexe := 0
 	for a: Dictionary in mag.articles:
-		if str(a["cle"]).begins_with("deco:"):
+		# La bonbonnière (petit objet) est sur l'étal des petits objets de la grande pièce.
+		if str(a["cle"]).begins_with("deco:") and a["cle"] != "deco:bonbonniere":
 			verifier(principal.interieur.piece_de(a["position"]) == 1, "%s dans l'annexe" % a["cle"])
 			dans_annexe += 1
-	verifier(dans_annexe == CatalogueDeco.catalogue().size(), "tous les nouveaux objets y sont (%d)" % dans_annexe)
+	verifier(dans_annexe == CatalogueDeco.catalogue().size() - 1, "tous les nouveaux objets y sont (%d)" % dans_annexe)
 	principal.free()
 	_remettre()

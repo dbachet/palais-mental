@@ -47,6 +47,9 @@ func _dessiner() -> void:
 	# VIGNETTES=deco : seulement les objets de CatalogueDeco (les autres vignettes ne changent pas).
 	if OS.get_environment("VIGNETTES") == "deco":
 		cles = cles.filter(func(c: String) -> bool: return c.begins_with("deco:"))
+	# VIGNETTES=deco:bonbonniere : seulement cette clé.
+	elif OS.get_environment("VIGNETTES").contains(":"):
+		cles = cles.filter(func(c: String) -> bool: return c == OS.get_environment("VIGNETTES"))
 	var vue := SubViewport.new()
 	vue.size = Vector2i(COTE * 2, COTE * 2)
 	vue.transparent_bg = true

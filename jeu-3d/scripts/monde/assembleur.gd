@@ -11,6 +11,10 @@ extends RefCounted
 ##
 ## Les couleurs d'origine peuvent être remplacées par nom de matériau (`couleurs`),
 ## pour la palette pastel du jeu.
+##
+## Modèles faits par code (pas de fichier) : la bonbonnière de Décorer (Bonbonniere.MODELE). Ses
+## morceaux en couleurs de sommets (matiere_couleurs()) gardent leurs couleurs ; une matière marquée
+## Bonbonniere.MARQUE_GARDER (le verre transparent) forme un lot à part, gardée telle quelle.
 
 const LOT_COULEURS := "couleurs"
 
@@ -59,12 +63,16 @@ static func morceaux(chemin: String) -> Array:
 	if _cache.has(chemin):
 		return _cache[chemin]
 	var liste: Array = []
-	var scene := load(chemin) as PackedScene
-	if scene == null:
-		push_warning("Modèle introuvable : %s" % chemin)
-		_cache[chemin] = liste
-		return liste
-	var racine := scene.instantiate()
+	var racine: Node
+	if chemin == Bonbonniere.MODELE:
+		racine = Bonbonniere.modele()
+	else:
+		var scene := load(chemin) as PackedScene
+		if scene == null:
+			push_warning("Modèle introuvable : %s" % chemin)
+			_cache[chemin] = liste
+			return liste
+		racine = scene.instantiate()
 	_collecter(racine, Transform3D(), liste)
 	racine.free()
 	_cache[chemin] = liste
@@ -86,6 +94,11 @@ static func _collecter(noeud: Node, parent: Transform3D, liste: Array) -> void:
 			liste.append(m)
 	for enfant in noeud.get_children():
 		_collecter(enfant, t, liste)
+
+
+## Vrai si le modèle `chemin` existe (un fichier, ou un modèle fait par code).
+static func modele_existe(chemin: String) -> bool:
+	return chemin == Bonbonniere.MODELE or ResourceLoader.exists(chemin)
 
 
 ## Boîte englobante d'un modèle (dans son repère), pour le poser par le centre de sa base.
@@ -112,7 +125,12 @@ func ajouter_modele(chemin: String, transformation: Transform3D, teinte := Color
 		var nom := m.matiere.resource_name if m.matiere else ""
 		var arrays := m.maillage.surface_get_arrays(m.surface)
 		var t := transformation * m.transformation
-		if palette:
+		if m.matiere and m.matiere.has_meta(Bonbonniere.MARQUE_GARDER) and not _matieres.has(nom):
+			_matieres[nom] = m.matiere
+		if m.matiere == matiere_couleurs():
+			# Fait par code en couleurs de sommets : elles sont gardées (multipliées par la teinte).
+			_ajouter(_lot(LOT_COULEURS), arrays, t, teinte, false, null, true)
+		elif palette:
 			_ajouter(_lot(LOT_COULEURS), arrays, t, _couleur_de(m.matiere, nom) * teinte, false, palette)
 		elif _matieres.has(nom):
 			_ajouter(_lot(nom), arrays, t, Color.WHITE, true)
@@ -220,8 +238,10 @@ static func _couleur_palette(palette: Image, uv: Vector2) -> Color:
 	return c
 
 
-func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv: bool, palette: Image = null) -> void:
+func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv: bool, palette: Image = null,
+		couleurs_sommets := false) -> void:
 	var sommets: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var source: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if couleurs_sommets and arrays[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 	var normales: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
@@ -239,7 +259,10 @@ func _ajouter(lot: Lot, arrays: Array, t: Transform3D, couleur: Color, garder_uv
 		lot.sommets[depart + i] = p
 		lot.normales[depart + i] = (base_normales * normales[i]).normalized() if i < normales.size() else Vector3.UP
 		lot.uv[depart + i] = uv[i] if garder_uv and i < uv.size() else Vector2.ZERO
-		lot.couleurs[depart + i] = couleur * _couleur_palette(palette, uv[i]) if palette and i < uv.size() else couleur
+		if i < source.size():
+			lot.couleurs[depart + i] = couleur * source[i]
+		else:
+			lot.couleurs[depart + i] = couleur * _couleur_palette(palette, uv[i]) if palette and i < uv.size() else couleur
 		_etendre(p)
 	if indices.is_empty():
 		indices.resize(n)

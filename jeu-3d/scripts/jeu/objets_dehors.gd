@@ -5,6 +5,10 @@ extends Node3D
 ## remette dans un sac (« Mettre dans le sac », près d'eux). Un seul maillage pour tous (un appel de
 ## dessin par matière), refait quand les bagages changent. Pas de collision : on marche à travers,
 ## comme les objets posés de Ma maison. Enfant du village (repère du village).
+## Demande du parent (3 déc. 2026) : une bonbonnière sortie ici garde « Prendre un bonbon »
+## (elements_actions(), donnés aux actions du village à chaque changement : signal `change`).
+
+signal change
 
 ## Taille d'un objet sorti (m, son plus grand côté pour une gourmandise ; la place d'une case de Ma
 ## maison pour un petit meuble) : comme posé au sol dans Ma maison.
@@ -62,17 +66,34 @@ func reconstruire() -> void:
 		a.garder_matiere(ObjetsATrouver.matiere().resource_name, ObjetsATrouver.matiere())
 	for o: Dictionary in Bagages.dehors(Bagages.LIEU_VILLAGE):
 		var cle := str(o["cle"])
-		if not ResourceLoader.exists(MaMaison.chemin_modele(cle)):
+		if not Assembleur.modele_existe(MaMaison.chemin_modele(cle)):
 			continue
 		var xz := Vector2(float(o["position"][0]), float(o["position"][1]))
 		var t := transformation(cle, Vector3(xz.x, sol(xz), xz.y), float(o["angle"]))
 		objets.append({"cle": cle, "position": xz, "angle": float(o["angle"]), "transformation": t})
 		a.ajouter_modele(MaMaison.chemin_modele(cle), t, Color.WHITE, palette if MaMaison.est_food(cle) else null)
-	if objets.is_empty():
-		return
-	_maillage = a.instance("Objets")
-	if _maillage:
-		add_child(_maillage)
+	if not objets.is_empty():
+		_maillage = a.instance("Objets")
+		if _maillage:
+			add_child(_maillage)
+	change.emit()
+
+
+## Ce dont on se sert parmi les objets sortis (ActionsMaison, même format que ses `elements`, repère du
+## village) : les bonbonnières (« Prendre un bonbon »).
+func elements_actions() -> Array[Dictionary]:
+	var liste: Array[Dictionary] = []
+	for o in objets:
+		var gi := MaMaison.decouper(o["cle"])
+		if gi[0] != "deco" or ActionsMaison.ACTIONS_DECO.get(gi[1], "") != "bonbon":
+			continue
+		var t: Transform3D = o["transformation"]
+		var devant := Vector3(t.basis.z.x, 0.0, t.basis.z.z).normalized()
+		var boite := t * Assembleur.boite_modele(MaMaison.chemin_modele(o["cle"]))
+		var xz: Vector2 = o["position"]
+		liste.append({"id": "dehors:%s@%.2f,%.2f" % [o["cle"], xz.x, xz.y], "action": "bonbon", "modele": gi[1],
+				"objet": -1, "sur_meuble": false, "boite": boite, "devant": devant, "tete": -devant, "dessus": boite.end.y})
+	return liste
 
 
 ## L'objet posé dehors le plus proche de `p` (monde), à moins de PORTEE à plat :

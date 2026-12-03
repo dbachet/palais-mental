@@ -261,6 +261,9 @@ func _ready() -> void:
 	_creer_interface()
 	actions_village = ActionsMaison.creer_village(village, joueuse)
 	village.add_child(actions_village)
+	# Une bonbonnière sortie dans le village : « Prendre un bonbon » (demande du parent, 3 déc. 2026).
+	objets_dehors.change.connect(func() -> void: actions_village.definir_dehors(objets_dehors.elements_actions()))
+	actions_village.definir_dehors(objets_dehors.elements_actions())
 	if village.animaux:
 		village.animaux.joueuse = joueuse
 		village.animaux.camera = camera.camera
@@ -1757,7 +1760,7 @@ func _afficher_boutons_sac() -> void:
 	_a_mettre = {} if fige or autre else objet_a_mettre()
 	bouton_mettre.visible = not _a_mettre.is_empty()
 	if not _a_mettre.is_empty():
-		bouton_mettre.text = Bagages.DANS[Bagages.pour_mettre()]
+		bouton_mettre.text = Bagages.DANS[Bagages.pour_mettre(str(_a_mettre["cle"]))]
 
 
 ## « Prendre le sac à dos » / « Prendre la valise » (le coin des bagages de Ma maison).
@@ -1771,7 +1774,7 @@ func prendre_bagage(id: String) -> bool:
 ## est plein). L'objet est mis dans le bagage et retiré de sa place en une seule écriture.
 func mettre_dans_le_sac() -> bool:
 	var a := objet_a_mettre()
-	var id := Bagages.pour_mettre()
+	var id := Bagages.pour_mettre(str(a.get("cle", "")))
 	if a.is_empty() or id == "":
 		return false
 	var cle := str(a["cle"])

@@ -7,8 +7,9 @@ extends RefCounted
 ## exemplaires de chaque, plus ce qui est pris au Magasin de meubles).
 ##
 ## Chaque objet vient du Furniture Kit (« meuble » : assets/kenney/furniture-kit/<id>.glb) ou du Food
-## Kit (« cuisine » : assets/kenney/food-kit/<id>.glb, réduit comme les gourmandises). Ces objets ne sont
-## ni des récompenses de niveau ni des objets à trouver : rien ne change pour la révision.
+## Kit (« cuisine » : assets/kenney/food-kit/<id>.glb, réduit comme les gourmandises), ou est fait par
+## code (« bocal » : la bonbonnière, Bonbonniere.MODELE ; demande du parent, 3 déc. 2026). Ces objets ne
+## sont ni des récompenses de niveau ni des objets à trouver : rien ne change pour la révision.
 ## Ne jamais renommer un identifiant : il est écrit dans la sauvegarde.
 
 ## Les catégories de Décorer (onglets), dans l'ordre : identifiant -> nom.
@@ -59,6 +60,8 @@ const OBJETS := {
 	"desk": {"nom": "un bureau", "kit": "meuble", "categorie": "chambre"},
 	"chairDesk": {"nom": "une chaise de bureau", "kit": "meuble", "categorie": "chambre"},
 	"cabinetBedDrawer": {"nom": "une table de nuit", "kit": "meuble", "categorie": "chambre"},
+	# Petits objets : la bonbonnière (« Prendre un bonbon » partout où elle est posée).
+	"bonbonniere": {"nom": "une bonbonnière", "kit": "bocal", "categorie": "petits"},
 	# Gourmandises de la cuisine (Food Kit) : elles se mangent (« Manger »), comme les autres.
 	"pizza": {"nom": "une pizza", "kit": "cuisine", "categorie": "miam"},
 	"pie": {"nom": "une tarte", "kit": "cuisine", "categorie": "miam"},
@@ -71,7 +74,7 @@ const OBJETS := {
 
 ## Les meubles du Furniture Kit qui sont de petits objets (sur un meuble ou au sol : MaMaison.PETITS).
 const PETITS: PackedStringArray = ["kitchenMicrowave", "toaster", "kitchenCoffeeMachine", "kitchenBlender",
-		"bathroomMirror"]
+		"bathroomMirror", "bonbonniere"]
 ## Ce qui se mange (« Manger ») parmi les objets du Food Kit.
 const A_MANGER: PackedStringArray = ["pizza", "pie", "salad", "sandwich", "burger", "waffle", "bowl-cereal"]
 
@@ -107,6 +110,8 @@ static func du_food_kit(id: String) -> bool:
 
 
 static func chemin(id: String) -> String:
+	if OBJETS.has(id) and OBJETS[id]["kit"] == "bocal":
+		return Bonbonniere.MODELE
 	return ObjetsATrouver.chemin(id) if du_food_kit(id) else Interieur.DOSSIER_MEUBLES + id + ".glb"
 
 

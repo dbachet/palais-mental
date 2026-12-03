@@ -24,6 +24,8 @@ func _rediriger() -> void:
 	TempsJeu.set_process(false)
 	TempsJeu.au_premier_plan = true
 	Sauvegarde.utiliser(_dossier + "sauvegarde.json")
+	# Ma maison vide au départ (une sauvegarde neuve a sa bonbonnière depuis le schéma 12 : test_bonbonniere.gd).
+	Sauvegarde.garder_placements([])
 
 
 func _remettre() -> void:
@@ -89,7 +91,7 @@ func test_grille_et_inventaire() -> void:
 	verifier(inv.all(func(e: Dictionary) -> bool: return int(e["total"]) == Reglages.EXEMPLAIRES_GRATUITS and int(e["libres"]) == Reglages.EXEMPLAIRES_GRATUITS),
 			"chacun en %d exemplaires, sans rien acheter" % Reglages.EXEMPLAIRES_GRATUITS)
 	for e in inv:
-		verifier(ResourceLoader.exists(MaMaison.chemin_modele(e["cle"])), "modèle de %s" % e["cle"])
+		verifier(Assembleur.modele_existe(MaMaison.chemin_modele(e["cle"])), "modèle de %s" % e["cle"])
 		verifier(MaMaison.vignette(e["cle"]) != null, "vignette de %s" % e["cle"])
 		verifier(not str(e["nom"]).contains(":"), "nom lisible pour %s" % e["cle"])
 	Sauvegarde.ajouter_meuble("radio")
@@ -261,7 +263,7 @@ func test_migration_schema_3_vers_7() -> void:
 	verifier(s.schema_lu == 3 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 3 lu, migré au schéma actuel")
 	verifier(s.etoiles() == 9 and s.nombre_meubles("radio") == 1 and s.possede("accessoire:sac")
 			and s.tenue()["coiffure"] == "longs", "le reste est gardé")
-	verifier(s.placements().is_empty(), "rien de posé dans Ma maison")
+	verifier(s.placements() == [SauvegardeScript.BONBONNIERE_DEPART], "rien de posé dans Ma maison, sauf sa bonbonnière (schéma 12)")
 	verifier(s.temps_jeu() == {"date": "", "utilise": 0.0, "gagne": 0}, "temps de jeu : un jour neuf")
 	s.garder_placements([{"cle": "meuble:radio", "case": [2, 1], "angle": 5}])
 	s.free()
@@ -285,7 +287,8 @@ func test_migration_schema_4_vers_7() -> void:
 	s.utiliser(chemin)
 	verifier(s.schema_lu == 4 and s.donnees["schema"] == SauvegardeScript.SCHEMA, "schéma 4 lu, migré au schéma actuel")
 	var p: Array = s.placements()
-	verifier(p.size() == 2 and p.all(func(o: Dictionary) -> bool: return o["dessus"] == false), "tout ce qui était posé est au sol")
+	verifier(p.size() == 3 and p.slice(0, 2).all(func(o: Dictionary) -> bool: return o["dessus"] == false), "tout ce qui était posé est au sol")
+	verifier(p[2] == SauvegardeScript.BONBONNIERE_DEPART, "plus la bonbonnière sur sa table (schéma 12)")
 	verifier(p[0]["cle"] == "meuble:sideTable" and p[0]["case"] == [2, 3] and p[0]["angle"] == 1, "rien d'autre ne change")
 	verifier(s.temps_jeu()["gagne"] == 5 and not s.temps_jeu().has("achete") and s.etoiles() == 3,
 			"temps de jeu (minutes achetées devenues gagnées) et étoiles gardés")

@@ -11,9 +11,9 @@ extends Node
 ## ou, au pire, la copie .1. À la lecture, un fichier illisible est gardé à côté (.illisible) et
 ## on prend la copie la plus récente qui se lit (.1, puis .2, puis .3).
 ##
-## Schéma 11 :
+## Schéma 12 :
 ##   {
-##     "schema": 11,
+##     "schema": 12,
 ##     "etoiles": 0,                                  étoiles gagnées (elles ne servent qu'à débloquer
 ##                                                    les compagnons ; tout le reste est gratuit)
 ##     "sac": { "cupcake": 2, … },                    objets du Food Kit : identifiant -> quantité
@@ -98,6 +98,10 @@ extends Node
 ## (aucun bagage pris, rien dedans, rien dehors) ; rien d'autre ne change.
 ## Migration du schéma 10 (école et enquête, lot 12) : « enquetes » est ajoutée, vide (aucune enquête
 ## finie, aucun lieu) ; rien d'autre ne change.
+## Migration du schéma 11 (la bonbonnière qu'on déplace, demande du parent du 3 déc. 2026) : la
+## bonbonnière fixe de Ma maison devient un objet de Décorer (« deco:bonbonniere ») ; elle est posée
+## là où était l'ancienne, sur la petite table du mur est (BONBONNIERE_DEPART), pour que rien ne
+## disparaisse. Une sauvegarde neuve commence de même. Rien d'autre ne change.
 ## par_lot() : plusieurs changements écrits d'un seul coup (un objet qui passe de Ma maison à un sac
 ## n'est jamais à moitié déplacé dans le fichier).
 ## Pourquoi un seul fichier : une session « Interrogation » change à la fois les boîtes, le niveau,
@@ -113,7 +117,10 @@ signal compagnons_changes
 ## Émis quand les bagages changent (pris, laissés, remplis, vidés ; objets dehors).
 signal bagages_changes
 
-const SCHEMA := 11
+const SCHEMA := 12
+## La bonbonnière de départ de Ma maison (schéma 12) : sur le dessus de la petite table fixe
+## « table_bonbons » (maison_6.cfg : grande pièce, colonne 7, rangée 5).
+const BONBONNIERE_DEPART := {"cle": "deco:bonbonniere", "piece": 0, "case": [7, 5], "angle": 3, "dessus": true}
 const CHEMIN_DEFAUT := "user://sauvegarde.json"
 const COPIES := 3
 ## Vitesse de l'animation des lettres par défaut (AppState.animationSpeed de js/app.js : 1,5 s par lettre).
@@ -153,7 +160,7 @@ static func vide() -> Dictionary:
 			"rappels": {}, "coffres_rares": 0, "reglages": {"vitesse_lettres": VITESSE_LETTRES_DEFAUT,
 			"volume_sons": VOLUME_SONS_DEFAUT, "bruits_pas": BRUITS_PAS_DEFAUT,
 			"debit_voix": DEBIT_VOIX_DEFAUT, "voix": {}}, "listes": {},
-			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": []},
+			"garde_robe": {"achats": [], "tenue": {}}, "maison": {"objets": [BONBONNIERE_DEPART.duplicate(true)]},
 			"temps_jeu": {"date": "", "utilise": 0.0, "gagne": 0},
 			"compagnons": {"debloques": [], "choisis": [], "couleurs": {}, "noms": {}},
 			"magasin": {"pris": {}},
@@ -250,6 +257,9 @@ func _adopter(lu: Dictionary) -> void:
 	# Schéma 4 (étape 7) : Ma maison meublée et temps de jeu du jour ; schéma 5 : « dessus » ;
 	# schéma 7 : « piece » (0, la grande pièce, quand elle manque).
 	donnees["maison"]["objets"] = placements_propres(_dico(lu.get("maison")).get("objets", []))
+	# Schéma 12 : la bonbonnière de Ma maison (fixe avant) est posée là où elle était.
+	if schema_lu < 12:
+		donnees["maison"]["objets"].append(BONBONNIERE_DEPART.duplicate(true))
 	# Schéma 6 : « achete » (minutes achetées) devient « gagne » (minutes gagnées par les séances).
 	var temps := _dico(lu.get("temps_jeu"))
 	var gagne: Variant = temps.get("gagne", temps.get("achete", 0))

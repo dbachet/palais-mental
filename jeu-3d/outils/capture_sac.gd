@@ -13,6 +13,8 @@ extends "res://outils/capture.gd"
 ##   panneau=1         le panneau « Mon sac » ouvert ; « choisir_sac=sac_a_dos:0 » : un objet choisi
 ##   sortir=1          « Sortir » le premier objet du sac (capture « apres » s plus tard)
 ##   dehors=N          dans le village : N objets sortis par terre devant elle
+##   bonbonniere=1     la bonbonnière de Ma maison est dans la valise (en premier), pas sur sa table ;
+##                     « dehors= » sort alors de la valise (demande du parent : la bonbonnière dans la valise)
 ## Les actions de la cuisine et de la salle de bain : « utiliser=laver » (cuisiner, frigo, bain, douche,
 ## chasse ; « siege=deco:kitchenSink » pour choisir l'objet), comme capture.gd.
 ## Utilisation : CAPTURE=capture_sac.gd IMAGES_FIXES=1 ./outils/capture.sh amenager=1 utiliser=bain apres=1.5
@@ -32,7 +34,7 @@ const CONTENU := ["objet:cupcake", "deco:pizza", "deco:glass", "offert:books", "
 
 
 func _initialize() -> void:
-	for cle in ["amenager", "porter", "contenu", "vue", "mettre", "panneau", "sortir", "dehors"]:
+	for cle in ["amenager", "porter", "contenu", "vue", "mettre", "panneau", "sortir", "dehors", "bonbonniere"]:
 		_options[cle] = ""
 	_options["choisir_sac"] = ""
 	super()
@@ -42,6 +44,11 @@ func _jeu_libre(principal: Node, sauvegarde: Node) -> void:
 	var bagages = load("res://scripts/jeu/bagages.gd")
 	for b in str(_options["porter"]).split(",", false):
 		bagages.porter("valise" if b == "valise" else "sac_a_dos")
+	if _options["bonbonniere"] == "1":
+		bagages.porter("valise")
+		bagages.mettre("valise", "deco:bonbonniere")
+		var restants: Array = sauvegarde.placements().filter(func(o: Dictionary) -> bool: return o["cle"] != "deco:bonbonniere")
+		sauvegarde.garder_placements(restants)
 	for k in int(_options["contenu"]) if _options["contenu"] != "" else 0:
 		bagages.mettre(bagages.pour_mettre(), CONTENU[k % CONTENU.size()])
 	if _options["amenager"] == "1":
@@ -125,10 +132,12 @@ func _dehors(principal: Node) -> void:
 	camera.placer_immediatement()
 	principal.bagages.replacer()
 	await _attendre_jeu(0.3)
+	var bagage := "valise" if _options["bonbonniere"] == "1" else "sac_a_dos"
 	for k in int(_options["dehors"]):
 		joueuse.rotation.y = -0.6 + 0.6 * k
-		if not principal.sortir_du_sac("sac_a_dos", 0):
+		if not principal.sortir_du_sac(bagage, 0):
 			print("ÉCHEC : rien n'est sorti dehors")
 		await _attendre_jeu(0.7)
 	joueuse.rotation.y = 0.0
-	await _attendre_jeu(float(_options["apres"]))
+	if _options["utiliser"] == "":
+		await _attendre_jeu(float(_options["apres"]))

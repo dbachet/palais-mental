@@ -9,6 +9,15 @@ extends Node3D
 ## Tout est fait par code (pas de modèle dans les packs) : un cylindre de verre transparent ouvert
 ## en haut, un col et un couvercle rose avec sa boule, et des bonbons ronds de couleurs pastel
 ## (couleurs des sommets). Deux appels de dessin : le verre (transparent, sans ombre) et le reste.
+##
+## Demande du parent (3 déc. 2026, « mettre la bonbonnière dans la valise ») : la bonbonnière de Ma
+## maison est un objet de Décorer comme les autres (clé « deco:bonbonniere », un petit objet de
+## CatalogueDeco) : on la pose où l'on veut, on la met dans le sac ou la valise, on la sort dans le
+## village ; « Prendre un bonbon » la suit partout. Son « modèle » (MODELE) n'est pas un fichier :
+## Assembleur.morceaux() le fait avec creer(), réduit à ECHELLE_MODELE (Décorer agrandit les petits
+## objets jusqu'à 1,7 sur un meuble : ainsi posée, elle a la taille de celles des maisons). Le verre
+## (MARQUE_GARDER) garde sa matière transparente dans les maillages fusionnés : un appel de dessin de
+## plus. Les bonbonnières des maisons de révision et des magasins restent fixes (Interieur).
 
 ## Hauteur et rayon du bocal (m), couvercle compris.
 const HAUTEUR := 0.24
@@ -23,6 +32,12 @@ const COULEURS: Array[Color] = [Color(1.0, 0.45, 0.62), Color(1.0, 0.78, 0.3), C
 const COULEUR_COUVERCLE := Color(1.0, 0.62, 0.74)
 const COULEUR_VERRE := Color(0.86, 0.95, 1.0, 0.32)
 const SEGMENTS := 16
+## Le « chemin » du modèle de Décorer (pas un fichier : Assembleur.morceaux() le fabrique).
+const MODELE := "res://scripts/jeu/bonbonniere.gd#modele"
+## Réduction du modèle de Décorer (voir plus haut).
+const ECHELLE_MODELE := 0.6
+## Méta d'une matière que l'Assembleur garde à part (transparente) au lieu de la fondre dans les couleurs.
+const MARQUE_GARDER := "assembleur_garder"
 
 var bocal: MeshInstance3D
 var bonbons: MeshInstance3D
@@ -60,7 +75,18 @@ static func matiere_verre() -> StandardMaterial3D:
 	m.roughness = 0.08
 	m.metallic_specular = 0.8
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.set_meta(MARQUE_GARDER, true)
 	return m
+
+
+## Le modèle de Décorer (MODELE) : une bonbonnière réduite à ECHELLE_MODELE (à libérer par l'appelant).
+static func modele() -> Node3D:
+	var racine := Node3D.new()
+	racine.name = "ModeleBonbonniere"
+	var b := creer()
+	b.scale = Vector3.ONE * ECHELLE_MODELE
+	racine.add_child(b)
+	return racine
 
 
 ## Le verre : la paroi (cylindre ouvert) et le fond.

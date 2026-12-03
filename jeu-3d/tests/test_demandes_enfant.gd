@@ -328,6 +328,14 @@ func test_bonbonnieres_placees() -> void:
 		var noeud := interieur.find_child("Bonbonniere", true, false) as Bonbonniere
 		if n in [1, 5]:
 			verifier(noeud == null and interieur.bonbonniere.is_empty(), "maison %d : pas de bonbonnière" % n)
+		elif n == 6:
+			# Ma maison : un objet de Décorer, posé au départ sur sa petite table (test_bonbonniere.gd).
+			verifier(noeud == null and interieur.bonbonniere.is_empty(), "Ma maison : plus de bonbonnière fixe")
+			var m: MaMaison = principal.ma_maison
+			verifier(m.poses("deco:bonbonniere") == 1, "Ma maison : sa bonbonnière de Décorer est posée")
+			var actions: ActionsMaison = principal.actions_en_cours()
+			verifier(actions != null and actions.elements.any(func(e: Dictionary) -> bool: return e["action"] == "bonbon"),
+					"Ma maison : on peut prendre un bonbon")
 		elif verifier(noeud != null and not interieur.bonbonniere.is_empty(), "maison %d : une bonbonnière" % n):
 			var support: AABB = interieur.bonbonniere["support"]
 			var p: Vector3 = interieur.bonbonniere["position"]

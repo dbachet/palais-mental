@@ -378,3 +378,247 @@ func test_compagnons_et_pas_d_animaux() -> void:
 	suite.set_process(true)
 	suite.interpolation = true
 	_remettre()
+
+
+# ---------------------------------------------------------------------------------------
+# Retours iPad : le toboggan de la pataugeoire, la chaise du maître-nageur, les échelles
+# ---------------------------------------------------------------------------------------
+
+## « Glisser » au petit toboggan de la pataugeoire : elle monte l'échelle, s'assoit en haut, glisse
+## (jamais sous la glissière, pas de bouton pendant la glissade) et finit debout dans l'eau de la
+## pataugeoire, où elle patauge.
+func test_glisser_au_toboggan_de_la_pataugeoire() -> void:
+	await _preparer()
+	await _entrer()
+	var acces := _piscine.acces_toboggan()
+	await _poser(Vector2(acces.x + 0.3, acces.z - 0.3), Vector2(acces.x, acces.z + 1.0))
+	verifier(_bouton() == "Glisser", "au pied du petit toboggan : « Glisser » (%s)" % _bouton())
+	_appuyer()
+	verifier(_piscine.geste == "toboggan" and _joueuse.occupee, "elle y va")
+	var personnage := (_joueuse.get_node("Modele") as ModelePersonnage).personnage
+	var m := {"haut": 0.0, "sous": 0, "pire": INF, "boutons": 0, "glisse": 0}
+	for i in 400:
+		await _vivre(1.0 / 60.0)
+		if _piscine.geste == "":
+			break
+		m["haut"] = maxf(m["haut"], _local().y)
+		if _piscine.phase == "glisse":
+			m["glisse"] += 1
+			if _bouton() != "":
+				m["boutons"] += 1
+			if m["glisse"] % 4 != 1:
+				continue
+			# Le bassin tel qu'affiché (après ModificateurChibi et PoseAssise) au-dessus du fond.
+			var sq := personnage.squelette
+			var poses := await _poses(sq)
+			var bassin := _piscine.to_local(sq.global_transform * (poses[sq.find_bone("pelvis")] as Transform3D).origin)
+			var fond := _hauteur_glissiere(bassin.x)
+			m["pire"] = minf(m["pire"], bassin.y - fond)
+			if bassin.y < fond:
+				m["sous"] += 1
+	verifier(m["haut"] > Piscine.TOBOGGAN["haut"] - 0.05, "elle est montée sur la plateforme (%.2f m)" % m["haut"])
+	verifier(m["glisse"] > 20, "elle glisse (%d pas)" % m["glisse"])
+	verifier(m["sous"] == 0, "le bassin jamais sous la glissière (%d pas, pire %.2f m)" % [m["sous"], m["pire"]])
+	verifier(m["boutons"] == 0, "pas de bouton pendant la glissade")
+	verifier(_piscine.geste == "" and not _joueuse.occupee, "la glissade est finie")
+	verifier(_piscine.glissades == 1, "une glissade comptée")
+	await _vivre(0.3)
+	var l := _local()
+	verifier(_joueuse.zone_eau == _piscine.pataugeoire and _joueuse.etat_eau == "patauge",
+			"elle patauge dans la pataugeoire (%s)" % _joueuse.etat_eau)
+	verifier(l.distance_to(_piscine.fin_toboggan()) < 0.3, "debout au bout de la glissière (%s)" % l)
+	verifier(l.y > _piscine.hauteur_sol(Vector2(l.x, l.z)) - 0.05, "jamais sous le fond (%.2f m)" % l.y)
+	verifier((_joueuse.get_node("Modele") as Node3D).transform.is_equal_approx(Transform3D.IDENTITY), "son modèle est revenu")
+	await get_tree().create_timer(0.6).timeout
+	verifier(not personnage.pose_assise.active, "debout (pose assise finie)")
+	# Elle repart : elle sort de la pataugeoire en marchant.
+	await _vivre(3.0, Vector2(-1, 0.5))
+	verifier(_joueuse.etat_eau == "", "elle ressort de la pataugeoire")
+	_remettre()
+
+
+## La chaise du maître-nageur : « S'asseoir » (elle grimpe et s'assoit tout en haut, face au bassin, « Je
+## surveille ! ») ; rien de son corps dans le siège ni dans le dossier, les fesses sur le siège ;
+## « Descendre » (ou le joystick) la ramène debout devant la chaise.
+func test_chaise_du_maitre_nageur() -> void:
+	await _preparer()
+	await _entrer()
+	var acces := _piscine.acces_chaise()
+	await _poser(Vector2(acces.x + 0.2, acces.z + 0.3), Vector2(acces.x, acces.z - 1.0))
+	verifier(_bouton() == "S'asseoir", "devant la chaise : « S'asseoir » (%s)" % _bouton())
+	_appuyer()
+	await _vivre(3.5)
+	verifier(_piscine.geste == "chaise" and _piscine.phase == "assise", "assise sur la chaise (%s)" % _piscine.phase)
+	verifier(_bouton() == "Descendre", "« Descendre » (%s)" % _bouton())
+	var bulle := _piscine.get_node_or_null("Bulle") as Label3D
+	verifier(bulle != null and bulle.visible and bulle.text == "Je surveille !", "« Je surveille ! »")
+	verifier(absf(wrapf(_joueuse.rotation.y, -PI, PI)) < 0.05, "tournée vers le bassin")
+	var personnage := (_joueuse.get_node("Modele") as ModelePersonnage).personnage
+	verifier(personnage.pose_assise.active, "pose assise")
+	await get_tree().create_timer(1.0).timeout  # l'animation assise et PoseAssise, en fondu
+	var sq := personnage.squelette
+	var poses := await _poses(sq)
+	if verifier(poses.size() == sq.get_bone_count(), "poses du squelette lues"):
+		var c: Vector2 = Piscine.CHAISE_MN["pied"]
+		var siege: float = Piscine.CHAISE_MN["siege"]
+		var demi := Vector2(Piscine.CHAISE_MN["largeur"], Piscine.CHAISE_MN["profondeur"]) * 0.5
+		var assise := Rect2(c - demi, demi * 2.0)
+		var os_assis := [sq.find_bone("pelvis"), sq.find_bone("thigh_l"), sq.find_bone("thigh_r")]
+		var dans_le_siege := INF
+		var dans_le_dossier := 0
+		var fesses := INF
+		for sommet: Array in _sommets(sq, poses):
+			var p := _piscine.to_local(sommet[0])
+			if assise.has_point(Vector2(p.x, p.z)) and p.y < siege + 0.3:
+				dans_le_siege = minf(dans_le_siege, p.y - siege)
+				if sommet[1] in os_assis:
+					fesses = minf(fesses, p.y - siege)
+			if absf(p.x - c.x) < demi.x and p.z < c.y - demi.y + 0.06 and p.z > c.y - demi.y and p.y > siege and p.y < siege + 0.5:
+				dans_le_dossier += 1
+		verifier(dans_le_siege > -0.01, "rien ne traverse le siège (%.3f m)" % dans_le_siege)
+		verifier(dans_le_dossier == 0, "rien dans le dossier (%d sommets)" % dans_le_dossier)
+		verifier(fesses > -0.01 and fesses < 0.03, "les fesses sur le siège (%.3f m)" % fesses)
+		for cote in ["l", "r"]:
+			var pied := _piscine.to_local(sq.global_transform * (poses[sq.find_bone("foot_" + cote)] as Transform3D).origin)
+			verifier(pied.z > c.y + demi.y, "le pied %s pend devant le siège" % cote)
+	_appuyer()
+	await _vivre(2.5)
+	verifier(_piscine.geste == "" and not _joueuse.occupee, "« Descendre » : elle est descendue")
+	await get_tree().create_timer(0.6).timeout
+	var l := _local()
+	verifier(absf(l.y) < 0.08 and Vector2(l.x, l.z).distance_to(Vector2(acces.x, acces.z)) < 0.1, "debout devant la chaise (%s)" % l)
+	verifier((_joueuse.get_node("Modele") as Node3D).transform.is_equal_approx(Transform3D.IDENTITY), "son modèle est revenu")
+	verifier(not personnage.pose_assise.active, "debout (pose assise finie)")
+	# Le joystick la fait descendre aussi ; puis elle repart.
+	_appuyer()
+	await _vivre(3.5)
+	verifier(_piscine.phase == "assise", "de nouveau assise")
+	await _vivre(0.3, Vector2(0, 1))
+	await _vivre(2.5)
+	verifier(_piscine.geste == "" and not _joueuse.occupee, "le joystick la fait descendre")
+	await _vivre(1.0, Vector2(1, 0))
+	verifier(_local().distance_to(acces) > 0.4, "elle repart")
+	_remettre()
+
+
+## Les échelles du grand bain marchent dans les deux sens : « Descendre l'échelle » (face au mur, elle
+## descend et se met à nager) ; « Monter l'échelle » (de l'eau, elle grimpe et arrive sur la plage) ; ailleurs,
+## près d'un bord, « Sortir de l'eau » reste.
+func test_monter_et_descendre_les_echelles() -> void:
+	await _preparer()
+	await _entrer()
+	for k in Piscine.ECHELLES.size():
+		var e: Array = Piscine.ECHELLES[k]
+		var cote: float = e[2]
+		var plage := _piscine.point_plage(k)
+		await _poser(Vector2(plage.x + 0.3, plage.z + cote * 0.3), Vector2(plage.x, float(e[1])))
+		verifier(_bouton() == "Descendre l'échelle", "échelle %d, sur la plage : « Descendre l'échelle » (%s)" % [k, _bouton()])
+		_appuyer()
+		var face_au_mur := 0
+		var descente := 0
+		var plus_bas := 0.0
+		for i in 300:
+			await _vivre(1.0 / 60.0)
+			if _piscine.geste == "":
+				break
+			if _piscine.phase == "descend":
+				descente += 1
+				plus_bas = minf(plus_bas, _local().y)
+				if _piscine.temps_phase < Piscine.DUREES["descend_echelle"] * 0.75 \
+						and absf(angle_difference(_joueuse.rotation.y, atan2(0.0, cote))) < 0.1:
+					face_au_mur += 1
+				var l := _local()
+				verifier(absf(l.x - float(e[0])) < 0.05, "entre les rampes (%.2f)" % l.x)
+		verifier(descente > 60 and face_au_mur > descente * 0.6, "échelle %d : elle descend face au mur (%d/%d pas)" % [k, face_au_mur, descente])
+		verifier(plus_bas < -0.5, "échelle %d : jusque dans l'eau (%.2f m)" % [k, plus_bas])
+		await _vivre(1.0)
+		verifier(_piscine.geste == "" and not _joueuse.occupee, "échelle %d : la descente est finie" % k)
+		verifier(_joueuse.etat_eau == "nage" and _joueuse.zone_eau == _piscine.bassin, "échelle %d : elle nage (%s)" % [k, _joueuse.etat_eau])
+		var l := _local()
+		verifier(Piscine.BASSIN.has_point(Vector2(l.x, l.z)) and Vector2(l.x, l.z).distance_to(Vector2(e[0], e[1])) < 0.8,
+				"échelle %d : dans le bassin, au pied de l'échelle (%s)" % [k, l])
+		verifier(_piscine.echelles_descendues == k + 1, "descente comptée")
+		# Elle s'éloigne un peu en nageant, puis revient : « Monter l'échelle ».
+		await _vivre(1.0, Vector2(0.4, -cote))
+		verifier(_bouton() == "Monter l'échelle", "échelle %d, dans l'eau : « Monter l'échelle » (%s)" % [k, _bouton()])
+		_appuyer()
+		var hors_de_l_eau := 0.0
+		for i in 300:
+			await _vivre(1.0 / 60.0)
+			if _piscine.geste == "":
+				break
+			hors_de_l_eau = maxf(hors_de_l_eau, _local().y)
+		await _vivre(0.3)
+		l = _local()
+		verifier(_piscine.geste == "" and not _joueuse.occupee, "échelle %d : la montée est finie" % k)
+		verifier(_joueuse.etat_eau == "" and absf(l.y) < 0.08, "échelle %d : au sec sur la plage (%s)" % [k, l])
+		verifier(Vector2(l.x, l.z).distance_to(Vector2(plage.x, plage.z)) < 0.15, "échelle %d : devant l'échelle (%s)" % [k, l])
+		verifier(not (_joueuse.get_node("Modele") as ModelePersonnage).personnage.en_train_de_nager(), "elle ne nage plus")
+	verifier(_piscine.echelles_montees == Piscine.ECHELLES.size(), "montées comptées")
+	# Loin des échelles, près du bord : « Sortir de l'eau ».
+	_joueuse.global_position = _piscine.to_global(Vector3(2.6, Piscine.NIVEAU - Joueuse.IMMERSION_NAGE, Piscine.BASSIN.end.y - 0.5))
+	_joueuse.reset_physics_interpolation()
+	await _vivre(0.5)
+	verifier(_bouton() == "Sortir de l'eau", "loin des échelles : « Sortir de l'eau » (%s)" % _bouton())
+	_remettre()
+
+
+## Le dessus de la glissière du petit toboggan à l'abscisse `x` (repère de la piscine).
+func _hauteur_glissiere(x: float) -> float:
+	var l := 0.0
+	while l < _piscine.longueur_glissiere():
+		var p: Vector3 = _piscine.point_glissiere(l)[0]
+		if p.x >= x:
+			return p.y
+		l += 0.01
+	return (_piscine.point_glissiere(_piscine.longueur_glissiere())[0] as Vector3).y
+
+
+## Les poses globales des os, telles qu'affichées (comme test_assise.gd).
+func _poses(sq: Skeleton3D) -> Array:
+	var poses := []
+	sq.skeleton_updated.connect(func() -> void:
+		if poses.is_empty():
+			for i in sq.get_bone_count():
+				poses.append(sq.get_bone_global_pose(i)), CONNECT_ONE_SHOT)
+	for k in 30:
+		if not poses.is_empty():
+			break
+		await get_tree().process_frame
+	return poses
+
+
+## Les sommets skinnés (un sur deux) des pièces visibles, repère du monde : [position, os principal].
+func _sommets(sq: Skeleton3D, poses: Array) -> Array:
+	var liste := []
+	for mi in sq.get_children():
+		if not mi is MeshInstance3D or not mi.visible or mi.mesh == null or mi.skin == null:
+			continue
+		var skin: Skin = mi.skin
+		var os_de := PackedInt32Array()
+		for i in skin.get_bind_count():
+			var o := skin.get_bind_bone(i)
+			os_de.append(o if o != -1 else sq.find_bone(skin.get_bind_name(i)))
+		for s in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			if arr[Mesh.ARRAY_BONES] == null or v.is_empty():
+				continue
+			var bo: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+			var w: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+			var n := bo.size() / v.size()
+			for j in range(0, v.size(), 2):
+				var p := Vector3.ZERO
+				var os_principal := -1
+				var poids_max := 0.0
+				for q in n:
+					var poids := w[j * n + q]
+					if poids <= 0.0:
+						continue
+					var lien := bo[j * n + q]
+					p += poids * ((poses[os_de[lien]] as Transform3D) * skin.get_bind_pose(lien) * v[j])
+					if poids > poids_max:
+						poids_max = poids
+						os_principal = os_de[lien]
+				liste.append([sq.global_transform * p, os_principal])
+	return liste

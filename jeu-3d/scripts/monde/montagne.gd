@@ -94,6 +94,11 @@ const PORTEE_FLEURS := 45.0
 const PORTEE_HERBE := 30.0
 ## Gestes : portée (m, à plat, au feu) du gros bouton et durées (s).
 const PORTEE_FEU := 2.6
+## Retours iPad (« on passe à travers la bûche ») : hauteur (m, au-dessus du pied) des collisions « pour
+## sauter seulement » du décor, sur la couche Joueuse.COUCHE_SAUT que la caméra et les rayons ignorent
+## (comme les clôtures du village) : même d'un saut (0,9 m), elle ne monte ni sur une bûche, ni dans le
+## feu, ni sur le tas de bois, le banc ou un rocher.
+const HAUTEUR_SAUT := 1.7
 const TEXTES := {"allumer": "Allumer le feu", "guimauve": "Faire griller une guimauve"}
 const ALLUMER := 0
 const GUIMAUVE := 1
@@ -128,6 +133,9 @@ var actions: ActionsMaison
 ## belvédère, le sac de couchage ; et les bûches des enfants (EnfantsCamp).
 var sieges: Array[Dictionary] = []
 var buches_enfants: Array[Dictionary] = []
+## Retours iPad : ce qu'on ne traverse pas (tests) : { nom, obstacle } (format de Interieur.obstacles),
+## chacun avec sa collision « pour sauter seulement ».
+var bloquants: Array[Dictionary] = []
 ## Les deux traces du sentier, lissées (x, z).
 var sentier: Array = []
 ## Ce qu'elle fait : « » (rien), « allumer », « guimauve », « dormir » ; la phase et son temps.
@@ -140,6 +148,10 @@ var nuits := 0
 
 var _decor: Assembleur
 var _sol: Assembleur
+var _collisions_saut: StaticBody3D
+## Les rochers ajustés à leur modèle : des obstacles ajoutés après la nature (ils ne changent pas où
+## elle a été posée).
+var _obstacles_rochers: Array[Dictionary] = []
 var _hauteurs := PackedFloat32Array()
 var _faces := PackedVector3Array()
 var _tranches := {}
@@ -179,6 +191,11 @@ func charger(n: int) -> bool:
 	_collisions = StaticBody3D.new()
 	_collisions.name = "Collisions"
 	add_child(_collisions)
+	_collisions_saut = StaticBody3D.new()
+	_collisions_saut.name = "CollisionsSaut"
+	_collisions_saut.collision_layer = Joueuse.COUCHE_SAUT
+	_collisions_saut.collision_mask = 0
+	add_child(_collisions_saut)
 	_decor = Assembleur.new()
 	_decor.couleurs = Village.PALETTE
 	_sol = Assembleur.new()
@@ -195,6 +212,7 @@ func charger(n: int) -> bool:
 	_construire_porte()
 	_construire_panneaux()
 	_construire_nature()
+	obstacles.append_array(_obstacles_rochers)
 	_construire_murs()
 	_finir()
 	_construire_nuit(ciel[0] as WorldEnvironment, ciel[1] as DirectionalLight3D)
@@ -598,9 +616,10 @@ func _construire_etang() -> void:
 	add_child(cascade)
 	# Des pierres de chaque côté de la cascade, et autour de la source.
 	for p: Vector2 in [Vector2(-20.6, -0.2), Vector2(-20.5, 1.5), Vector2(-18.8, -0.1), Vector2(-18.6, 1.6), Vector2(-21.7, 0.6)]:
-		_decor.ajouter_modele("res://assets/kenney/nature-kit/rock_smallA.glb",
-				Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3.ONE * _hasard.randf_range(1.8, 2.6)),
-					Vector3(p.x, hauteur_sol(p) - 0.08, p.y)))
+		var angle := _hasard.randf() * TAU
+		var t := Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * _hasard.randf_range(1.8, 2.6)), Vector3(p.x, hauteur_sol(p) - 0.08, p.y))
+		_decor.ajouter_modele("res://assets/kenney/nature-kit/rock_smallA.glb", t)
+		_rocher("res://assets/kenney/nature-kit/rock_smallA.glb", t, angle)
 
 
 ## Le camp : le foyer, les trois bûches, la tente, le sac de couchage, un tas de bois.
@@ -611,6 +630,7 @@ func _construire_camp() -> void:
 	feu.position = FEU
 	add_child(feu)
 	_cylindre(Vector2(FEU.x, FEU.z), FeuDeCamp.RAYON_PIERRES + 0.12, 0.5)
+	_rehausser("le feu")
 	# Les bûches (log.glb couché, le long de z) : on s'y assoit face au feu.
 	var chemin := "res://assets/kenney/nature-kit/log.glb"
 	var boite := Assembleur.boite_modele(chemin)
@@ -626,6 +646,7 @@ func _construire_camp() -> void:
 		_decor.ajouter_modele(chemin, t, Color(1.0, 0.97, 0.94))
 		var demi := Vector2(boite.size.x, boite.size.z) * ECHELLE_BUCHE * 0.5
 		_boite(c, demi, angle, (boite.end.y) * ECHELLE_BUCHE)
+		_rehausser("la bûche %d" % k)
 		var e := {"id": "buche:%d" % k, "action": "s_asseoir", "modele": "buche", "objet": -1, "sur_meuble": false,
 				"boite": t * boite, "chemin": chemin, "modele_transformation": t, "devant": devant, "tete": -devant,
 				"dessus": boite.end.y * ECHELLE_BUCHE, "taille": Vector2(boite.size.z, boite.size.x) * ECHELLE_BUCHE}
@@ -649,6 +670,7 @@ func _construire_camp() -> void:
 		_decor.ajouter_forme(bout, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(tas.x + dx, y, tas.y)),
 				COULEURS["bois"] if k % 2 == 0 else COULEURS["bois_clair"])
 	_boite(tas, Vector2(0.4, 0.3), 0.0, 0.3)
+	_rehausser("le tas de bois")
 
 
 ## Le sac de couchage (on s'y allonge : « Dormir près du feu ») : le sac, son rabat ouvert, l'oreiller.
@@ -714,6 +736,7 @@ func _construire_tente() -> void:
 	for z: float in [-p - 0.08, p + 0.08]:
 		AireDeJeux._tube(_decor, pt.call(0, 0.0, z), pt.call(0, h + 0.15, z), 0.025, COULEURS["bois"])
 	_boite(c, Vector2(l, p), atan2(vers.x, vers.y), h)
+	bloquants.append({"nom": "la tente", "obstacle": obstacles[obstacles.size() - 1]})
 
 
 ## Le belvédère, en haut : le banc face à la vallée, la longue-vue, la barrière de bois au bord.
@@ -730,6 +753,7 @@ func _construire_belvedere() -> void:
 	var t := Transform3D(base, Vector3(BANC.x, sol, BANC.y) - base * centre_modele)
 	_decor.ajouter_modele(banc, t)
 	_boite(BANC, Vector2(boite_banc.size.x, boite_banc.size.z) * echelle * 0.5, angle, 0.6, sol)
+	_rehausser("le banc", sol)
 	var devant := Vector3(vers.x, 0.0, vers.y)
 	sieges.append({"id": "banc:0", "action": "s_asseoir", "modele": "banc", "objet": -1, "sur_meuble": false,
 			"boite": t * boite_banc, "chemin": banc, "modele_transformation": t, "devant": devant, "tete": -devant,
@@ -748,6 +772,7 @@ func _construire_belvedere() -> void:
 	lunette.rings = 1
 	_decor.ajouter_forme(lunette, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5 + 0.25), tete + Vector3(0, 0.1, -0.1)), COULEURS["longue_vue"])
 	_cylindre(LONGUE_VUE, 0.3, 1.3, pied.y)
+	_rehausser("la longue-vue", pied.y)
 	# La barrière au bord de la falaise : des poteaux et deux lisses, tout le long.
 	var x := MARCHE.position.x
 	var precedent := Vector3.INF
@@ -804,6 +829,7 @@ func _pancarte(p: Vector2, texte: String, angle: float) -> void:
 	_decor.ajouter_forme(planche, Transform3D(base, pied + Vector3(0, 1.45, 0)), COULEURS["panneau"])
 	_texte(texte, pied + Vector3(0, 1.45, 0) + base * Vector3(0, 0, 0.04), angle, 44)
 	_cylindre(p, 0.12, 1.6, sol)
+	_rehausser("la pancarte « %s »" % texte, sol)
 
 
 func _texte(texte: String, p: Vector3, angle: float, taille_police: int) -> void:
@@ -843,6 +869,7 @@ func _construire_nature() -> void:
 				_ajouter_nature(dossier + modele + ".glb", t)
 				if MARCHE.grow(1.0).has_point(p):
 					_cylindre(p, 0.3, 3.0, hauteur_sol(p))
+					bloquants.append({"nom": "un arbre", "obstacle": obstacles[obstacles.size() - 1]})
 			x += pas
 		z += pas
 	# Des rochers : petits au bord du sentier (sans collision), gros sur les pentes.
@@ -857,10 +884,14 @@ func _construire_nature() -> void:
 		var gros := poses % 2 == 0
 		var modele: String = rochers[_hasard.randi() % rochers.size()] if gros else ["rock_smallA", "rock_smallG"][(poses >> 1) & 1]
 		var echelle := _hasard.randf_range(2.2, 3.2) if gros else _hasard.randf_range(1.4, 2.2)
-		var t := Transform3D(Basis(Vector3.UP, _hasard.randf() * TAU).scaled(Vector3.ONE * echelle), Vector3(p.x, hauteur_sol(p) - 0.15, p.y))
+		var angle := _hasard.randf() * TAU
+		var t := Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * echelle), Vector3(p.x, hauteur_sol(p) - 0.15, p.y))
 		_ajouter_nature(dossier + modele + ".glb", t)
 		if gros and MARCHE.grow(1.0).has_point(p):
 			_cylindre(p, 0.35 * echelle, 1.2, hauteur_sol(p))
+		# Retours iPad : chaque rocher (petits compris) bloque à la taille de son modèle, même d'un saut.
+		if MARCHE.grow(1.0).has_point(p):
+			_rocher(dossier + modele + ".glb", t, angle, 0.35 * echelle if gros else 0.0)
 		poses += 1
 	# Les fleurs et l'herbe (MultiMesh), sur les prés.
 	poses = 0
@@ -924,6 +955,56 @@ func _ajouter_point(table: Dictionary, p: Vector2) -> void:
 	if not table.has(cle):
 		table[cle] = []
 	table[cle].append(Vector3(p.x, hauteur_sol(p), p.y))
+
+
+## Retours iPad : la collision « pour sauter seulement » du dernier obstacle posé (`nom` pour les tests),
+## de `y0` à y0 + HAUTEUR_SAUT : même empreinte, plus haute que le saut.
+func _rehausser(nom_bloquant: String, y0 := 0.0) -> void:
+	var o: Dictionary = obstacles[obstacles.size() - 1]
+	_forme_saut(o, y0)
+	bloquants.append({"nom": nom_bloquant, "obstacle": o})
+
+
+## Un rocher (le modèle `chemin` posé en `t`, tourné de `angle`) : une boîte à la taille de son modèle (un
+## peu moins : il est arrondi), seulement pour la joueuse (couche du saut), et un obstacle pour les animaux.
+## `rayon` : son cylindre de collision (les gros), rehaussé lui aussi (on ne grimpe pas sur son bord).
+func _rocher(chemin: String, t: Transform3D, angle: float, rayon := 0.0) -> void:
+	var boite := Assembleur.boite_modele(chemin)
+	var echelle := t.basis.get_scale().x
+	var centre := t * (boite.get_center() * Vector3(1, 0, 1))
+	var o := {"type": "boite", "centre": Vector2(centre.x, centre.z), "demi": Vector2(boite.size.x, boite.size.z) * echelle * 0.45,
+			"angle": angle}
+	# Sur une pente, le haut de la collision se compte depuis le côté le plus haut du rocher.
+	var haut := t.origin.y
+	for coin: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+		var q := Basis(Vector3.UP, angle) * Vector3(coin.x * o["demi"].x, 0.0, coin.y * o["demi"].y)
+		haut = maxf(haut, hauteur_sol(Vector2(centre.x + q.x, centre.z + q.z)))
+		if rayon > 0.0:
+			haut = maxf(haut, hauteur_sol(Vector2(t.origin.x, t.origin.z) + coin.normalized() * rayon))
+	_forme_saut(o, t.origin.y - 0.3, haut - t.origin.y + 0.3 + HAUTEUR_SAUT)
+	if rayon > 0.0:
+		_forme_saut({"type": "cercle", "centre": Vector2(t.origin.x, t.origin.z), "rayon": rayon}, t.origin.y - 0.3,
+				haut - t.origin.y + 0.3 + HAUTEUR_SAUT)
+	_obstacles_rochers.append(o)
+	bloquants.append({"nom": "un rocher", "obstacle": o})
+
+
+func _forme_saut(o: Dictionary, y0: float, hauteur := HAUTEUR_SAUT) -> void:
+	var forme: Shape3D
+	if o["type"] == "cercle":
+		var cylindre := CylinderShape3D.new()
+		cylindre.radius = o["rayon"]
+		cylindre.height = hauteur
+		forme = cylindre
+	else:
+		var b := BoxShape3D.new()
+		b.size = Vector3(o["demi"].x * 2.0, hauteur, o["demi"].y * 2.0)
+		forme = b
+	var noeud := CollisionShape3D.new()
+	noeud.shape = forme
+	noeud.position = Vector3(o["centre"].x, y0 + hauteur * 0.5, o["centre"].y)
+	noeud.rotation.y = o.get("angle", 0.0)
+	_collisions_saut.add_child(noeud)
 
 
 ## Les murs invisibles autour du rectangle où l'on marche.

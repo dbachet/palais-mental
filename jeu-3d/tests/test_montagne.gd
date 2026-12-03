@@ -430,3 +430,71 @@ func test_poses_et_terrain() -> void:
 	verifier(_joueuse.etat_eau != "nage", "dans l'étang, elle patauge (%s)" % _joueuse.etat_eau)
 	_principal.free()
 	_remettre()
+
+
+
+## Retours iPad (« on passe à travers la bûche ») : en marchant droit dessus comme en sautant, elle ne
+## traverse ni ne monte sur les bûches, le feu, le tas de bois, la tente, le banc, la longue-vue, les
+## pancartes, les arbres et les rochers du camp et du belvédère ; « S'asseoir » reste proposé près de la
+## bûche libre, et la guimauve marche toujours (test_feu_et_guimauve).
+func test_on_ne_traverse_pas_le_decor() -> void:
+	await _preparer()
+	await _entrer()
+	if _montagne == null:
+		_remettre()
+		return
+	var pas := 1.0 / Engine.physics_ticks_per_second
+	var noms := {}
+	var mesures := 0
+	for b: Dictionary in _montagne.bloquants:
+		var o: Dictionary = b["obstacle"]
+		var c: Vector2 = o["centre"]
+		if (b["nom"] == "un arbre" or b["nom"] == "un rocher") and c.distance_to(Montagne.CLAIRIERE) > 13.0 \
+				and c.distance_to(Montagne.BANC) > 10.0:
+			continue
+		noms[b["nom"]] = true
+		var pire := INF
+		for j in 8:
+			var dir := Vector2(1, 0).rotated(j * TAU / 8.0 + 0.2)
+			var depart := c
+			while GrilleNavigation.dans_obstacle(o, depart, 0.7):
+				depart += dir * 0.05
+			if not Montagne.MARCHE.grow(-0.4).has_point(depart) or _montagne.obstacles.any(func(q: Dictionary) -> bool:
+					return GrilleNavigation.dans_obstacle(q, depart, 0.3)):
+				continue
+			await _poser(depart)
+			_joueuse.set_physics_process(false)
+			for saut: bool in [false, true]:
+				for i in 100:
+					var l := _local()
+					_joueuse.entree_simulee = (c - Vector2(l.x, l.z)).normalized()
+					if saut and i % 30 == 3:
+						_joueuse.sauter()
+					_joueuse.pas_de_physique(pas)
+					l = _local()
+					pire = minf(pire, _distance_bord(o, Vector2(l.x, l.z)))
+					mesures += 1
+		if pire != INF:
+			verifier(pire > 0.12, "%s en %s : elle n'y entre pas, même en sautant (au plus près %.2f m du bord)" % [b["nom"], c, pire])
+	_joueuse.entree_simulee = Vector2.ZERO
+	for nom: String in ["le feu", "la bûche 0", "la bûche 1", "la bûche 2", "le tas de bois", "la tente", "le banc", "la longue-vue",
+			"un arbre", "un rocher"]:
+		verifier(noms.has(nom), "%s est essayé" % nom)
+	print("    décor : %d objets, %d pas" % [noms.size(), mesures])
+	# La bûche libre : « S'asseoir » toujours proposé, et assise sans rien dans la bûche.
+	await _poser(Vector2(2.0, -3.75), Vector2(2.0, -1.0))
+	verifier(_bouton() == "S'asseoir", "près de la bûche libre : « S'asseoir » (%s)" % _bouton())
+	_principal.free()
+	_remettre()
+
+
+## Distance (m, à plat) du point `p` au bord de l'obstacle `o` (négative dedans).
+func _distance_bord(o: Dictionary, p: Vector2) -> float:
+	var c: Vector2 = o["centre"]
+	if o["type"] == "cercle":
+		return p.distance_to(c) - float(o["rayon"])
+	var d := p - c
+	var local := Basis(Vector3.UP, -float(o["angle"])) * Vector3(d.x, 0.0, d.y)
+	var demi: Vector2 = o["demi"]
+	var q := Vector2(absf(local.x) - demi.x, absf(local.z) - demi.y)
+	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0)

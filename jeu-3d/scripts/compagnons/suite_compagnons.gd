@@ -22,6 +22,9 @@ extends Node3D
 ## - Dans l'eau (lot 5, la mare) : la formation se règle sur la surface de l'eau, pas sur ses pieds sous
 ##   l'eau (Joueuse.niveau_eau()) : tous volent au-dessus ; au-dessus de l'eau, le lapin et le mouton
 ##   flottent comme une bouée au lieu de sautiller (Compagnon.sur_l_eau).
+## - En montagne (lot 11) : la formation se règle sur ses pieds, mais chaque place reste au moins à sa
+##   hauteur au-dessus du sol du lieu (`sol`) : dans une montée, celui qui la suit de côté ou derrière ne
+##   rentre pas dans la pente.
 ## Tout tourne dans _process avec la position affichée de la joueuse (physique interpolée) : aucun
 ## tremblement entre deux pas de physique. Monde figé : ils s'arrêtent aussi.
 
@@ -54,6 +57,8 @@ var joueuse: Node3D
 var camera: Camera3D
 ## Ma maison meublée (facultatif) : ses meubles posés n'ont pas de collision.
 var ma_maison: MaMaison
+## Lot 11 (facultatif) : la hauteur du sol (monde) sous un point (x, z) du monde, Callable(Vector2) -> float.
+var sol := Callable()
 ## Faux (tests) : la position de la joueuse au dernier pas de physique, sans interpolation.
 var interpolation := true
 var compagnons: Array[Compagnon] = []
@@ -160,7 +165,7 @@ func _poser_a_sa_place(i: int) -> void:
 		_cap = _cap_joueuse(t)
 	var e := etats[i]
 	e["repli"] = null
-	e["pos"] = _place_libre(base, base + Basis(Vector3.UP, _cap) * PLACES[i], e)
+	e["pos"] = _place_libre(base, _sur_le_sol(base + Basis(Vector3.UP, _cap) * PLACES[i], PLACES[i].y), e)
 	e["vel"] = Vector3.ZERO
 	e["bloque"] = 0.0
 	e["cache"] = 0.0
@@ -248,7 +253,7 @@ func avancer(delta: float) -> void:
 			# Arrêtée : ils flânent doucement autour de leur place.
 			var k := float(i) * 2.1
 			place += Vector3(sin(_temps * 0.5 + k) * 0.12, sin(_temps * 0.8 + k) * 0.04, cos(_temps * 0.4 + k) * 0.1)
-		var cible := _place_libre(base, base + rotation_formation * place, e)
+		var cible := _place_libre(base, _sur_le_sol(base + rotation_formation * place, place.y), e)
 		e["cible"] = cible
 		var pos: Vector3 = e["pos"]
 		var vel: Vector3 = e["vel"]
@@ -308,7 +313,7 @@ func _place_libre(base: Vector3, voulu: Vector3, e: Dictionary) -> Vector3:
 	for k in [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]:
 		for rr in [r, r * 0.75, 0.5]:
 			var a: float = a0 + float(k) * 0.5
-			var p := base + Vector3(sin(a) * rr, hauteur, cos(a) * rr)
+			var p := _sur_le_sol(base + Vector3(sin(a) * rr, hauteur, cos(a) * rr), hauteur)
 			if _libre(p) and _vue_libre(poitrine, p):
 				e["repli"] = p - base
 				return p
@@ -319,6 +324,13 @@ func _place_libre(base: Vector3, voulu: Vector3, e: Dictionary) -> Vector3:
 		dessus = base + Vector3.UP * 0.75
 	e["repli"] = dessus - base
 	return dessus
+
+
+## `p` remonté s'il le faut pour rester à `hauteur` m au moins au-dessus du sol du lieu (lot 11).
+func _sur_le_sol(p: Vector3, hauteur: float) -> Vector3:
+	if sol.is_valid():
+		p.y = maxf(p.y, float(sol.call(Vector2(p.x, p.z))) + hauteur)
+	return p
 
 
 func _espace() -> PhysicsDirectSpaceState3D:

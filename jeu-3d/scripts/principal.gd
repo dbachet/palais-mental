@@ -79,6 +79,14 @@ extends Node3D
 ## « Sortir de l'eau », « S'allonger » sur un transat, et près des enfants « Jouer au ballon » puis
 ## « Renvoyer le ballon » (EnfantsPiscine). « Mettre mon maillot » (au-dessus du gros bouton) l'habille
 ## pour la baignade sans rien garder : sa tenue revient en sortant (ou avec « Remettre ma tenue »).
+##
+## La montagne (lot 11 de la feuille de route 2, demande de l'enfant : « montagne + feu de camp ») : par le
+## portail de l'ouest du village (toujours ouvert), un lieu à part (Montagne, numéro 10) chargé comme la
+## piscine, sur un terrain en pente (la joueuse et ses compagnons suivent le sol). Près du feu, le gros
+## bouton propose « Allumer le feu » puis « Faire griller une guimauve » ; assise sur la bûche, le bouton
+## au-dessus du gros bouton en propose une autre ; « S'asseoir » sur la bûche ou le banc du belvédère,
+## « Dormir près du feu » dans le sac de couchage (la nuit vient, puis le matin) ; les animaux de la
+## montagne se caressent comme ceux du village. Le bouton « Nuit » y règle la nuit de la montagne.
 
 signal lieu_change(numero: int)
 
@@ -91,6 +99,8 @@ const PORTEE_TOUCHER := 8.0
 const PORTEE_TOUCHER_DEHORS := 3.0
 ## Caméra dehors et dedans (dedans : plus proche, et sans collision grâce aux murs « maison de poupée »).
 ## Le zoom (pincement à deux doigts) a ses bornes et sa valeur mémorisée (Sauvegarde) dehors et dedans.
+## Lot 11 : Joueuse.limite_terrain au village (la montagne l'élargit).
+const LIMITE_VILLAGE := 29.5
 const CAMERA_DEHORS := {"distance": 3.8, "masque": 1, "min": 2.5, "max": 7.0, "reglage": "camera_dehors"}
 const CAMERA_DEDANS := {"distance": 3.4, "masque": 0, "min": 2.0, "max": 4.5, "reglage": "camera_dedans"}
 ## Rayon (unités d'interface, base 1180 × 820) autour du doigt où une cible est prise.
@@ -157,6 +167,10 @@ var bouton_remettre: Button
 ## Lot 10 : la piscine où elle est (null ailleurs), « Mettre mon maillot » / « Remettre ma tenue », et vrai
 ## pendant qu'elle porte le maillot prêté (sa tenue gardée revient en sortant).
 var piscine: Piscine
+## Lot 11 : la montagne où elle est (null ailleurs), et « Faire griller une guimauve » au-dessus du gros
+## bouton (assise sur une bûche du camp).
+var montagne: Montagne
+var bouton_feu: Button
 var bouton_maillot: Button
 var en_maillot := false
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
@@ -251,6 +265,10 @@ func demander_entree(numero: int) -> void:
 		if village.piscine_ouverte():
 			entrer(numero)
 		return
+	if numero == Montagne.NUMERO:
+		# Lot 11 : la montagne est toujours ouverte.
+		entrer(numero)
+		return
 	var l = Listes.liste_de_maison(numero) if numero >= Reglages.MAISON_MIN and numero <= Reglages.MAISON_MAX else null
 	if numero == MAISON_LIBRE and not TempsJeu.peut_jouer():
 		figer(true)
@@ -279,7 +297,13 @@ func _choix_fait(mode: String) -> void:
 func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if en_transition or maison_actuelle != 0:
 		return
-	var nouvel_interieur: Interieur = Piscine.creer_piscine() if numero == Piscine.NUMERO else Interieur.creer(numero)
+	var nouvel_interieur: Interieur
+	if numero == Piscine.NUMERO:
+		nouvel_interieur = Piscine.creer_piscine()
+	elif numero == Montagne.NUMERO:
+		nouvel_interieur = Montagne.creer_montagne()
+	else:
+		nouvel_interieur = Interieur.creer(numero)
 	if nouvel_interieur == null:
 		return
 	en_transition = true
@@ -317,6 +341,20 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		piscine.enfants.camera = camera.camera
 		actions_maison = ActionsMaison.creer_lieu(piscine.sieges, Piscine.TERRAIN.grow(-1.0), joueuse)
 		interieur.add_child(actions_maison)
+	elif interieur is Montagne:
+		# Lot 11 : la montagne, son feu, sa nuit (réglée comme au village), ses bûches, son banc et son sac
+		# de couchage ; la joueuse et les compagnons suivent la pente.
+		montagne = interieur as Montagne
+		montagne.joueuse = joueuse
+		montagne.regler_camera(camera.camera)
+		actions_maison = ActionsMaison.creer_lieu(montagne.sieges, Montagne.MARCHE.grow(-0.6), joueuse, montagne.hauteur_sol)
+		interieur.add_child(actions_maison)
+		montagne.actions = actions_maison
+		montagne.cycle.regler(village.cycle.est_nuit() if village.cycle else false, true)
+		montagne.cycle.nuit_changee.connect(func(_n: bool) -> void: _afficher_bouton_nuit())
+		joueuse.limite_terrain = Montagne.LIMITE
+		joueuse.point_secours = montagne.to_global(montagne.point_entree)
+		compagnons.sol = montagne.sol_monde
 	elif numero == MAISON_LIBRE:
 		ma_maison = MaMaison.creer(interieur)
 		interieur.add_child(ma_maison)
@@ -327,7 +365,7 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		actions_maison = ActionsMaison.creer_maison(interieur, joueuse)
 		if actions_maison:
 			interieur.add_child(actions_maison)
-	magasin = Boutique.creer(interieur) if piscine == null else null
+	magasin = Boutique.creer(interieur) if piscine == null and montagne == null else null
 	if magasin:
 		magasin.joueuse = joueuse
 		magasin.modele = joueuse.get_node_or_null("Modele") as ModelePersonnage
@@ -340,9 +378,9 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 		# Les mannequins s'habillent pendant que l'écran est noir (la première fois : deux images).
 		await magasin.preparer()
 	_atelier_seul = mode == "atelier" and numero == MAISON_LIBRE
-	_placer(interieur.point_entree, interieur.regard_entree)
-	_regler_camera(CAMERA_DEHORS if piscine else CAMERA_DEDANS)
-	sons_pas.surface = "bois"
+	_placer(interieur.to_global(interieur.point_entree), interieur.regard_entree)
+	_regler_camera(CAMERA_DEHORS if piscine or montagne else CAMERA_DEDANS)
+	sons_pas.surface = "herbe" if montagne else "bois"
 	_mettre_a_jour_boutons(true)
 	lieu_change.emit(numero)
 	await _fondre(0.0)
@@ -364,13 +402,25 @@ func sortir(vers_place := false) -> void:
 	if piscine:
 		piscine.arreter()
 		piscine.enfants.arreter_jeu()
+	if montagne:
+		if actions_maison:
+			actions_maison.arreter()
+		montagne.arreter()
 	Sons.jouer("sortir")
 	await _fondre(1.0)
 	var numero := maison_actuelle
+	# Lot 11 : le village prend la nuit (ou le jour) de la montagne ; la joueuse et les compagnons
+	# retrouvent le sol plat du village.
+	var nuit_montagne := montagne.cycle.est_nuit() if montagne else false
+	if montagne:
+		joueuse.limite_terrain = LIMITE_VILLAGE
+		joueuse.point_secours = Vector3(0.0, 0.5, 0.0)
+		compagnons.sol = Callable()
 	# Lot 10 : le maillot prêté est rendu, sa tenue revient.
 	if en_maillot:
 		remettre_maillot()
 	piscine = null
+	montagne = null
 	remove_child(interieur)
 	interieur.queue_free()
 	interieur = null
@@ -388,6 +438,8 @@ func sortir(vers_place := false) -> void:
 	add_child(village)
 	move_child(village, 0)
 	maison_actuelle = 0
+	if numero == Montagne.NUMERO and village.cycle:
+		village.cycle.regler(nuit_montagne, true)
 	if village.cycle:
 		Compagnon.regler_lueur(village.cycle.lueur_compagnons())
 	var maison := village.maison(numero)
@@ -396,6 +448,8 @@ func sortir(vers_place := false) -> void:
 		_placer(maison.point_devant() + Vector3(0, 0.05, 0), atan2(dehors.x, dehors.z))
 	elif numero == Piscine.NUMERO:
 		_placer(village.point_devant_portail(), 0.0)
+	elif numero == Montagne.NUMERO:
+		_placer(village.point_devant_portail_montagne(), PI * 0.5)
 	if vers_place:
 		_placer(village.depart, deg_to_rad(village.regard_depart))
 	_regler_camera(CAMERA_DEHORS)
@@ -466,6 +520,9 @@ func porte_proche() -> int:
 	# Lot 10 : le portail de la piscine (le jour seulement).
 	if village.piscine_ouverte() and _distance_sol(p, village.point_portail()) < DISTANCE_PORTE:
 		return Piscine.NUMERO
+	# Lot 11 : le portail de la montagne (toujours ouvert).
+	if village.montagne_ouverte() and _distance_sol(p, village.point_portail_montagne()) < DISTANCE_PORTE:
+		return Montagne.NUMERO
 	return 0
 
 
@@ -475,6 +532,8 @@ func _point_porte(numero: int) -> Vector3:
 		return interieur.point_porte
 	if numero == Piscine.NUMERO:
 		return village.point_portail()
+	if numero == Montagne.NUMERO:
+		return village.point_portail_montagne()
 	return village.maison(numero).point_porte()
 
 
@@ -513,6 +572,9 @@ func cible_proche() -> Dictionary:
 	if piscine and piscine.en_cours():
 		var geste := piscine.cible_proche(joueuse.global_position)
 		return {} if geste.is_empty() else {"type": "piscine", "valeur": geste["indice"], "texte": geste["texte"]}
+	# Lot 11 : pendant qu'elle allume le feu, rien (la guimauve et le sommeil : « Se lever », plus bas).
+	if montagne and montagne.geste == "allumer":
+		return {}
 	# Lot 9 : sur une balançoire ou le tape-cul, seulement « Descendre » (rien pendant la glissade).
 	if maison_actuelle == 0 and village.aire and village.aire.en_cours():
 		var en_jeu := village.aire.cible_proche(joueuse.global_position)
@@ -536,9 +598,16 @@ func cible_proche() -> Dictionary:
 		if not b.is_empty() and (b["distance"] < distance or b["indice"] == EnfantsPiscine.RENVOYER):
 			cible = {"type": "ballon", "valeur": b["indice"], "texte": b["texte"]}
 			distance = -1.0 if b["indice"] == EnfantsPiscine.RENVOYER else b["distance"]
-	# Lot 6 : dehors, un animal tout près (« Caresser le chat », « Nourrir les canards »).
-	if maison_actuelle == 0 and village.animaux and not (actions and actions.en_cours()):
-		var a := village.animaux.cible_proche(joueuse.global_position)
+	# Lot 11 : près du feu, « Allumer le feu », puis « Faire griller une guimauve ».
+	if montagne:
+		var g := montagne.cible_proche(joueuse.global_position)
+		if not g.is_empty() and g["distance"] < distance:
+			cible = {"type": "montagne", "valeur": g["indice"], "texte": g["texte"]}
+			distance = g["distance"]
+	# Lot 6 : dehors (et dans la montagne, lot 11), un animal tout près (« Caresser le chat », « Nourrir
+	# les canards »).
+	if _animaux() and not (actions and actions.en_cours()):
+		var a := _animaux().cible_proche(joueuse.global_position)
 		if not a.is_empty() and a["distance"] < distance:
 			cible = {"type": "animal", "valeur": a["indice"], "texte": a["texte"]}
 			distance = a["distance"]
@@ -593,7 +662,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon":
+		"utiliser", "animal", "monstre", "magasin", "aire", "enfant", "piscine", "ballon", "montagne":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
@@ -603,6 +672,10 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 	bouton_maillot.visible = piscine != null and not piscine.en_cours() and not get_tree().paused \
 			and (en_maillot or GardeRobe.tenue_portee()["haut"] != "maillot")
 	bouton_maillot.text = "Remettre ma tenue" if en_maillot else "Mettre mon maillot"
+	var texte_feu := montagne.bouton_secondaire() if montagne else ""
+	bouton_feu.visible = texte_feu != "" and not get_tree().paused
+	if texte_feu != "":
+		bouton_feu.text = texte_feu
 	_afficher_temps()
 	_afficher_bouton_nuit()
 
@@ -637,6 +710,8 @@ func _action() -> void:
 			agir_piscine(_cible["valeur"])
 		"ballon":
 			jouer_ballon(_cible["valeur"])
+		"montagne":
+			agir_montagne(_cible["valeur"])
 
 
 ## Lot 10 : « Plonger », « S'asseoir au bord », « Se lever » ou « Sortir de l'eau » à la piscine.
@@ -646,6 +721,20 @@ func agir_piscine(k: int) -> bool:
 	var fait := piscine.agir(k)
 	_mettre_a_jour_boutons(true)
 	return fait
+
+
+## Lot 11 : « Allumer le feu » ou « Faire griller une guimauve » dans la montagne.
+func agir_montagne(k: int) -> bool:
+	if montagne == null or en_transition:
+		return false
+	var fait := montagne.agir(k)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## Lot 11 : « Faire griller une guimauve » (le bouton au-dessus du gros bouton, assise sur une bûche).
+func griller_guimauve() -> void:
+	agir_montagne(Montagne.GUIMAUVE)
 
 
 ## Lot 10 : « Jouer au ballon » ou « Renvoyer le ballon » avec les enfants de la piscine ; elle se tourne
@@ -736,9 +825,10 @@ func remettre_tenue() -> void:
 
 ## Lot 6 : caresse (ou nourrit) l'animal `k` du village ; elle se tourne vers lui et tend la main.
 func caresser(k: int) -> bool:
-	if village.animaux == null or not village.animaux.caresser(k):
+	var tous := _animaux()
+	if tous == null or not tous.caresser(k):
 		return false
-	var a: Animal = village.animaux.animaux[k]
+	var a: Animal = tous.animaux[k]
 	var vers := a.global_position - joueuse.global_position
 	if Vector2(vers.x, vers.z).length() > 0.05 and joueuse.etat_eau != "nage":
 		var angle := atan2(vers.x, vers.z)
@@ -768,21 +858,40 @@ func parler_monstre(k: int) -> bool:
 	return true
 
 
-## Lot 7 : « Nuit » ou « Jour » : la nuit vient (ou le matin), doucement.
+## Lot 6 et 11 : les animaux là où elle est (le village, la montagne), ou null.
+func _animaux() -> AnimauxVillage:
+	if montagne:
+		return montagne.animaux
+	return village.animaux if maison_actuelle == 0 else null
+
+
+## Lot 7 et 11 : le cycle du jour là où elle est (le village, la montagne), ou null dans une maison.
+func cycle_actuel() -> CycleJour:
+	if montagne:
+		return montagne.cycle
+	return village.cycle if maison_actuelle == 0 and village else null
+
+
+## Lot 7 : « Nuit » ou « Jour » : la nuit vient (ou le matin), doucement (lot 11 : aussi dans la montagne).
 func basculer_nuit() -> void:
-	if village.cycle == null or maison_actuelle != 0 or en_transition:
+	var cycle := cycle_actuel()
+	if cycle == null or en_transition or (montagne and montagne.geste == "dormir"):
 		return
-	village.cycle.basculer()
+	cycle.basculer()
 	_afficher_bouton_nuit()
 
 
 func _afficher_bouton_nuit() -> void:
 	if bouton_nuit == null or village == null or village.cycle == null:
 		return
-	var nuit := village.cycle.est_nuit()
+	var cycle := cycle_actuel()
+	var nuit := cycle.est_nuit() if cycle else village.cycle.est_nuit()
 	bouton_nuit.text = "Jour" if nuit else "Nuit"
 	bouton_nuit.icon = Icones.texture("soleil" if nuit else "lune")
-	bouton_nuit.visible = maison_actuelle == 0 and not get_tree().paused
+	bouton_nuit.visible = cycle != null and not get_tree().paused and not (montagne and montagne.geste == "dormir")
+	# Lot 11 : dans la montagne, « Sortir » est en haut à droite : « Nuit » se met à sa gauche.
+	bouton_nuit.offset_right = -24 - (220 + 16 if montagne else 0)
+	bouton_nuit.offset_left = bouton_nuit.offset_right - 176
 
 
 # --- Apprendre : figer le monde, cartes --------------------------------------------------
@@ -797,6 +906,8 @@ func figer(oui: bool) -> void:
 	if oui and piscine:
 		piscine.arreter()
 		piscine.enfants.arreter_jeu()
+	if oui and montagne:
+		montagne.arreter()
 	get_tree().paused = oui
 	joystick.relacher()
 	joystick.visible = not oui
@@ -806,6 +917,7 @@ func figer(oui: bool) -> void:
 		bouton_tableau.visible = false
 		bouton_remettre.visible = false
 		bouton_maillot.visible = false
+		bouton_feu.visible = false
 		bouton_decorer.visible = false
 		bouton_temps.visible = false
 	else:
@@ -1056,8 +1168,13 @@ func cibles_actives() -> Array:
 		cibles = cibles + magasin.cibles()
 	if piscine:
 		cibles = cibles + piscine.cibles()
+	if montagne:
+		cibles = cibles + montagne.cibles()
 	for c: Dictionary in cibles:
 		c["position"] = interieur.global_transform * (c["position"] as Vector3)
+	# Lot 11 : les animaux de la montagne (leurs positions sont déjà dans le monde).
+	if montagne and montagne.animaux:
+		cibles.append_array(montagne.animaux.cibles())
 	return cibles
 
 
@@ -1124,6 +1241,8 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				jouer_enfant(choisie["indice"])
 			"piscine":
 				agir_piscine(choisie["indice"])
+			"montagne":
+				agir_montagne(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true
@@ -1229,6 +1348,19 @@ func _creer_interface() -> void:
 	bouton_maillot.pressed.connect(mettre_maillot)
 	bouton_maillot.visible = false
 	interface.add_child(bouton_maillot)
+	# Lot 11 : « Faire griller une guimauve », à la même place, assise sur une bûche du camp.
+	bouton_feu = _gros_bouton("Faire griller une guimauve", 30)
+	bouton_feu.name = "BoutonFeu"
+	bouton_feu.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bouton_feu.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bouton_feu.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bouton_feu.offset_left = -240
+	bouton_feu.offset_right = 240
+	bouton_feu.offset_bottom = -40 - 120 - 18
+	bouton_feu.offset_top = -40 - 120 - 18 - 92
+	bouton_feu.pressed.connect(griller_guimauve)
+	bouton_feu.visible = false
+	interface.add_child(bouton_feu)
 	bouton_sortir = _gros_bouton("Sortir", 34)
 	bouton_sortir.name = "BoutonSortir"
 	bouton_sortir.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

@@ -31,10 +31,15 @@ const MIETTES := 7
 ## Le texte du gros bouton pour chaque espèce.
 const TEXTES := {"chat": "Caresser le chat", "chien": "Caresser le chien", "lapin": "Caresser le lapin",
 		"canard": "Nourrir les canards", "caneton": "Nourrir les canards", "poule": "Caresser la poule",
-		"poussin": "Caresser le poussin", "herisson": "Caresser le hérisson", "ecureuil": "Caresser l'écureuil"}
+		"poussin": "Caresser le poussin", "herisson": "Caresser le hérisson", "ecureuil": "Caresser l'écureuil",
+		"marmotte": "Caresser la marmotte", "chamois": "Caresser le chamois", "mesange": "Dire bonjour à la mésange"}
 
 var village: Village
 var carte: CartePassage
+## La hauteur du sol (repère du nœud) en (x, z) : Callable(Vector2) -> float (le village, ou la montagne du
+## lot 11), et l'eau des canards (null sans eau).
+var sol_de := Callable()
+var eau: ZoneEau
 var animaux: Array[Animal] = []
 ## La joueuse (ils la regardent, s'en écartent, la suivent) et la caméra (détail selon la distance).
 var joueuse: Node3D
@@ -60,7 +65,15 @@ static var _texture_z: ImageTexture
 ## liste de celui qu'il suit, -1 : aucun) dans le village `v`.
 func construire(v: Village, liste: Array) -> void:
 	village = v
-	carte = CartePassage.depuis_village(v)
+	eau = v.mare
+	construire_lieu(CartePassage.depuis_village(v), v.hauteur_sol, liste)
+
+
+## Crée les animaux de `liste` (même format) sur la carte `c`, posés sur le sol `sol` (Callable(Vector2) ->
+## hauteur) : le village, ou un autre lieu (la montagne du lot 11 : marmottes, chamois, mésanges).
+func construire_lieu(c: CartePassage, sol: Callable, liste: Array) -> void:
+	carte = c
+	sol_de = sol
 	var promeneurs: Array[Promeneur] = []
 	for i in liste.size():
 		var e: Array = liste[i]
@@ -175,9 +188,9 @@ func endormis() -> int:
 
 ## La hauteur où l'animal se pose : le sol (la place est un peu plus haute), ou l'eau (canards).
 func _sol(a: Animal) -> float:
-	if a.promeneur.milieu == "eau" and village.mare:
-		return village.mare.niveau()
-	return village.hauteur_sol(a.promeneur.position)
+	if a.promeneur.milieu == "eau" and eau:
+		return eau.niveau()
+	return float(sol_de.call(a.promeneur.position)) if sol_de.is_valid() else 0.0
 
 
 ## L'animal le plus proche qu'on peut caresser depuis `p` (monde) : { indice, distance, texte }, ou {}.
@@ -234,6 +247,13 @@ func caresser(k: int) -> bool:
 	return true
 
 
+## La boîte de tout le lieu (la carte des passages, du fond de la mare au haut de la montagne) : celle des
+## MultiMesh partagés (ombres, « z », miettes).
+func _boite_lieu() -> AABB:
+	var r := Rect2(carte.origine, Vector2(carte.nx, carte.nz) * carte.pas).grow(2.0)
+	return AABB(Vector3(r.position.x, -8.0, r.position.y), Vector3(r.size.x, 24.0, r.size.y))
+
+
 # --- Ombres, cœurs, miettes, « z » ----------------------------------------------------------------
 
 ## Deux « z » par animal, qui montent au-dessus des endormis (zzz.gdshader : ils montent seuls).
@@ -251,8 +271,7 @@ func _construire_zzz() -> void:
 	for i in mm.instance_count:
 		mm.set_instance_custom_data(i, Color(0.5 * (i % 2) + 0.13 * (i / 2), 0, 0, 0))
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3.ZERO))
-	var demi := village.cote * 0.5 + 2.0
-	mm.custom_aabb = AABB(Vector3(-demi, -2.0, -demi), Vector3(demi * 2.0, 6.0, demi * 2.0))
+	mm.custom_aabb = _boite_lieu()
 	_zzz = MultiMeshInstance3D.new()
 	_zzz.name = "Zzz"
 	_zzz.multimesh = mm
@@ -320,8 +339,7 @@ func _construire_ombres() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = plan
 	mm.instance_count = animaux.size()
-	var demi := village.cote * 0.5 + 2.0
-	mm.custom_aabb = AABB(Vector3(-demi, -2.0, -demi), Vector3(demi * 2.0, 4.0, demi * 2.0))
+	mm.custom_aabb = _boite_lieu()
 	_ombres = MultiMeshInstance3D.new()
 	_ombres.name = "Ombres"
 	_ombres.multimesh = mm
@@ -434,8 +452,7 @@ func _construire_miettes() -> void:
 	mm.mesh = s
 	mm.instance_count = MIETTES
 	mm.visible_instance_count = 0
-	var demi := village.cote * 0.5 + 2.0
-	mm.custom_aabb = AABB(Vector3(-demi, -2.0, -demi), Vector3(demi * 2.0, 4.0, demi * 2.0))
+	mm.custom_aabb = _boite_lieu()
 	_maillage_miettes = MultiMeshInstance3D.new()
 	_maillage_miettes.name = "Miettes"
 	_maillage_miettes.multimesh = mm

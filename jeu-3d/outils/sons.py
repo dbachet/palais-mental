@@ -397,6 +397,31 @@ def sons():
     p = poser(p, glisse([(0, 260), (0.04, 330), (0.12, 300)], 0.35, forme="triangle", attaque=0.014), 0.24)
     s["boing"] = finir(p, -28, 0.5, reverb=0.08)
 
+    # Feu (lot 11, la montagne : « Allumer le feu ») : un souffle doux qui gonfle (la flamme prend), un
+    # petit grondement chaud dessous, puis s'éteint lentement ; aucune attaque sèche.
+    p = bruit_feutre(1.0, 520, 1.0, graine=91, attaque=0.18, extinction=0.35, grave=0.35, f_grave=95)
+    p = poser(p, glisse([(0, 150), (0.3, 210), (0.8, 180)], 0.18, forme="sinus", attaque=0.12), 0.05)
+    s["feu"] = finir(p, -28, 1.0, reverb=0.1)
+
+    # Crépitement (lot 11, le feu de camp) : une seconde qui boucle sans couture (Sons.jouer_boucle) :
+    # un souffle grave très bas, fait d'un bruit filtré « circulaire » (filtré sur trois tours, on garde
+    # celui du milieu : la fin rejoint le début), et quelques petits craquements de bois feutrés (attaque
+    # de 3 ms au moins, rien d'aigu), loin des deux bouts. Joué tout doucement, plus fort près du feu.
+    hasard = random.Random(1103)
+    n = FREQ
+    bruit = [hasard.gauss(0.0, 1.0) for _ in range(n)]
+    lisse = passe_bas(bruit * 3, 260, ordre=4)[n:2 * n]
+    crete_lisse = max(abs(v) for v in lisse) + 1e-9
+    p = [0.35 * v / crete_lisse for v in lisse]
+    for k in range(11):
+        debut = 0.03 + hasard.random() * 0.88
+        craque = bruit_feutre(0.03 + hasard.random() * 0.03, 900 + hasard.random() * 700, 0.5 + hasard.random() * 0.5,
+                              graine=200 + k, attaque=0.003, extinction=0.012, grave=0.3, f_grave=180 + 40 * k)
+        p = poser(p, craque, debut)
+    p = passe_bas(p[:n] * 3, COUPURE, ordre=4)[n:2 * n]
+    crete = max(abs(v) for v in p)
+    s["crepite"] = [v * 10 ** (-30 / 20) / crete for v in p]
+
     # Pas : très feutrés, 4 variantes par surface. Herbe : souffle un peu plus clair ; bois : sourd.
     for k in range(4):
         p = bruit_feutre(0.16, 900 + 120 * k, 1.0, graine=10 + k, extinction=0.02)

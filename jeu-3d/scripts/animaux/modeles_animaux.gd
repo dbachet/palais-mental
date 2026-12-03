@@ -4,7 +4,7 @@ extends RefCounted
 ## code (aucun pack d'animaux CC0 n'est joignable depuis le cloud) dans le style des compagnons
 ## (Compagnon) : formes rondes et douces, couleurs pastel, grands yeux noirs à reflets blancs, joues
 ## roses ; mais de vrais animaux, reconnaissables : chat, chien, lapin, canard et caneton, poule et
-## poussin, hérisson, écureuil.
+## poussin, hérisson, écureuil ; et ceux de la montagne (lot 11) : marmotte, chamois, mésange.
 ##
 ## plan(espece, robe) rend les morceaux de chaque partie qui bouge à part (Animal les fusionne en un
 ## maillage chacune, à couleurs de sommets) :
@@ -42,6 +42,12 @@ const ROBES := {
 	"poussin": {"jaune": {"base": Color(1.0, 0.93, 0.52), "bec": Color(1.0, 0.70, 0.36), "pattes": Color(1.0, 0.70, 0.36)}},
 	"herisson": {"brun": {"base": Color(0.98, 0.90, 0.80), "piquants": Color(0.70, 0.56, 0.48), "pointes": Color(0.90, 0.80, 0.72)}},
 	"ecureuil": {"roux": {"base": Color(0.96, 0.62, 0.40), "clair": Color(1.0, 0.93, 0.82), "queue": Color(0.98, 0.68, 0.44)}},
+	# Lot 11 (la montagne).
+	"marmotte": {"miel": {"base": Color(0.86, 0.68, 0.50), "clair": Color(0.99, 0.90, 0.78), "fonce": Color(0.62, 0.48, 0.42)}},
+	"chamois": {"noisette": {"base": Color(0.88, 0.70, 0.54), "clair": Color(1.0, 0.95, 0.88), "raies": Color(0.48, 0.38, 0.40),
+			"cornes": Color(0.36, 0.30, 0.34), "sabots": Color(0.44, 0.38, 0.40)}},
+	"mesange": {"bleue": {"base": Color(1.0, 0.88, 0.45), "calotte": Color(0.50, 0.72, 1.0), "joues": Color(1.0, 1.0, 1.0),
+			"ailes": Color(0.56, 0.74, 0.98), "bec": Color(0.40, 0.36, 0.42), "pattes": Color(0.62, 0.58, 0.68)}},
 }
 
 static var _spheres := {}
@@ -84,6 +90,12 @@ static func plan(espece: String, robe := "") -> Dictionary:
 			_herisson(p, pal)
 		"ecureuil":
 			_ecureuil(p, pal)
+		"marmotte":
+			_marmotte(p, pal)
+		"chamois":
+			_chamois(p, pal)
+		"mesange":
+			_mesange(p, pal)
 		_:
 			_chat(p, pal, robe)
 	return p
@@ -390,6 +402,110 @@ static func _ecureuil(p: Dictionary, pal: Dictionary) -> void:
 	p["ombre"] = 0.13
 	p["haut"] = 0.3
 	p["allure"] = "bonds"
+
+
+## Marmotte (lot 11) : grosse boule couleur miel en forme de poire, ventre crème, petites oreilles
+## rondes, museau crème avec deux petites dents blanches, courte queue foncée au bout ; elle trottine en
+## roulant et se dresse debout pour guetter (geste « debout »).
+static func _marmotte(p: Dictionary, pal: Dictionary) -> void:
+	var base: Color = pal["base"]
+	var clair: Color = pal["clair"]
+	var c: Array = p["corps"]
+	_ellipsoide(c, Vector3(0, 0.1, -0.02), Vector3(0.1, 0.09, 0.13), base, Basis(), 18, 10)
+	_ellipsoide(c, Vector3(0, 0.085, 0.06), Vector3(0.07, 0.07, 0.06), clair)
+	for s in [-1.0, 1.0]:
+		_ellipsoide(c, Vector3(0.065 * s, 0.06, -0.07), Vector3(0.04, 0.05, 0.06), base)  # cuisses
+		_ellipsoide(c, Vector3(0.06 * s, 0.014, -0.03), Vector3(0.026, 0.014, 0.05), pal["fonce"])  # pieds
+		_ellipsoide(c, Vector3(0.045 * s, 0.025, 0.08), Vector3(0.02, 0.025, 0.022), pal["fonce"])  # pattes avant
+	p["pivot_tete"] = Vector3(0, 0.15, 0.09)
+	var t: Array = p["tete"]
+	var ct := Vector3(0, 0.035, 0.03)
+	var rt := Vector3(0.075, 0.066, 0.07)
+	_ellipsoide(t, ct, rt, base, Basis(), 18, 10)
+	_ellipsoide(t, ct + Vector3(0, -0.022, 0.05), Vector3(0.04, 0.032, 0.03), clair)  # museau
+	_ellipsoide(t, ct + Vector3(0, -0.005, 0.075), Vector3(0.013, 0.01, 0.008), Color(0.45, 0.32, 0.36))  # truffe
+	for s in [-1.0, 1.0]:
+		_ellipsoide(t, ct + Vector3(0.006 * s, -0.05, 0.068), Vector3(0.006, 0.01, 0.004), BLANC)  # deux dents
+		_ellipsoide(t, ct + Vector3(0.058 * s, 0.045, -0.015), Vector3(0.018, 0.017, 0.01), pal["fonce"])  # oreilles
+	_yeux(t, ct, rt, 0.48, 0.18, 0.02, base)
+	p["pivot_queue"] = Vector3(0, 0.07, -0.14)
+	var pts: Array[Vector3] = []
+	for i in 6:
+		var u := i / 5.0
+		pts.append(Vector3(0, u * 0.03, -u * 0.08))
+	p["queue"].append([_tube(pts, 0.024, 0.018, 8), Transform3D(), base])
+	_ellipsoide(p["queue"], pts[-1], Vector3(0.02, 0.02, 0.024), pal["fonce"])
+	p["assis"] = Vector3(0, 0.02, -0.08)
+	p["ombre"] = 0.16
+	p["haut"] = 0.3
+	p["allure"] = "trottine"
+
+
+## Chamois (lot 11) : corps souple couleur noisette, longues pattes fines aux sabots foncés, tête crème
+## avec deux raies douces sur les joues, petites cornes recourbées en crochet, courte queue ; il trotte
+## et broute (geste « renifle »).
+static func _chamois(p: Dictionary, pal: Dictionary) -> void:
+	var base: Color = pal["base"]
+	var clair: Color = pal["clair"]
+	var c: Array = p["corps"]
+	var h := 0.2
+	p["hanches"] = h
+	_ellipsoide(c, Vector3(0, 0.29, -0.01), Vector3(0.1, 0.1, 0.19), base, Basis(), 18, 10)
+	_ellipsoide(c, Vector3(0, 0.26, 0.11), Vector3(0.075, 0.085, 0.07), clair)  # poitrail
+	_ellipsoide(c, Vector3(0, 0.37, -0.02), Vector3(0.03, 0.018, 0.16), (pal["raies"] as Color).lerp(base, 0.5))  # raie du dos
+	_pattes_quatre(p, h, 0.026, Vector2(0.06, 0.12), -0.12, base, pal["sabots"])
+	_ellipsoide(c, Vector3(0, 0.34, 0.16), Vector3(0.05, 0.08, 0.05), base, Basis(Vector3.RIGHT, -0.5))  # le cou
+	p["pivot_tete"] = Vector3(0, 0.42, 0.2)
+	var t: Array = p["tete"]
+	var ct := Vector3(0, 0.03, 0.04)
+	var rt := Vector3(0.068, 0.075, 0.08)
+	_ellipsoide(t, ct, rt, clair, Basis(), 18, 10)
+	_ellipsoide(t, ct + Vector3(0, -0.035, 0.07), Vector3(0.042, 0.035, 0.045), clair)  # museau
+	_ellipsoide(t, ct + Vector3(0, -0.03, 0.112), Vector3(0.014, 0.01, 0.008), Color(0.45, 0.34, 0.38))  # nez
+	for s in [-1.0, 1.0]:
+		_ellipsoide(t, ct + Vector3(0.045 * s, 0.0, 0.03), Vector3(0.012, 0.045, 0.045), (pal["raies"] as Color).lerp(clair, 0.35), Basis(Vector3.RIGHT, 0.5))
+		# Oreilles en pointe, sur les côtés.
+		var o := Transform3D(Basis.from_euler(Vector3(0.0, 0, -1.1 * s)), ct + Vector3(0.055 * s, 0.05, -0.02))
+		t.append([_capsule(0.018, 0.08), o * Transform3D(Basis.from_scale(Vector3(1, 1, 0.5)), Vector3(0, 0.035, 0)), base])
+		# Cornes : un petit crochet foncé vers l'arrière.
+		var pts: Array[Vector3] = []
+		for i in 7:
+			var u := i / 6.0
+			var a := u * 2.2
+			pts.append(ct + Vector3(0.025 * s, 0.06, 0.01) + Vector3(0, sin(a) * 0.05 + u * 0.02, -(1.0 - cos(a)) * 0.03 + u * 0.005))
+		t.append([_tube(pts, 0.011, 0.006, 6), Transform3D(), pal["cornes"]])
+	_yeux(t, ct, rt, 0.5, 0.2, 0.022, clair)
+	p["pivot_queue"] = Vector3(0, 0.33, -0.19)
+	_ellipsoide(p["queue"], Vector3(0, -0.02, -0.02), Vector3(0.022, 0.04, 0.02), base.darkened(0.1))
+	p["assis"] = Vector3(0, h, 0.1)
+	p["ombre"] = 0.22
+	p["haut"] = 0.62
+	p["allure"] = "trot"
+
+
+## Mésange bleue (lot 11) : une petite boule au ventre jaune, calotte et ailes bleu ciel, joues blanches,
+## bec court et deux pattes fines ; elle sautille et picore.
+static func _mesange(p: Dictionary, pal: Dictionary) -> void:
+	var base: Color = pal["base"]
+	var c: Array = p["corps"]
+	_ellipsoide(c, Vector3(0, 0.065, -0.005), Vector3(0.05, 0.05, 0.065), base, Basis(), 18, 10)
+	for s in [-1.0, 1.0]:
+		_ellipsoide(c, Vector3(0.042 * s, 0.075, -0.02), Vector3(0.016, 0.03, 0.05), pal["ailes"], Basis(Vector3.RIGHT, -0.2))
+		c.append([_capsule(0.004, 0.03), Transform3D(Basis(), Vector3(0.018 * s, 0.014, 0.0)), pal["pattes"]])
+		_ellipsoide(c, Vector3(0.018 * s, 0.003, 0.01), Vector3(0.006, 0.003, 0.012), pal["pattes"])
+	c.append([_cone(0.025, 0.07, 6), Transform3D(Basis(Vector3.RIGHT, -1.25).scaled(Vector3(1, 1, 0.35)), Vector3(0, 0.08, -0.08)), pal["ailes"]])  # queue
+	p["pivot_tete"] = Vector3(0, 0.1, 0.03)
+	var t: Array = p["tete"]
+	var ct := Vector3(0, 0.025, 0.01)
+	var rt := Vector3(0.042, 0.04, 0.042)
+	_ellipsoide(t, ct, rt, pal["joues"], Basis(), 18, 10)
+	_ellipsoide(t, ct + Vector3(0, 0.018, -0.004), Vector3(0.04, 0.026, 0.04), pal["calotte"])  # calotte
+	_ellipsoide(t, ct + Vector3(0, -0.03, 0.0), Vector3(0.03, 0.012, 0.03), (pal["calotte"] as Color).darkened(0.25))  # collier
+	t.append([_cone(0.008, 0.018, 6), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), ct + Vector3(0, -0.004, rt.z + 0.006)), pal["bec"]])
+	_yeux(t, ct, rt, 0.55, 0.12, 0.012, pal["joues"])
+	p["ombre"] = 0.07
+	p["haut"] = 0.15
+	p["allure"] = "picore_petit"
 
 
 # --- Morceaux communs --------------------------------------------------------------------------

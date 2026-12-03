@@ -30,7 +30,8 @@ const DOSSIER := "res://assets/sons/"
 ## Les sons du jeu (assets/sons/<nom>.wav).
 const NOMS: PackedStringArray = ["carte", "trouve", "bouton", "juste", "a_revoir", "reveler", "niveau",
 		"ninja", "etoiles", "coffre", "entrer", "sortir", "saut", "croquer", "lampe", "minutes", "bonbon",
-		"plouf", "ronron", "ouaf", "coin", "piou", "caresse", "rire", "coucou", "nuit", "matin", "boing"]
+		"plouf", "ronron", "ouaf", "coin", "piou", "caresse", "rire", "coucou", "nuit", "matin", "boing",
+		"feu", "crepite"]
 const SURFACES: PackedStringArray = ["herbe", "bois"]
 ## Variantes de chaque bruit de pas (pas_herbe_1.wav à pas_herbe_4.wav).
 const VARIANTES_PAS := 4
@@ -48,6 +49,10 @@ var dernier := ""
 var _flux := {}
 var _lecteurs: Array[AudioStreamPlayer] = []
 var _lecteur_pas: AudioStreamPlayer
+## Lot 11 : le son d'ambiance en boucle (le feu de camp qui crépite), son nom ("" : aucun) et sa force (0 à 1).
+var _lecteur_boucle: AudioStreamPlayer
+var boucle := ""
+var force_boucle := 0.0
 var _suivant := 0
 var _image_dernier_son := -1
 var _bouton_en_attente := false
@@ -70,6 +75,9 @@ func _ready() -> void:
 	_lecteur_pas.name = "Pas"
 	_lecteur_pas.max_polyphony = 2
 	add_child(_lecteur_pas)
+	_lecteur_boucle = AudioStreamPlayer.new()
+	_lecteur_boucle.name = "Boucle"
+	add_child(_lecteur_boucle)
 	precharger()
 	_rechauffer.call_deferred()
 
@@ -134,6 +142,50 @@ func jouer(nom: String) -> bool:
 
 
 ## Le « tok » d'un bouton : joué à la fin de l'image, seulement si aucun autre son n'est parti.
+## Lot 11 : joue `nom` en boucle, doucement (`force` : 0 à 1, multipliée par le volume du jeu) ; un seul son
+## en boucle à la fois (le feu de camp). Vrai s'il joue.
+func jouer_boucle(nom: String, force := 1.0) -> bool:
+	if boucle == nom and _lecteur_boucle.playing:
+		regler_boucle(force)
+		return true
+	var son := flux(nom)
+	if son == null:
+		return false
+	var w := son as AudioStreamWAV
+	if w and w.loop_mode != AudioStreamWAV.LOOP_FORWARD:
+		# Le fichier n'a pas de boucle : une copie qui boucle sur tout le son (16 bits mono).
+		w = w.duplicate() as AudioStreamWAV
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = w.data.size() >> 1
+		_flux[nom] = w
+		son = w
+	boucle = nom
+	_lecteur_boucle.stream = son
+	regler_boucle(force)
+	_lecteur_boucle.play()
+	_compter(nom)
+	return true
+
+
+## La force (0 à 1) du son en boucle : plus fort près du feu, presque rien loin.
+func regler_boucle(force: float) -> void:
+	force_boucle = clampf(force, 0.0, 1.0)
+	_lecteur_boucle.volume_db = _db(volume() * force_boucle)
+
+
+## Arrête le son en boucle.
+func arreter_boucle() -> void:
+	_lecteur_boucle.stop()
+	_lecteur_boucle.stream = null
+	boucle = ""
+
+
+## Vrai pendant que le son en boucle joue (tests).
+func boucle_joue() -> bool:
+	return boucle != "" and _lecteur_boucle.playing
+
+
 func jouer_bouton() -> void:
 	if _bouton_en_attente:
 		return
@@ -189,6 +241,8 @@ func regler_volume(v: float, enregistrer := true) -> void:
 		Sauvegarde.donnees["reglages"]["volume_sons"] = valeur
 	for l in _lecteurs:
 		l.volume_db = _db(volume())
+	if _lecteur_boucle:
+		regler_boucle(force_boucle)
 	reglages_changes.emit()
 
 
@@ -208,6 +262,8 @@ func arreter() -> void:
 	for l in _lecteurs + [_lecteur_pas]:
 		l.stop()
 		l.stream = null
+	if _lecteur_boucle:
+		arreter_boucle()
 
 
 func _exit_tree() -> void:

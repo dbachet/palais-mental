@@ -25,7 +25,9 @@
 #   primitives au plus (sans ombre portée : une seule passe) ;
 #   la piscine (lot 10) : le portail du village (jour et nuit), la piscine avec ses quatre enfants et trois
 #   compagnons (de l'entrée, de haut, vers le sud, pendant un plongeon, en jouant au ballon), dans les
-#   limites du dehors ; et ses enfants seuls (ballon compris), dans les mêmes limites que ceux de l'aire.
+#   limites du dehors ; et ses enfants seuls (ballon compris), dans les mêmes limites que ceux de l'aire ;
+#   la montagne (lot 11) : son portail du village, le bas du sentier, le camp de jour et la nuit (feu,
+#   étoiles, lucioles), une guimauve et le belvédère, avec trois compagnons, dans les limites du dehors.
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -282,6 +284,16 @@ mesurer piscine_vers_le_sud 250 300000 piscine=vue pos=2,-8 rot=0 compagnons=fee
 mesurer piscine_plongeon 250 300000 piscine=plonger apres=3.8 compagnons=mouton,licorne,lapin
 mesurer piscine_ballon 250 300000 piscine=ballon maillot=1 apres=1.5 compagnons=fee,lapin,dragon
 mesurer_enfants enfants_piscine_seuls piscine=vue pos=-3,4 rot=180 interface=0 images=120
+
+# Lot 11 : la montagne (un lieu à part, en plein air : limites du dehors). Devant son portail du village ; le
+# bas du sentier, le camp (de jour, et la nuit le feu allumé, étoiles et lucioles), une guimauve, le
+# belvédère (vallée, village lointain) ; toujours avec trois compagnons.
+mesurer portail_montagne 250 300000 pos=-26,-16 rot=-90 compagnons=fee,lapin,dragon images=60
+mesurer montagne_bas 250 300000 montagne=bas compagnons=fee,lapin,dragon images=120
+mesurer montagne_camp 250 300000 montagne=camp compagnons=mouton,licorne,lapin images=120
+mesurer nuit_montagne_camp 250 300000 montagne=camp nuit=1 compagnons=fee,lapin,dragon images=120
+mesurer montagne_guimauve 250 300000 montagne=guimauve apres=2 compagnons=mouton,licorne,lapin
+mesurer montagne_belvedere 250 300000 montagne=sommet compagnons=fee,lapin,dragon images=120
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

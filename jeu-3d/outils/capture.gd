@@ -117,6 +117,12 @@ extends SceneTree
 ##                                       s'élancer, puis le vol) ; « ballon » : dans le petit bain, « Jouer au ballon »
 ##                                       (capture « apres » s plus tard) ; « bord » : assise au bord ; « vue » : rien de
 ##                                       plus (avec pos=, rot=, lacet=…). « maillot=1 » : « Mettre mon maillot » d'abord
+##   montagne=camp                      lot 11 : entre dans la montagne ; la joueuse en bas du sentier (« bas »), au camp
+##                                       (« camp »), devant le feu (« feu » : elle l'allume), sur la bûche avec une
+##                                       guimauve (« guimauve »), dans le sac de couchage (« dormir » : elle s'y allonge),
+##                                       assise sur le banc du belvédère (« sommet ») ; « vue » : rien de plus. Capture
+##                                       « apres » s plus tard ; « pos=x,z » : ailleurs, posée sur le sol de la montagne ;
+##                                       « nuit=1 » : la nuit de la montagne
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -138,7 +144,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
 		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
 		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0",
-		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1", "piscine": "", "maillot": "0"}
+		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1", "piscine": "", "maillot": "0",
+		"montagne": ""}
 
 
 func _initialize() -> void:
@@ -211,6 +218,8 @@ func _capturer() -> void:
 			principal.mettre_maillot()
 	if _options["magasin"] != "":
 		await principal.entrer(int(_options["magasin"]))
+	if _options["montagne"] != "":
+		await principal.entrer(10)  # Montagne.NUMERO (sans type : compilé avant les autoloads)
 	if _options["decouvrir"] != "":
 		await principal.entrer(int(_options["decouvrir"]), "decouvrir")
 		await _decouvrir(principal)
@@ -290,10 +299,11 @@ func _capturer() -> void:
 		principal.village.animaux.process_mode = Node.PROCESS_MODE_DISABLED
 	if _options["nuit"] != "":
 		var v := float(_options["nuit"])
+		var cycle = principal.cycle_actuel() if principal.cycle_actuel() else principal.village.cycle
 		if v >= 1.0:
-			principal.village.cycle.regler(true, true)
+			cycle.regler(true, true)
 		else:
-			principal.village.cycle.poser(v)
+			cycle.poser(v)
 	if _options["monstres"] == "0" and principal.village.monstres:
 		principal.village.monstres.visible = false
 		principal.village.monstres.process_mode = Node.PROCESS_MODE_DISABLED
@@ -311,6 +321,8 @@ func _capturer() -> void:
 		await _pres_enfant(principal)
 	if _options["piscine"] != "" and _options["piscine"] != "vue":
 		await _a_la_piscine(principal)
+	if _options["montagne"] != "":
+		await _a_la_montagne(principal)
 	if _options["animal"] != "":
 		await _pres_animal(principal)
 	if _options["monstre"] != "":
@@ -574,6 +586,65 @@ func _a_la_piscine(principal: Node) -> void:
 		"bord":
 			if not principal.agir_piscine(1):  # Piscine.BORD
 				print("ÉCHEC : elle ne s'assied pas au bord")
+	await _attendre_jeu(float(_options["apres"]))
+
+
+## Lot 11 : dans la montagne, `montagne=bas|camp|feu|guimauve|dormir|sommet|vue` (et `pos=x,z` : posée sur
+## le sol de la montagne) ; capture « apres » s plus tard.
+func _a_la_montagne(principal: Node) -> void:
+	# Sans type : Montagne dépend d'autoloads qui n'existent pas encore quand ce script est compilé.
+	var m = principal.montagne
+	var joueuse: Joueuse = principal.joueuse
+	var camera: CameraSuivi = principal.camera
+	var place := Vector2.INF
+	var regard := PI
+	match _options["montagne"]:
+		"bas":
+			place = Vector2(0.0, 34.0)
+		"camp":
+			place = Vector2(3.2, 6.2)
+		"feu":
+			place = Vector2(2.0, 1.2)
+		"guimauve":
+			place = Vector2(2.0, -4.4)
+			regard = 0.0
+		"dormir":
+			place = Vector2(5.0, 1.0)
+			regard = -PI * 0.5
+		"sommet":
+			place = Vector2(-1.0, -36.4)
+	if _options["pos"] != "":
+		var xz: PackedStringArray = str(_options["pos"]).split(",")
+		place = Vector2(float(xz[0]), float(xz[1]))
+		regard = deg_to_rad(float(_options["rot"])) if _options["rot"] != "" else PI
+	if place != Vector2.INF:
+		joueuse.global_position = m.to_global(Vector3(place.x, m.hauteur_sol(place) + 0.05, place.y))
+		joueuse.rotation.y = regard
+		joueuse.velocity = Vector3.ZERO
+		joueuse.reset_physics_interpolation()
+		camera.placer_immediatement()
+		principal.compagnons.replacer()
+	if _options["lacet"] == "" and _options["montagne"] != "vue":
+		camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+		camera.recentrage_auto = false
+	await _attendre_jeu(0.4)
+	match _options["montagne"]:
+		"feu":
+			if not principal.agir_montagne(0):  # Montagne.ALLUMER
+				print("ÉCHEC : le feu ne s'allume pas")
+		"guimauve":
+			if not m.feu.allume:
+				m.feu.allumer(true)
+			if not principal.agir_montagne(1):  # Montagne.GUIMAUVE
+				print("ÉCHEC : pas de guimauve")
+		"dormir":
+			var a = principal.actions_maison
+			if a == null or not a.utiliser(a.indice("sac")):
+				print("ÉCHEC : elle ne s'allonge pas")
+		"sommet":
+			var a = principal.actions_maison
+			if a == null or not a.utiliser(a.indice("banc:0")):
+				print("ÉCHEC : elle ne s'assoit pas sur le banc")
 	await _attendre_jeu(float(_options["apres"]))
 
 

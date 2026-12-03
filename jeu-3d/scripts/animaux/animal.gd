@@ -39,6 +39,13 @@ const ESPECES := {
 			"gestes": ["renifle", "renifle", "grignote"]},
 	"ecureuil": {"nom": "Écureuil", "action": "Caresser", "son": "caresse", "vitesse": 0.85, "rayon": 0.21,
 			"gestes": ["debout", "grignote", "renifle", "debout"]},
+	# Lot 11 : les animaux de la montagne.
+	"marmotte": {"nom": "Marmotte", "action": "Caresser", "son": "piou", "vitesse": 0.5, "rayon": 0.24,
+			"gestes": ["debout", "grignote", "debout", "renifle"]},
+	"chamois": {"nom": "Chamois", "action": "Caresser", "son": "caresse", "vitesse": 0.6, "rayon": 0.36,
+			"gestes": ["renifle", "renifle", "couche", ""]},
+	"mesange": {"nom": "Mésange", "action": "Saluer", "son": "piou", "vitesse": 0.4, "rayon": 0.14,
+			"gestes": ["picore", "picore", "toilette", ""]},
 }
 
 ## Distance (m) à la caméra en dessous de laquelle toutes les parties sont montrées et animées.

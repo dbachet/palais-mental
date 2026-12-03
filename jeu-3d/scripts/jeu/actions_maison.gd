@@ -158,6 +158,10 @@ var zone := Rect2()
 var externes: Array[Dictionary] = []
 ## Distance (m) en dessous de laquelle le gros bouton apparaît (PORTEE, PORTEE_DEHORS dans le village).
 var portee := PORTEE
+## Lot 11 (la montagne) : la hauteur du sol en (x, z) du repère du nœud, Callable(Vector2) -> float ;
+## sans elle, le sol est à 0 partout (maisons, village, piscine). Les places où elle se relève et leur
+## vérification suivent alors le relief.
+var sol_lieu := Callable()
 ## Ce dont on peut se servir : [{ id, action, modele, boite (AABB, repère de la pièce), devant,
 ## tete (direction de l'oreiller, lit), dessus (hauteur du siège, du lit), objet (indice dans
 ## ma_maison.objets, -1 pour un meuble fixe), et pour certains : taille (Vector2 : largeur sur le
@@ -229,13 +233,14 @@ static func creer_village(v: Village, j: Joueuse) -> ActionsMaison:
 
 
 ## Les actions d'un lieu du dehors fait de sièges donnés (la piscine du lot 10 : ses transats), repère du
-## lieu ; `zone` : où elle peut se relever.
-static func creer_lieu(sieges: Array[Dictionary], zone_lieu: Rect2, j: Joueuse) -> ActionsMaison:
+## lieu ; `zone` : où elle peut se relever ; `sol` (lot 11, la montagne) : la hauteur du sol du lieu.
+static func creer_lieu(sieges: Array[Dictionary], zone_lieu: Rect2, j: Joueuse, sol := Callable()) -> ActionsMaison:
 	var a := ActionsMaison.new()
 	a.name = "ActionsLieu"
 	a.joueuse = j
 	a.zone = zone_lieu
 	a.portee = PORTEE_DEHORS
+	a.sol_lieu = sol
 	for e: Dictionary in sieges:
 		a.externes.append(e.duplicate())
 	a._construire_elements()
@@ -598,7 +603,8 @@ static func _pose_assise_essai(e: Dictionary, carte: Dictionary, bandes: Diction
 					var h := _plus_haut(carte, boite[3], s + boite[0] - JEU_ASSISE, s + boite[1])
 					ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + boite[2]))
 				for p in points:
-					var h := maxf(_plus_haut(carte, jambes, s + p.x - JEU_ASSISE, s + p.x + JEU_ASSISE), 0.0)
+					# Le sol sous les jambes : 0, ou celui du lieu (lot 11 : le banc du belvédère, en haut).
+					var h := maxf(_plus_haut(carte, jambes, s + p.x - JEU_ASSISE, s + p.x + JEU_ASSISE), float(e.get("sol", 0.0)))
 					ecart = maxf(ecart, h + JEU_ASSISE - (hauteur + p.y))
 				if meilleur.is_empty() or ecart < meilleur["ecart"] - 0.001:
 					meilleur.merge({"s": s, "hauteur": hauteur, "mollets": mollets, "bras": bras, "couettes": couettes,
@@ -663,6 +669,9 @@ func indice(id: String) -> int:
 func libelle(k: int) -> String:
 	if k < 0 or k >= elements.size():
 		return LIBELLES["se_lever"]
+	# Lot 11 : un élément peut avoir son propre texte (le sac de couchage : « Dormir près du feu »).
+	if elements[k].has("texte"):
+		return elements[k]["texte"]
 	var a: String = elements[k]["action"]
 	if a == "allumer" and lampes.has(elements[k]["id"]):
 		return LIBELLES["eteindre"]
@@ -893,7 +902,15 @@ func places_pour_se_lever() -> Array[Vector3]:
 		places.append(centre + devant * avancee - cote * (largeur * 0.5 + ECART_LEVER * 0.6))
 		places.append(centre - devant * (profondeur * 0.5 + ECART_LEVER))
 	places.append(avant)
+	if sol_lieu.is_valid():
+		for i in places.size():
+			places[i].y = hauteur_sol(places[i])
 	return places
+
+
+## La hauteur du sol sous `p` (repère du nœud) : 0, ou celle du lieu (sol_lieu, lot 11).
+func hauteur_sol(p: Vector3) -> float:
+	return float(sol_lieu.call(Vector2(p.x, p.z))) if sol_lieu.is_valid() else 0.0
 
 
 ## Vrai si la joueuse peut se tenir debout en `place` (repère de la pièce, au sol) : dans la pièce,
@@ -922,7 +939,7 @@ func place_libre(place: Vector3, objets_poses := true) -> bool:
 	requete.collision_mask = joueuse.collision_mask
 	requete.exclude = [joueuse.get_rid()]
 	# Quelques centimètres au-dessus du sol : le sol lui-même ne compte pas.
-	var pied := to_global(Vector3(place.x, 0.04, place.z))
+	var pied := to_global(Vector3(place.x, hauteur_sol(place) + 0.04, place.z))
 	requete.transform = Transform3D(forme.global_basis, pied + joueuse.global_basis * forme.position)
 	return get_world_3d().direct_space_state.intersect_shape(requete, 1).is_empty()
 
@@ -933,7 +950,7 @@ func place_libre(place: Vector3, objets_poses := true) -> bool:
 func place_debout() -> Vector3:
 	var places := places_pour_se_lever()
 	if places.is_empty():
-		return Vector3(_avant.x, 0.0, _avant.z)
+		return Vector3(_avant.x, hauteur_sol(_avant), _avant.z)
 	var b: AABB = element["boite"]
 	var centre := Vector3(b.get_center().x, 0.0, b.get_center().z)
 	for objets_poses: bool in [true, false]:
@@ -945,6 +962,7 @@ func place_debout() -> Vector3:
 			for i in 16:
 				var angle := TAU * i / 16.0
 				var p := centre + Vector3(sin(angle), 0.0, cos(angle)) * rayon
+				p.y = hauteur_sol(p)
 				if place_libre(p, objets_poses):
 					return p
 			rayon += 0.25

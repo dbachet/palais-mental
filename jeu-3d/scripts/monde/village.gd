@@ -32,6 +32,10 @@ extends Node3D
 ## La piscine (lot 10, demande de l'enfant : « piscine ») : un portail dans la clôture du nord (section
 ## [piscine]), au bout d'un chemin ; la piscine elle-même est un lieu à part (Piscine, chargée comme une
 ## maison). Le jour, les battants sont ouverts ; la nuit, ils sont fermés et un panneau dit « Fermée la nuit ».
+##
+## La montagne (lot 11, demande de l'enfant : « montagne + feu de camp ») : un portail de bois toujours
+## ouvert dans la clôture de l'ouest (section [montagne]), le chemin qui s'enfonce entre les sapins, des
+## montagnes au loin ; la montagne elle-même est un lieu à part (Montagne, chargée comme la piscine).
 
 const FICHIER := "res://donnees/village.cfg"
 const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
@@ -135,6 +139,8 @@ var aire: AireDeJeux
 var enfants: EnfantsVillage
 ## Lot 10 : le portail de la piscine (x, z sur la clôture du nord ; Vector2.INF sans piscine).
 var portail_piscine := Vector2.INF
+## Lot 11 : le portail de la montagne (x, z sur la clôture de l'ouest ; Vector2.INF sans montagne).
+var portail_montagne := Vector2.INF
 var _battants: Array[Node3D] = []
 var _panneau_ferme: Node3D
 var _environnement: Environment
@@ -169,6 +175,7 @@ func _ready() -> void:
 	_construire_vegetation()
 	_construire_objets_de_ville()
 	_construire_portail_piscine()
+	_construire_portail_montagne()
 	_construire_murs_invisibles()
 	_finir()
 	_construire_animaux()
@@ -610,7 +617,9 @@ func _construire_bordure_arbres() -> void:
 					var taille := echelle * _alea.randf_range(0.85, 1.25)
 					var tr := Transform3D(Basis(Vector3.UP, _alea.randf() * TAU).scaled(Vector3.ONE * taille),
 							Vector3(p.x, 0.0, p.y))
-					_ajouter_nature(dossier + modele + ".glb", tr)
+					# Lot 11 : le chemin de la montagne passe entre les arbres, derrière son portail.
+					if not _sur_le_chemin_montagne(p):
+						_ajouter_nature(dossier + modele + ".glb", tr)
 		t += pas
 
 
@@ -707,7 +716,14 @@ func _construire_objets_de_ville() -> void:
 	echelle = _cfg.get_value("clotures", "echelle", 2.2)
 	if _cfg.get_value("clotures", "bordure", false):
 		var d := cote * 0.5 - 0.15
-		var cotes := [[Vector2(d, -d), Vector2(d, d)], [Vector2(d, d), Vector2(-d, d)], [Vector2(-d, d), Vector2(-d, -d)]]
+		var cotes := [[Vector2(d, -d), Vector2(d, d)], [Vector2(d, d), Vector2(-d, d)]]
+		# À l'ouest, la clôture s'ouvre pour le portail de la montagne (lot 11).
+		var portail_ouest: Vector2 = _cfg.get_value("montagne", "portail", Vector2.INF)
+		if portail_ouest != Vector2.INF:
+			cotes.append([Vector2(-d, d), Vector2(-d, portail_ouest.y + DEMI_PORTAIL + 0.2)])
+			cotes.append([Vector2(-d, portail_ouest.y - DEMI_PORTAIL - 0.2), Vector2(-d, -d)])
+		else:
+			cotes.append([Vector2(-d, d), Vector2(-d, -d)])
 		# Au nord, la clôture s'ouvre pour le portail de la piscine (lot 10).
 		var portail: Vector2 = _cfg.get_value("piscine", "portail", Vector2.INF)
 		if portail != Vector2.INF:
@@ -861,6 +877,118 @@ func point_portail() -> Vector3:
 func point_devant_portail() -> Vector3:
 	return Vector3(portail_piscine.x, 0.05, portail_piscine.y + 1.9)
 
+# --- Lot 11 : le portail de la montagne ------------------------------------------------
+
+## Le portail de la montagne dans la clôture de l'ouest (section [montagne]) : deux poteaux de bois, une
+## planche « Montagne » surmontée de trois petits sommets enneigés, toujours ouvert (le jour comme la
+## nuit) ; derrière, le chemin s'enfonce entre les sapins vers les montagnes, au loin ; la zone qu'on
+## touche pour entrer.
+func _construire_portail_montagne() -> void:
+	portail_montagne = _cfg.get_value("montagne", "portail", Vector2.INF)
+	if portail_montagne == Vector2.INF:
+		return
+	var p := Vector3(portail_montagne.x, 0.0, portail_montagne.y)
+	var bois := Color(0.78, 0.6, 0.47)
+	var planche := Color(0.98, 0.9, 0.76)
+	var tourne := Basis(Vector3.UP, PI * 0.5)  # la planche face au village (vers l'est)
+	for cote_portail: float in [-1.0, 1.0]:
+		var pied := p + Vector3(0, 0, cote_portail * (DEMI_PORTAIL + 0.15))
+		AireDeJeux._tube(_decor_ville, pied - Vector3(0, 0.1, 0), pied + Vector3(0, 3.0, 0), 0.13, bois)
+		_boite(Vector2(pied.x, pied.z), Vector2(0.16, 0.16), 0.0, 3.0)
+	var arche := BoxMesh.new()
+	arche.size = Vector3(DEMI_PORTAIL * 2.0 + 0.8, 0.55, 0.14)
+	_decor_ville.ajouter_forme(arche, Transform3D(tourne, p + Vector3(0, 2.7, 0)), planche)
+	# Trois petits sommets (verts, la pointe blanche) posés sur la planche.
+	for k in 3:
+		var sommet := CylinderMesh.new()
+		sommet.top_radius = 0.0
+		sommet.bottom_radius = 0.34 if k == 1 else 0.26
+		sommet.height = 0.55 if k == 1 else 0.4
+		sommet.radial_segments = 6
+		sommet.rings = 1
+		var y := 2.98 + sommet.height * 0.5
+		_decor_ville.ajouter_forme(sommet, Transform3D(Basis.IDENTITY, p + Vector3(0, y, (k - 1) * 0.62)), Color(0.55, 0.78, 0.66))
+		var neige := CylinderMesh.new()
+		neige.top_radius = 0.0
+		neige.bottom_radius = sommet.bottom_radius * 0.42
+		neige.height = sommet.height * 0.42
+		neige.radial_segments = 6
+		neige.rings = 1
+		_decor_ville.ajouter_forme(neige, Transform3D(Basis.IDENTITY, p + Vector3(0, y + sommet.height * 0.5 - neige.height * 0.5 + 0.01, (k - 1) * 0.62)),
+				Color(1.0, 1.0, 1.0))
+	var enseigne := Label3D.new()
+	enseigne.name = "EnseigneMontagne"
+	enseigne.text = "Montagne"
+	enseigne.font_size = 60
+	enseigne.pixel_size = 0.006
+	enseigne.modulate = Color(0.45, 0.3, 0.4)
+	enseigne.outline_size = 0
+	enseigne.position = p + Vector3(0.08, 2.7, 0)
+	enseigne.rotation.y = PI * 0.5
+	enseigne.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(enseigne)
+	# Le chemin continue de l'autre côté, entre les sapins.
+	var terre := Color(0.86, 0.72, 0.56)
+	_sol.ajouter_quad(Vector3(p.x - 14.0, 0.0, p.z - 1.0), Vector3(p.x - 14.0, 0.0, p.z + 1.0), Vector3(p.x + 0.2, 0.0, p.z + 1.0),
+			Vector3(p.x + 0.2, 0.0, p.z - 1.0), terre)
+	# Au loin à l'ouest, les montagnes (deux grands cônes doux, la pointe enneigée).
+	for m: Array in [[Vector2(-118.0, -8.0), 46.0, 44.0], [Vector2(-104.0, -48.0), 32.0, 30.0], [Vector2(-112.0, 34.0), 28.0, 24.0]]:
+		var centre: Vector2 = m[0]
+		var rayon: float = m[1]
+		var haut: float = m[2]
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = rayon
+		cone.height = haut
+		cone.radial_segments = 9
+		cone.rings = 1
+		_decor_ville.ajouter_forme(cone, Transform3D(Basis.IDENTITY, Vector3(centre.x, haut * 0.5 - 0.5, centre.y)), Color(0.62, 0.74, 0.72))
+		var calotte := CylinderMesh.new()
+		calotte.top_radius = 0.0
+		calotte.bottom_radius = rayon * 0.3
+		calotte.height = haut * 0.3
+		calotte.radial_segments = 9
+		calotte.rings = 1
+		_decor_ville.ajouter_forme(calotte, Transform3D(Basis.IDENTITY, Vector3(centre.x, haut - haut * 0.15 - 0.45, centre.y)),
+				Color(0.98, 0.98, 1.0))
+	var zone_portail := Area3D.new()
+	zone_portail.name = "PortailMontagne"
+	zone_portail.collision_layer = MaisonExterieure.COUCHE_INTERACTIFS
+	zone_portail.collision_mask = 0
+	zone_portail.monitoring = false
+	zone_portail.monitorable = false
+	zone_portail.set_meta("maison", Montagne.NUMERO)
+	zone_portail.position = p
+	var forme := CollisionShape3D.new()
+	var boite_zone := BoxShape3D.new()
+	boite_zone.size = Vector3(0.6, 2.6, DEMI_PORTAIL * 2.0)
+	forme.shape = boite_zone
+	forme.position = Vector3(0.2, 1.3, 0)
+	zone_portail.add_child(forme)
+	add_child(zone_portail)
+
+
+## Vrai si `p` (x, z) est sur le chemin de la montagne, derrière son portail (pas d'arbre là).
+func _sur_le_chemin_montagne(p: Vector2) -> bool:
+	var portail: Vector2 = _cfg.get_value("montagne", "portail", Vector2.INF)
+	return portail != Vector2.INF and p.x < portail.x + 0.5 and absf(p.y - portail.y) < 3.2
+
+
+## Vrai s'il y a un portail de la montagne (il est toujours ouvert).
+func montagne_ouverte() -> bool:
+	return portail_montagne != Vector2.INF
+
+
+## Le point du portail de la montagne (au sol, côté village) : « Entrer » à moins de principal.DISTANCE_PORTE.
+func point_portail_montagne() -> Vector3:
+	return Vector3(portail_montagne.x + 0.6, 0.0, portail_montagne.y)
+
+
+## Où elle revient en sortant de la montagne (elle regarde alors vers le village, à l'est).
+func point_devant_portail_montagne() -> Vector3:
+	return Vector3(portail_montagne.x + 1.9, 0.05, portail_montagne.y)
+
+
 ## Un transat (chaise longue de jardin, à plat) en quelques boîtes : pieds, cadre de bois blanc,
 ## matelas à rayures de `couleur` et de blanc, petit coussin relevé côté tête. `p` : centre au sol ;
 ## `angle` : direction de la tête (0 = vers le nord, -z ; en radians, sens trigonométrique vu du ciel).
@@ -1011,7 +1139,7 @@ func _ajouter_nature(chemin: String, t: Transform3D) -> void:
 
 
 ## Une touffe de trois fleurs de couleurs différentes, en un seul maillage (couleurs des sommets).
-func _maillage_touffe_fleurs() -> Mesh:
+static func _maillage_touffe_fleurs() -> Mesh:
 	var dossier := "res://assets/kenney/nature-kit/"
 	var assembleur := Assembleur.new()
 	assembleur.couleurs = PALETTE
@@ -1022,7 +1150,7 @@ func _maillage_touffe_fleurs() -> Mesh:
 	return assembleur.construire()
 
 
-func _maillage_herbe() -> Mesh:
+static func _maillage_herbe() -> Mesh:
 	var assembleur := Assembleur.new()
 	assembleur.couleurs = PALETTE
 	assembleur.ajouter_modele("res://assets/kenney/nature-kit/grass.glb", Transform3D(Basis.from_scale(Vector3.ONE * 2.0), Vector3.ZERO))

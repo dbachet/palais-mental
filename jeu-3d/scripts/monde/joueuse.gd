@@ -49,6 +49,9 @@ extends CharacterBody3D
 @export var hauteur_plouf := 0.32
 ## Demi-côté du terrain accessible : filet de sécurité en plus des murs invisibles.
 @export var limite_terrain := 29.5
+## Où elle revient si elle passait sous le sol (filet de sécurité) ; la montagne du lot 11 (plus grande
+## que le village, et en pente) règle ces deux valeurs le temps qu'elle y est.
+var point_secours := Vector3(0.0, 0.5, 0.0)
 
 ## Sources d'entrée, branchées par la scène principale (toutes facultatives).
 var joystick: Joystick
@@ -361,7 +364,7 @@ func _garder_dans_le_terrain() -> void:
 		position.x = clampf(position.x, -limite_terrain, limite_terrain)
 		position.z = clampf(position.z, -limite_terrain, limite_terrain)
 	if position.y < -5.0:
-		position = Vector3(0.0, 0.5, 0.0)
+		position = point_secours
 		velocity = Vector3.ZERO
 		en_saut = false
 		_changer_eau("")

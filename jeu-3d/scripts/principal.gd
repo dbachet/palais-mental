@@ -67,6 +67,11 @@ extends Node3D
 ## (Boutique d'habits) et 8 (Magasin de meubles) ; on y entre comme dans une maison, et Boutique (scripts/jeu/boutique.gd) y ajoute
 ## ce qu'on choisit. Le gros bouton propose « Essayer », « Garder » ou « Prendre » près d'un article ;
 ## « Remettre ma tenue » (au-dessus) pendant un essai. Tout est gratuit : aucune étoile n'est dépensée.
+##
+## L'aire de jeux (lot 9 de la feuille de route 2, demande de l'enfant : « enfants (balançoire, toboggan) ») :
+## près d'un jeu, le gros bouton propose « Se balancer », « Glisser » ou « Faire du tape-cul » (AireDeJeux),
+## puis « Descendre » (ou le joystick) ; près d'un enfant (EnfantsVillage), « Jouer à chat » ou « Jouer à
+## cache-cache », puis « Touché ! » ou « Trouvé ! ».
 
 signal lieu_change(numero: int)
 
@@ -191,6 +196,11 @@ func _ready() -> void:
 	if village.monstres:
 		village.monstres.joueuse = joueuse
 		village.monstres.camera = camera.camera
+	if village.aire:
+		village.aire.joueuse = joueuse
+	if village.enfants:
+		village.enfants.joueuse = joueuse
+		village.enfants.camera = camera.camera
 	if village.decor_nuit:
 		village.decor_nuit.camera = camera.camera
 	if village.cycle:
@@ -256,6 +266,11 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if nouvel_interieur == null:
 		return
 	en_transition = true
+	# Lot 9 : elle descend de la balançoire (ou du tape-cul), le jeu avec un enfant s'arrête.
+	if village.aire:
+		village.aire.arreter()
+	if village.enfants:
+		village.enfants.arreter_jeu()
 	Sons.jouer("entrer")
 	await _fondre(1.0)
 	remove_child(village)
@@ -449,6 +464,10 @@ func cible_proche() -> Dictionary:
 		if not g.is_empty() and g["distance"] < distance:
 			cible = {"type": "magasin", "valeur": g["indice"], "texte": g["texte"]}
 			distance = g["distance"]
+	# Lot 9 : sur une balançoire ou le tape-cul, seulement « Descendre » (rien pendant la glissade).
+	if maison_actuelle == 0 and village.aire and village.aire.en_cours():
+		var en_jeu := village.aire.cible_proche(joueuse.global_position)
+		return {} if en_jeu.is_empty() else {"type": "aire", "valeur": -1, "texte": en_jeu["texte"]}
 	var actions := actions_en_cours()
 	if actions:
 		var u := actions.cible_proche(joueuse.global_position)
@@ -463,6 +482,19 @@ func cible_proche() -> Dictionary:
 		if not a.is_empty() and a["distance"] < distance:
 			cible = {"type": "animal", "valeur": a["indice"], "texte": a["texte"]}
 			distance = a["distance"]
+	# Lot 9 : l'aire de jeux (« Se balancer », « Glisser », « Faire du tape-cul ») et les enfants (« Jouer à
+	# chat », « Jouer à cache-cache », « Touché ! », « Trouvé ! »).
+	if maison_actuelle == 0 and village.aire and not (actions and actions.en_cours()):
+		var g := village.aire.cible_proche(joueuse.global_position)
+		if not g.is_empty() and g["distance"] < distance:
+			cible = {"type": "aire", "valeur": g["indice"], "texte": g["texte"]}
+			distance = g["distance"]
+	if maison_actuelle == 0 and village.enfants and not (actions and actions.en_cours()):
+		var e := village.enfants.cible_proche(joueuse.global_position)
+		# Un jeu en cours (« Touché ! », « Trouvé ! ») passe avant tout le reste.
+		if not e.is_empty() and (e["distance"] < distance or village.enfants.jeu != ""):
+			cible = {"type": "enfant", "valeur": e["indice"], "texte": e["texte"]}
+			distance = e["distance"] if village.enfants.jeu == "" else -1.0
 	# Lot 7 : la nuit, un petit monstre tout près (« Dire bonjour », « Jouer à cache-cache », « Trouvé ! »).
 	if maison_actuelle == 0 and village.monstres and not (actions and actions.en_cours()):
 		var m := village.monstres.cible_proche(joueuse.global_position)
@@ -501,7 +533,7 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
-		"utiliser", "animal", "monstre", "magasin":
+		"utiliser", "animal", "monstre", "magasin", "aire", "enfant":
 			bouton_action.text = cible["texte"]
 			bouton_action.icon = null
 	bouton_sortir.visible = maison_actuelle != 0 and not get_tree().paused
@@ -534,6 +566,33 @@ func _action() -> void:
 			parler_monstre(_cible["valeur"])
 		"magasin":
 			agir_magasin(_cible["valeur"])
+		"aire":
+			utiliser_aire(_cible["valeur"])
+		"enfant":
+			jouer_enfant(_cible["valeur"])
+
+
+## Lot 9 : se sert du poste `k` de l'aire de jeux (-1 : descendre).
+func utiliser_aire(k: int) -> bool:
+	if village.aire == null or maison_actuelle != 0 or en_transition:
+		return false
+	var fait := village.aire.utiliser(k)
+	_mettre_a_jour_boutons(true)
+	return fait
+
+
+## Lot 9 : joue avec l'enfant `k` (son jeu, « Touché ! » ou « Trouvé ! ») ; elle se tourne vers lui.
+func jouer_enfant(k: int) -> bool:
+	if village.enfants == null or maison_actuelle != 0 or not village.enfants.interagir(k):
+		return false
+	var e: Enfant = village.enfants.enfants[k]
+	var vers := e.global_position - joueuse.global_position
+	if Vector2(vers.x, vers.z).length() > 0.05 and joueuse.etat_eau != "nage" and not joueuse.occupee:
+		var angle := atan2(vers.x, vers.z)
+		var t := create_tween()
+		t.tween_method(func(u: float) -> void: joueuse.rotation.y = lerp_angle(joueuse.rotation.y, angle, u), 0.0, 1.0, 0.25)
+	_mettre_a_jour_boutons(true)
+	return true
 
 
 ## Lot 8 : « Essayer », « Garder » ou « Prendre » l'article `k` du magasin (-1 : « Garder » devant le
@@ -618,6 +677,8 @@ func _afficher_bouton_nuit() -> void:
 func figer(oui: bool) -> void:
 	if oui and actions_en_cours():
 		actions_en_cours().arreter()
+	if oui and village and village.aire and maison_actuelle == 0:
+		village.aire.arreter()
 	get_tree().paused = oui
 	joystick.relacher()
 	joystick.visible = not oui
@@ -857,6 +918,10 @@ func cibles_actives() -> Array:
 			cibles.append_array(village.animaux.cibles())
 		if village.monstres:
 			cibles.append_array(village.monstres.cibles())
+		if village.aire:
+			cibles.append_array(village.aire.cibles())
+		if village.enfants:
+			cibles.append_array(village.enfants.cibles())
 		return cibles
 	if decouvrir:
 		cibles = decouvrir.cibles()
@@ -932,6 +997,10 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 				parler_monstre(choisie["indice"])
 			"magasin":
 				agir_magasin(choisie["indice"])
+			"aire":
+				utiliser_aire(choisie["indice"])
+			"enfant":
+				jouer_enfant(choisie["indice"])
 			_:
 				regarder_cachette(choisie["indice"])
 		return true

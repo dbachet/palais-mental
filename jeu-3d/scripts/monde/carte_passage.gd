@@ -42,6 +42,10 @@ static func depuis_village(v: Village, marge := 0.3, bord := 1.6, marge_eau := 0
 	carte.bloquer_hors_de(Rect2(-demi + bord, -demi + bord, v.cote - 2.0 * bord, v.cote - 2.0 * bord))
 	for o: Dictionary in v.obstacles:
 		carte.ajouter_obstacle(o, marge)
+	# Lot 9 : là où les balançoires se balancent, personne ne se promène.
+	if v.aire:
+		for o: Dictionary in v.aire.zones_interdites:
+			carte.ajouter_obstacle(o, marge)
 	if v.mare:
 		carte.ajouter_eau(v.mare, marge_eau, rive)
 	return carte

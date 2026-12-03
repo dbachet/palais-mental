@@ -18,7 +18,11 @@
 #   la nuit (lot 7) : le village la nuit (étoiles, lune, lanternes, fenêtres, lucioles, monstres,
 #   animaux endormis, compagnons qui brillent) depuis la place, de haut, vers le ciel et près d'un
 #   monstre qui danse, dans les limites du dehors ; le crépuscule (transition) ; et les huit monstres
-#   seuls (même vue de haut la nuit avec et sans eux) : 30 appels de dessin et 40 000 primitives au plus.
+#   seuls (même vue de haut la nuit avec et sans eux) : 30 appels de dessin et 40 000 primitives au plus ;
+#   l'aire de jeux et les enfants (lot 9) : l'aire avec ses quatre enfants et trois compagnons (de
+#   l'entrée, de haut, elle sur la balançoire, en haut du toboggan, en jouant à chat), dans les limites
+#   du dehors ; et les enfants seuls (même vue avec et sans eux) : 30 appels de dessin et 100 000
+#   primitives au plus (sans ombre portée : une seule passe).
 # Chaque mesure est une capture (outils/capture.sh, rendu Compatibility sous xvfb) avec le
 # compteur affiché ; les images vont dans build/captures/budget/. Le tableau est écrit dans
 # build/journaux/budget.txt. Échoue si un point de vue dépasse le budget.
@@ -232,6 +236,36 @@ mesurer boutique_miroir_essai 150 300000 magasin=7 essayer=fete miroir=1 compagn
 mesurer boutique_mannequins 150 300000 magasin=7 article=fete compagnons=fee,lapin,dragon
 mesurer magasin_etal_prendre 150 300000 magasin=8 article=meuble:radio prendre=1 compagnons=fee,lapin,dragon
 mesurer magasin_gourmandises 150 300000 magasin=8 article=objet:cupcake compagnons=mouton,licorne,lapin
+
+# Lot 9 : l'aire de jeux et ses enfants. De l'entrée de l'aire, de haut, elle sur la balançoire, en haut
+# du toboggan, en jouant à chat (trois compagnons), et les enfants seuls (même vue avec et sans eux).
+mesurer aire_entree 250 300000 pos=15.4,16.4 rot=45 compagnons=fee,lapin,dragon images=120
+mesurer aire_de_haut 250 300000 pos=19.9,19.9 distance=14 tangage=-45 compagnons=mouton,licorne,lapin images=120
+mesurer aire_balancoire 250 300000 aire=balancoire:0 apres=3 compagnons=fee,lapin,dragon
+mesurer aire_toboggan 250 300000 aire=toboggan apres=1.6 compagnons=mouton,licorne,lapin
+mesurer aire_chat 250 300000 enfant=0 jouer=chat apres=2 compagnons=fee,lapin,dragon
+mesurer_enfants() { # nom options...
+	local nom="$1"
+	shift
+	local avec sans
+	avec=$(./outils/capture.sh sortie="$DOSSIER/enfants_avec.png" "$@" 2>&1 | grep "^Mesure" || true)
+	sans=$(./outils/capture.sh sortie="$DOSSIER/enfants_sans.png" enfants=0 "$@" 2>&1 | grep "^Mesure" || true)
+	if [ -z "$avec" ] || [ -z "$sans" ]; then
+		echo "ÉCHEC : pas de mesure pour les enfants" | tee -a "$TABLEAU"
+		echecs=$((echecs + 1))
+		return
+	fi
+	local appels prims
+	appels=$(( $(echo "$avec" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') - $(echo "$sans" | sed -E 's/^Mesure : ([0-9]+) appels.*/\1/') ))
+	prims=$(( $(echo "$avec" | sed -E 's/.* ([0-9]+) primitives.*/\1/') - $(echo "$sans" | sed -E 's/.* ([0-9]+) primitives.*/\1/') ))
+	local etat="ok"
+	if [ "$appels" -gt 30 ] || [ "$prims" -gt 100000 ]; then
+		etat="TROP"
+		echecs=$((echecs + 1))
+	fi
+	printf "%-28s %5s appels (≤ %s)  %7s primitives (≤ %s)  %s\n" "$nom" "$appels" 30 "$prims" 100000 "$etat" | tee -a "$TABLEAU"
+}
+mesurer_enfants enfants_seuls pos=15.4,16.4 rot=45 interface=0 images=120
 
 if [ "$echecs" -gt 0 ]; then
 	echo "ÉCHEC : $echecs point(s) de vue hors budget (voir $TABLEAU)."

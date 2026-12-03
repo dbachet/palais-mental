@@ -105,6 +105,13 @@ extends SceneTree
 ##   miroir=1                           …la joueuse devant le miroir, tournée vers lui, la caméra derrière elle
 ##   garder=1                           …puis « Garder »
 ##   prendre=1                          …« Prendre » l'article devant elle (le gros bouton), capture « apres » s plus tard
+##   aire=balancoire:0                  lot 9 : la joueuse devant ce jeu de l'aire (balancoire:0, balancoire:1, toboggan,
+##                                       tape_cul), la caméra derrière elle (« cote » degrés), puis elle s'en sert ; capture
+##                                       « apres » s plus tard (toboggan : environ 1,5 s pour monter, puis la glissade)
+##   enfant=Léa                         lot 9 : la joueuse devant cet enfant (nom, ou rang), tournée vers lui, à « recul » m
+##   jouer=chat|cache                   …puis elle joue avec lui (« Jouer à chat » ou « à cache-cache ») ; capture « apres » s
+##                                       plus tard ; « touche=1 » : puis « Touché ! » (chat), le chat compte et la poursuit
+##   enfants=0                          cache les enfants (pour mesurer ce qu'ils coûtent)
 ##   maison=3:30:2.4:7                   caméra libre sur la maison 3 : 30° à droite de la façade, à 2,4 m
 ##                                       de haut, à 7 m du centre, visant la jonction des murs et du toit
 ## La sauvegarde des captures est à part (user://capture_sauvegarde.json, vidée à chaque capture).
@@ -125,7 +132,8 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"compagnons": "", "debloques": "", "compagnon": "", "confirmer": "0", "joie": "0",
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
 		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
-		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0"}
+		"magasin": "", "article": "", "essayer": "", "miroir": "0", "garder": "0", "prendre": "0",
+		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1"}
 
 
 func _initialize() -> void:
@@ -282,6 +290,13 @@ func _capturer() -> void:
 		principal.village.monstres.process_mode = Node.PROCESS_MODE_DISABLED
 	if _options["magasin"] != "":
 		await _magasin(principal)
+	if _options["enfants"] == "0" and principal.village.enfants:
+		principal.village.enfants.visible = false
+		principal.village.enfants.process_mode = Node.PROCESS_MODE_DISABLED
+	if _options["aire"] != "":
+		await _aire(principal)
+	if _options["enfant"] != "":
+		await _pres_enfant(principal)
 	if _options["animal"] != "":
 		await _pres_animal(principal)
 	if _options["monstre"] != "":
@@ -474,6 +489,75 @@ func _pres_monstre(principal: Node) -> void:
 	camera.recentrage_auto = false
 	camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
 	await physics_frame
+
+
+## Lot 9 : la joueuse devant un jeu de l'aire (`aire=id`), qui s'en sert ; capture « apres » s plus tard.
+func _aire(principal: Node) -> void:
+	var aire = principal.village.aire
+	var k: int = aire.indice(_options["aire"])
+	if k < 0:
+		print("ÉCHEC : pas de jeu « %s » sur l'aire" % _options["aire"])
+		return
+	var joueuse: Joueuse = principal.joueuse
+	var a: Vector3 = aire.acces(k)
+	var poste: Dictionary = aire.postes[k]
+	var vers: Vector3 = poste.get("sol", poste.get("tour", poste.get("axe", a))) - a
+	joueuse.global_position = a + Vector3(0, 0.05, 0)
+	joueuse.rotation.y = atan2(vers.x, vers.z)
+	joueuse.velocity = Vector3.ZERO
+	joueuse.reset_physics_interpolation()
+	var camera: CameraSuivi = principal.camera
+	camera.recentrage_auto = false
+	camera.placer_immediatement()
+	principal.compagnons.replacer()
+	await _attendre_jeu(0.3)
+	if not principal.utiliser_aire(k):
+		print("ÉCHEC : la joueuse ne peut pas prendre « %s »" % _options["aire"])
+	# La caméra derrière elle une fois assise (« cote » degrés sur le côté).
+	await _attendre_jeu(0.6)
+	var regard := -PI * 0.5 if poste["type"] == "toboggan" else joueuse.rotation.y  # la glissade va vers l'ouest
+	camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+	await _attendre_jeu(maxf(float(_options["apres"]) - 0.6, 0.0))
+
+
+## Lot 9 : la joueuse devant un enfant (`enfant=nom` ou rang), tournée vers lui ; `jouer=chat|cache`.
+func _pres_enfant(principal: Node) -> void:
+	var ev = principal.village.enfants
+	var trouve: Node3D = null
+	var k := -1
+	for i in ev.enfants.size():
+		if ev.enfants[i].nom == _options["enfant"] or str(i) == _options["enfant"]:
+			trouve = ev.enfants[i]
+			k = i
+	if trouve == null:
+		print("ÉCHEC : pas d'enfant « %s »" % _options["enfant"])
+		return
+	var joueuse: Joueuse = principal.joueuse
+	var pa: Vector2 = trouve.promeneur.position
+	var recul := float(_options["recul"])
+	var place: Vector2 = pa + Vector2(0, recul)
+	for j in 16:
+		var essai: Vector2 = pa + Vector2(0, recul).rotated(j * TAU / 16.0)
+		if ev.carte.libre(essai):
+			place = essai
+			break
+	joueuse.global_position = Vector3(place.x, 0.05, place.y)
+	joueuse.rotation.y = atan2(pa.x - place.x, pa.y - place.y)
+	joueuse.reset_physics_interpolation()
+	trouve.promeneur.cap = atan2(place.x - pa.x, place.y - pa.y)
+	var camera: CameraSuivi = principal.camera
+	camera.recentrage_auto = false
+	camera.placer_immediatement()
+	camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+	await physics_frame
+	if _options["jouer"] != "":
+		trouve.prochain_jeu = _options["jouer"]
+		if not principal.jouer_enfant(k):
+			print("ÉCHEC : l'enfant ne joue pas")
+		if _options["touche"] == "1":
+			await _attendre_jeu(0.6)
+			ev.interagir(k)
+		await _attendre_jeu(float(_options["apres"]))
 
 
 ## Retour iPad (toits) : une caméra libre autour d'une maison, pour voir la jonction murs / toit.

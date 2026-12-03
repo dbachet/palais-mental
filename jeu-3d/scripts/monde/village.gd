@@ -24,6 +24,10 @@ extends Node3D
 ## ciel, les lumières et le décor de la nuit (DecorNuit : étoiles, lune, lanternes, fenêtres, lucioles)
 ## du jour à la nuit ; les animaux vont dormir et les petits monstres gentils (MonstresNuit, section
 ## [monstres] de village.cfg) sortent. `abris` : les buissons, arbres et rochers où ils se cachent.
+##
+## L'aire de jeux (lot 9, demande de l'enfant : « enfants (balançoire, toboggan) ») : AireDeJeux (section
+## [aire_de_jeux]), au bout d'un chemin au sud-est, et les enfants qui y jouent (EnfantsVillage, section
+## [enfants]) ; la nuit, ils rentrent chez eux.
 
 const FICHIER := "res://donnees/village.cfg"
 const DOSSIER_VILLE := "res://assets/kenney/fantasy-town-kit/"
@@ -120,6 +124,9 @@ var monstres: MonstresNuit
 var abris: Array[Dictionary] = []
 ## Les lanternes (x, z), allumées la nuit.
 var lanternes: Array[Vector2] = []
+## Lot 9 : l'aire de jeux (balançoires, toboggan, tape-cul, bac à sable) et les enfants qui y jouent.
+var aire: AireDeJeux
+var enfants: EnfantsVillage
 var _environnement: Environment
 var _ciel: ProceduralSkyMaterial
 var _soleil: DirectionalLight3D
@@ -148,11 +155,13 @@ func _ready() -> void:
 	_construire_sol()
 	_construire_place_et_chemins()
 	_construire_maisons()
+	_construire_aire_de_jeux()
 	_construire_vegetation()
 	_construire_objets_de_ville()
 	_construire_murs_invisibles()
 	_finir()
 	_construire_animaux()
+	_construire_enfants()
 	_construire_nuit()
 	# Les listes des maisons 1 à 5 (autoload Listes) : tout de suite, puis à chaque mise à jour.
 	appliquer_listes()
@@ -186,6 +195,8 @@ func maison(numero: int) -> MaisonExterieure:
 ## Hauteur du sol (m) en `p` (x, z) : la place et les chemins sont de fines couches au-dessus du pré,
 ## la mare est creusée (les animaux s'y posent sans s'enfoncer ni flotter).
 func hauteur_sol(p: Vector2) -> float:
+	if aire and aire.sur_le_sol(p):
+		return 0.02
 	if _mare_rayon > 0.0 and p.distance_to(_mare_centre) < _mare_rayon + MARE["rive"]:
 		return sol_mare(p.distance_to(_mare_centre), _mare_rayon)
 	var r := p.length()
@@ -211,6 +222,26 @@ func _construire_animaux() -> void:
 	animaux.name = "Animaux"
 	add_child(animaux)
 	animaux.construire(self, _cfg.get_value("animaux", "liste", []))
+
+
+## Lot 9 (demande de l'enfant : « enfants (balançoire, toboggan) ») : l'aire de jeux, avant la végétation
+## (ni herbe ni fleurs sur son sol souple) et avant la fusion des objets de la ville.
+func _construire_aire_de_jeux() -> void:
+	if not _cfg.has_section("aire_de_jeux"):
+		return
+	aire = AireDeJeux.new()
+	add_child(aire)
+	aire.construire(self, _cfg)
+
+
+## Lot 9 : les enfants qui jouent sur l'aire (après les animaux : même carte des passages).
+func _construire_enfants() -> void:
+	if not _cfg.has_section("enfants") or aire == null:
+		return
+	enfants = EnfantsVillage.new()
+	enfants.name = "Enfants"
+	add_child(enfants)
+	enfants.construire(self, animaux.carte if animaux else CartePassage.depuis_village(self), _cfg.get_value("enfants", "liste", []))
 
 
 ## Lot 7 : la nuit (cycle, décor, monstres), réglée tout de suite comme dans la sauvegarde.
@@ -254,6 +285,8 @@ func _construire_nuit() -> void:
 func _nuit_changee(nuit: bool) -> void:
 	if animaux:
 		animaux.regler_nuit(nuit)
+	if enfants:
+		enfants.regler_nuit(nuit, cycle.nuit == cycle.cible)
 	if monstres:
 		monstres.regler_nuit(nuit, cycle.nuit == cycle.cible)
 
@@ -595,6 +628,8 @@ func _massif(centre: Vector2, rayon: float, nombre: int) -> void:
 ## Vrai si le point n'est ni sur la place, ni sur un chemin, ni dans une maison, ni dans la mare.
 func _libre(p: Vector2, marge: float) -> bool:
 	if p.length() < _rayon_place + 0.5 + marge:
+		return false
+	if aire and aire.sur_le_sol(p, 0.4 + marge):
 		return false
 	if _mare_rayon > 0.0 and p.distance_to(_mare_centre) < _mare_rayon + 0.5 + marge:
 		return false

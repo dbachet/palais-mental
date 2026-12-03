@@ -18,6 +18,7 @@ extends SceneTree
 ##                                    des accoudoirs serrés)
 ##   motifs=haut:pois,bas:rayures     motifs des pièces cousues (lot 3) ; couleur_motif_haut=… couleur_motif_bas=…
 ##   pose=assise|allongee             avec PoseAssise (mollets avancés de `mollets` rad) ou PoseAllongee
+##                                    (lot 9 : tenir=, plier=, ecarter= : les mains aux chaînes ; pencher= : le buste)
 ##   pose=nage  redresse=0.9  releve=0.5   avec PoseNage (corps redressé, tête relevée, en radians)
 ##   camera=1.2:2.0:0.4               caméra à 1,2 m de haut, 2 m devant, visant 0,4 m de haut
 ##   eau=0.55                         une surface d'eau à cette hauteur (m) au-dessus des pieds (lot 5)
@@ -26,7 +27,7 @@ var _options := {"sortie": "build/captures/portrait.png", "cadrage": "visage", "
 		"coiffure": "", "tete": "", "haut": "", "bas": "", "chaussures": "", "peau": "", "cheveux": "", "accessoires": "",
 		"fard": "", "levres": "", "blush": "", "paillettes": "", "origine": "0", "animation": "Idle", "temps": "0.6",
 		"couleur_haut": "", "couleur_bas": "", "couleur_chaussures": "", "couettes": "",
-		"motifs": "", "couleur_motif_haut": "", "couleur_motif_bas": "", "pose": "", "mollets": "0",
+		"motifs": "", "couleur_motif_haut": "", "couleur_motif_bas": "", "pose": "", "mollets": "0", "tenir": "0", "plier": "0", "ecarter": "0", "pencher": "0",
 		"redresse": "", "releve": "", "eau": "", "camera": ""}
 
 const CADRAGES := {
@@ -99,6 +100,10 @@ func _portrait() -> void:
 		p.couettes_devant = float(_options["couettes"])
 	if _options["pose"] == "assise":
 		p.pose_assise.mollets = float(_options["mollets"])
+		p.pose_assise.tenir = float(_options["tenir"])
+		p.pose_assise.plier = float(_options["plier"])
+		p.pose_assise.ecarter = float(_options["ecarter"])
+		p.pose_assise.pencher = float(_options["pencher"])
 		p.jouer_action("assise")
 	elif _options["pose"] == "allongee":
 		p.jouer_action("allongee")

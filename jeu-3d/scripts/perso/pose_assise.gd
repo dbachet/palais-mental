@@ -16,11 +16,23 @@ extends SkeletonModifier3D
 var mollets := 0.0
 ## Bras rapprochés du corps (radians, autour de l'épaule ; 0 : comme dans Sitting_Idle).
 var bras := 0.0
+## Lot 9 (aire de jeux) : les mains tiennent les chaînes de la balançoire ou les poignées du tape-cul.
+## `tenir` : les bras levés vers l'avant (radians, autour de l'épaule) ; `plier` : les avant-bras pliés
+## vers le haut (radians, autour du coude) ; `ecarter` : les bras écartés du corps (radians, vers
+## l'extérieur). 0 : comme dans Sitting_Idle.
+var tenir := 0.0
+var plier := 0.0
+var ecarter := 0.0
+## Lot 9 (toboggan) : le buste penché en arrière (radians, autour du bassin ; négatif : en avant).
+var pencher := 0.0
 
 ## [mollet, pied] de chaque jambe.
 var _jambes: Array[PackedInt32Array] = []
 ## Os des bras (gauche, droit).
 var _bras := PackedInt32Array()
+## Os des avant-bras (gauche, droit), et le bas du dos (lot 9).
+var _avant_bras := PackedInt32Array()
+var _dos := -1
 
 
 func _ready() -> void:
@@ -34,11 +46,14 @@ func _skeleton_changed(_ancien: Skeleton3D, _nouveau: Skeleton3D) -> void:
 func _trouver_os() -> void:
 	_jambes.clear()
 	_bras.clear()
+	_avant_bras.clear()
 	var squelette := get_skeleton()
 	if squelette == null:
 		return
 	for cote in ["l", "r"]:
 		_bras.append(squelette.find_bone("upperarm_" + cote))
+		_avant_bras.append(squelette.find_bone("lowerarm_" + cote))
+	_dos = squelette.find_bone("spine_01")
 	for cote in ["l", "r"]:
 		var mollet := squelette.find_bone("calf_" + cote)
 		var pied := squelette.find_bone("foot_" + cote)
@@ -60,6 +75,12 @@ func _process_modification_with_delta(_delta: float) -> void:
 			var axe := (epaule.inverse() * Vector3.BACK).normalized()
 			var angle := -bras if k == 0 else bras
 			squelette.set_bone_pose_rotation(os, Quaternion(axe, angle) * squelette.get_bone_pose_rotation(os))
+	if not (is_zero_approx(tenir) and is_zero_approx(plier) and is_zero_approx(ecarter)):
+		_tenir(squelette)
+	if not is_zero_approx(pencher) and _dos != -1:
+		var bassin := squelette.get_bone_global_pose(squelette.get_bone_parent(_dos)).basis.orthonormalized()
+		var axe := (bassin.inverse() * Vector3.RIGHT).normalized()
+		squelette.set_bone_pose_rotation(_dos, Quaternion(axe, -pencher) * squelette.get_bone_pose_rotation(_dos))
 	if is_zero_approx(mollets):
 		return
 	# L'axe du genou : l'axe x du modèle (de sa gauche à sa droite) ; tourner de -mollets autour de
@@ -74,3 +95,23 @@ func _process_modification_with_delta(_delta: float) -> void:
 		squelette.set_bone_pose_rotation(mollet, Quaternion(axe_cuisse, -mollets) * squelette.get_bone_pose_rotation(mollet))
 		# Le pied garde son orientation d'avant (à plat) : tourné d'autant dans l'autre sens.
 		squelette.set_bone_pose_rotation(pied, Quaternion(axe_mollet, mollets) * squelette.get_bone_pose_rotation(pied))
+
+
+## Lot 9 : les bras levés vers l'avant (`tenir`), écartés (`ecarter`), les avant-bras pliés vers le
+## haut (`plier`) : les mains tiennent les chaînes de la balançoire.
+func _tenir(squelette: Skeleton3D) -> void:
+	for k in _bras.size():
+		var os := _bras[k]
+		if os == -1:
+			continue
+		var epaule := squelette.get_bone_global_pose(squelette.get_bone_parent(os)).basis.orthonormalized()
+		var lateral := (epaule.inverse() * Vector3.RIGHT).normalized()
+		var avant := (epaule.inverse() * Vector3.BACK).normalized()
+		var dehors := ecarter if k == 0 else -ecarter
+		squelette.set_bone_pose_rotation(os, Quaternion(lateral, -tenir) * Quaternion(avant, dehors) * squelette.get_bone_pose_rotation(os))
+		var coude := _avant_bras[k] if k < _avant_bras.size() else -1
+		if coude == -1 or is_zero_approx(plier):
+			continue
+		var haut_bras := squelette.get_bone_global_pose(os).basis.orthonormalized()
+		var axe := (haut_bras.inverse() * Vector3.RIGHT).normalized()
+		squelette.set_bone_pose_rotation(coude, Quaternion(axe, -plier) * squelette.get_bone_pose_rotation(coude))

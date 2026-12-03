@@ -6,6 +6,9 @@
 # RENDU=mobile ./outils/capture.sh … : le rendu Mobile de l'iPad (Vulkan logiciel « lavapipe »,
 # paquet mesa-vulkan-drivers ; plus lent, mais mêmes shaders et mêmes couleurs que l'iPad).
 #
+# IMAGES_FIXES=1 ./outils/capture.sh … : le temps du jeu avance de 1/60 s par image, quelle que soit la
+# lenteur du rendu logiciel (les « apres= » et « images= » deviennent alors des secondes de jeu exactes).
+#
 # Utilisation :
 #   ./outils/capture.sh                                    -> build/captures/village.png
 #   ./outils/capture.sh sortie=build/captures/marche.png marche=1 perfs=1 lacet=40 images=120
@@ -20,5 +23,5 @@ if [ ! -d .godot ]; then
 fi
 
 xvfb-run -a -s "-screen 0 1280x900x24" \
-	"$GODOT" --path . --rendering-method "${RENDU:-gl_compatibility}" --resolution 1180x820 \
+	"$GODOT" --path . --rendering-method "${RENDU:-gl_compatibility}" --resolution 1180x820 ${IMAGES_FIXES:+--fixed-fps 60} \
 	--audio-driver Dummy -s res://outils/capture.gd -- "$@"

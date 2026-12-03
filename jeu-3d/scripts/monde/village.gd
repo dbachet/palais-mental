@@ -584,14 +584,17 @@ func _construire_vegetation() -> void:
 			match groupe:
 				"arbres":
 					_cylindre(p, 0.4 * taille / 3.0, 3.0)
-					abris.append({"centre": p, "rayon": 0.4 * taille / 3.0, "type": "arbre"})
+					abris.append({"centre": p, "rayon": 0.4 * taille / 3.0, "type": "arbre", "haut": 3.0})
 				"rochers":
 					var boite := Assembleur.boite_modele(chemin)
 					var rayon := maxf(boite.size.x, boite.size.z) * 0.5 * taille * 0.85
 					_cylindre(p, rayon, boite.size.y * taille)
-					abris.append({"centre": p, "rayon": rayon, "type": "rocher"})
+					abris.append({"centre": p, "rayon": rayon, "type": "rocher", "haut": boite.size.y * taille})
 				"buissons":
-					abris.append({"centre": p, "rayon": 0.3 * taille / 3.0, "type": "buisson"})
+					# Retours iPad (cache-cache) : sa vraie taille, pour savoir ce qu'il cache (Cachettes).
+					var feuillage := Assembleur.boite_modele(chemin)
+					abris.append({"centre": p, "rayon": 0.3 * taille / 3.0, "type": "buisson",
+							"rayon_vu": minf(feuillage.size.x, feuillage.size.z) * 0.5 * taille * 0.8, "haut": feuillage.end.y * taille * 0.92})
 	_construire_bordure_arbres()
 	_construire_fleurs_et_herbe()
 

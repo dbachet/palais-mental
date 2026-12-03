@@ -14,7 +14,8 @@ extends Node3D
 ## - « Dire bonjour » : il danse (trois bonds, une pirouette), des étincelles, un « coucou » doux,
 ##   puis il la suit un petit moment ;
 ## - ensuite « Jouer à cache-cache » : il rit et court se cacher derrière un buisson, un arbre ou un
-##   rocher (Village.abris) ; de là, il sort la tête de temps en temps ; près de lui, « Trouvé ! » le
+##   rocher (Village.abris), une vraie cachette (Cachettes : on ne l'y voit ni d'où elle est ni de la caméra),
+##   par les passages ; de là, il sort la tête de temps en temps ; près de lui, « Trouvé ! » le
 ##   fait sortir en dansant. S'il n'est pas trouvé après DUREE_CACHE_MAX s, il revient tout seul.
 ##
 ## Budget (PLAN §7) : 3 appels de dessin par monstre de près (rien au-delà de Monstre.DISTANCE_MAX), une
@@ -48,6 +49,7 @@ var _etincelles: CPUParticles3D
 var _attente_rire := 0.0
 var _hasard := RandomNumberGenerator.new()
 var _etats_avant: Array[String] = []
+var _cachettes: Cachettes
 
 
 ## Crée les monstres de `liste` ([espèce, couleur, x, z, rayon du domaine]) dans le village `v`.
@@ -148,6 +150,33 @@ func avancer(delta: float) -> void:
 		var p := m.promeneur
 		var avant_apparition := m.apparition
 		# Caché et arrivé : il ne bouge plus (il sort seulement la tête) ; trop longtemps : il revient.
+		# Retours iPad : il va à sa cachette par les passages, d'un point du chemin à l'autre.
+		if m.cache and p.etat != "va" and m.has_meta("chemin"):
+			var reste: PackedVector2Array = m.get_meta("chemin")
+			if reste.is_empty():
+				m.remove_meta("chemin")
+			else:
+				p.aller_vers(reste[0], "")
+				p.duree_etat = p.position.distance_to(reste[0]) / (p.vitesse_suivre * 0.8) + 4.0
+				reste.remove_at(0)
+				m.set_meta("chemin", reste)
+		if m.dans_sa_cachette() and not m.has_meta("chemin"):
+			# Arrivé : pile à sa cachette (le Promeneur s'arrête à quelques centimètres, ou un peu avant s'il
+			# a été poussé) ; sinon il fait encore quelques pas.
+			var ici: Vector2 = m.get_meta("cachette", Vector2.INF)
+			var ecart := p.position.distance_to(ici) if ici != Vector2.INF else 0.0
+			var pas := p.position.move_toward(ici, delta * 0.5)
+			if ecart > 0.005 and ecart < 0.3 and carte.libre(pas):
+				p.position = pas
+			elif ecart >= 0.3 and ecart < 3.0 and int(m.get_meta("essais", 0)) < 3:
+				m.set_meta("essais", int(m.get_meta("essais", 0)) + 1)
+				var reste := carte.chemin(p.position, ici)
+				if not reste.is_empty():
+					p.aller_vers(reste[0], "")
+					p.duree_etat = p.position.distance_to(reste[0]) / (p.vitesse_suivre * 0.8) + 2.0
+					reste.remove_at(0)
+					if not reste.is_empty():
+						m.set_meta("chemin", reste)
 		if m.dans_sa_cachette():
 			if m.temps_cache > DUREE_CACHE_MAX:
 				m.cache = false
@@ -260,6 +289,15 @@ func jouer(k: int) -> bool:
 	_attente_rire = 0.0
 	rire(m)
 	var p := m.promeneur
+	m.remove_meta("chemin")
+	m.set_meta("essais", 0)
+	m.set_meta("cachette", point)
+	var chemin := carte.chemin(p.position, point)
+	if chemin.size() > 1:
+		var premier := chemin[0]
+		chemin.remove_at(0)
+		m.set_meta("chemin", chemin)
+		point = premier
 	p.aller_vers(point, "")
 	p.duree_etat = p.position.distance_to(point) / (p.vitesse_suivre * 0.8) + 6.0
 	return true
@@ -284,11 +322,25 @@ func _feter(m: Monstre) -> void:
 
 
 ## Où le monstre `m` va se cacher : derrière un abri du village (de l'autre côté par rapport à elle),
-## à 4 à 14 m de lui ; Vector2.INF s'il n'y en a pas.
+## à 4 à 14 m de lui ; Vector2.INF s'il n'y en a pas. Retours iPad (« elle ne se cache pas vraiment ») :
+## d'abord une vraie cachette (Cachettes), où on ne le voit ni de ses yeux ni de la caméra quand il est tassé.
 func cachette_pour(m: Monstre) -> Vector2:
 	var pj := m.promeneur.position
 	if joueuse and is_instance_valid(joueuse):
 		pj = Vector2(joueuse.global_position.x, joueuse.global_position.z)
+	if _cachettes == null:
+		_cachettes = Cachettes.du_village(village)
+	var yeux: Array[Vector3] = []
+	if joueuse and is_instance_valid(joueuse) and joueuse.is_inside_tree():
+		yeux.append(joueuse.global_position + Vector3(0, EnfantsVillage.HAUTEUR_YEUX, 0))
+		if camera and is_instance_valid(camera) and camera.is_inside_tree():
+			yeux.append(camera.global_position)
+	if not yeux.is_empty():
+		var taille := _taille(m)
+		var vraie := _cachettes.choisir(carte, m.promeneur.position, yeux, taille.x, taille.y, 4.0, 22.0,
+				m.promeneur.position, 20.0, _hasard)
+		if not vraie.is_empty():
+			return vraie["point"]
 	var candidats: Array[Vector2] = []
 	var secours := Vector2.INF
 	for a: Dictionary in village.abris:
@@ -306,6 +358,21 @@ func cachette_pour(m: Monstre) -> Vector2:
 	if not candidats.is_empty():
 		return candidats[_hasard.randi() % candidats.size()]
 	return secours
+
+
+## La taille du monstre `m` tassé dans sa cachette : (haut, demi-largeur) en m, de la boîte de ses parties
+## (avec sa hauteur de vol et ses bras), un peu agrandie.
+func _taille(m: Monstre) -> Vector2:
+	var boite := AABB()
+	var premier := true
+	for gi in m.instances():
+		var b := (m.global_transform.affine_inverse() * gi.global_transform) * gi.get_aabb()
+		boite = b if premier else boite.merge(b)
+		premier = false
+	if premier or m.apparition < 0.99:
+		return Vector2(m.haut + 0.4, m.rayon + 0.2)  # (pas encore tout à fait là : une taille large)
+	# (Une marge : ses bras et sa tête bougent un peu, même tassé.)
+	return Vector2(boite.end.y + 0.1, maxf(boite.size.x, boite.size.z) * 0.5 + 0.08)
 
 
 ## Le nombre de monstres visibles (tests).

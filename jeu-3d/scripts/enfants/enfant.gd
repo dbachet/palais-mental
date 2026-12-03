@@ -31,7 +31,8 @@ var garcon := false
 var personnage: PersonnageQuaternius
 var bulle: Label3D
 var promeneur: Promeneur
-## « libre », « poste », « cache », « maison » (rentré chez lui la nuit), « rentre », « sort ».
+## « libre », « poste », « cache » (il se cache, ou il la cherche), « maison » (rentré chez lui la nuit),
+## « rentre », « sort », « revient » (il revient sur l'aire après un jeu loin d'elle).
 var mode := "libre"
 ## Hauteur du sol sous lui (m).
 var sol := 0.0
@@ -42,6 +43,12 @@ var phrases := 0
 var lointain := false
 var _temps_bulle := 0.0
 var _temps_joie := -1.0
+## Retours iPad : sa vitesse vraiment vue (m/s, lissée), celle que suit l'animation des jambes (0 :
+## immobile), sa place à l'image d'avant ; vrai quand il est assis par terre dans sa cachette.
+var vitesse_vue := 0.0
+var vitesse_animee := 0.0
+var accroupi := false
+var _derniere_place := Vector2.INF
 
 ## Pour EnfantsVillage (et les lieux des lots 10 et 12) : le poste où il va ou qu'il occupe (-1 : aucun)
 ## et s'il y prend le second siège ; son envie d'y aller (s, décompte) ; le temps passé sur le poste ;
@@ -106,14 +113,59 @@ func _sans_ombre(n: Node) -> void:
 
 
 ## Libre : sa place et son cap sont ceux du Promeneur ; repos, marche ou course selon sa vitesse.
-func suivre_promeneur() -> void:
+## Retours iPad (« la fille ne bouge pas les jambes ») : la vitesse de l'animation est celle de son vrai
+## déplacement (`delta` : le pas de temps depuis la dernière fois ; 0 : celle du Promeneur), jamais un
+## glissement immobile ; un geste (coucou, joie) s'arrête dès qu'il se met à courir. Quand il se déplace
+## vite sans que le Promeneur tourne (il s'écarte d'elle), il regarde où il va.
+func suivre_promeneur(delta := 0.0) -> void:
 	if promeneur == null:
 		return
 	var p := promeneur.position
+	var allure := promeneur.vitesse
+	# (Un saut de plus de 0,8 m d'un coup : il a été posé ailleurs, ce n'est pas une course.)
+	if delta > 0.0 and _derniere_place != Vector2.INF and p.distance_to(_derniere_place) < 0.8:
+		var vraie := p.distance_to(_derniere_place) / delta
+		vitesse_vue = lerpf(vitesse_vue, vraie, 1.0 - exp(-10.0 * delta))
+		allure = maxf(allure, vitesse_vue)
+		if vraie > 0.3 and promeneur.vitesse < 0.1:
+			var dir := p - _derniere_place
+			promeneur.cap = lerp_angle(promeneur.cap, atan2(dir.x, dir.y), 1.0 - exp(-8.0 * delta))
+	_derniere_place = p
 	global_position = Vector3(p.x, sol, p.y)
 	rotation = Vector3(0, promeneur.cap, 0)
-	if personnage and not personnage.en_action():
-		personnage.definir_vitesse(promeneur.vitesse)
+	if accroupi or personnage == null:
+		return
+	if personnage.en_action() and personnage.etat() not in PersonnageQuaternius.ACTIONS_TENUES and allure > 0.35:
+		personnage.finir_action()
+		_temps_joie = -1.0
+		personnage.position.y = 0.0
+	personnage.definir_vitesse(allure)
+	vitesse_animee = allure if personnage.etat() in ["marche", "course"] else 0.0
+
+
+## Retours iPad (cache-cache) : caché, il s'assied par terre derrière sa cachette, les jambes tendues
+## devant lui (PoseAssise : Sitting_Idle, mollets dans le prolongement des cuisses), la tête plus bas que
+## le haut d'un buisson. Faux : il se relève.
+func accroupir(oui: bool) -> void:
+	if oui == accroupi or personnage == null:
+		accroupi = oui
+		return
+	accroupi = oui
+	if oui:
+		personnage.jouer_action("assise")
+		if personnage.pose_assise:
+			personnage.pose_assise.mollets = 1.57
+			personnage.pose_assise.pieds_suivent = true
+			personnage.pose_assise.cuisses = 0.0
+			personnage.pose_assise.pencher = 0.0
+		personnage.position.y = -AireDeJeux.FESSES + personnage.epaisseur_dessous() + 0.01
+		personnage.position.z = -0.05
+	else:
+		personnage.finir_action()
+		if personnage.pose_assise:
+			personnage.pose_assise.mollets = 0.0
+			personnage.pose_assise.pieds_suivent = false
+		personnage.position = Vector3.ZERO
 
 
 ## Un pas de `delta` s pour ses gestes et sa bulle (appelé par EnfantsVillage).
@@ -147,12 +199,13 @@ func dire(phrase: String, voix := false) -> void:
 
 ## Coucou de la main (l'animation Interact du personnage).
 func saluer() -> void:
-	if personnage and mode in ["libre", "cache"]:
+	if personnage and mode in ["libre", "cache"] and not accroupi:
 		personnage.jouer_action("interagir")
 
 
 ## Petit bond de joie (deux bonds, un coucou).
 func rejouir() -> void:
+	accroupir(false)
 	_temps_joie = 0.0
 	if personnage and mode in ["libre", "cache"]:
 		personnage.jouer_action("interagir")

@@ -219,6 +219,7 @@ func poser(delta: float) -> void:
 		dx = cote_coucou * 0.24 * sortie
 		roulis -= cote_coucou * 0.35 * sortie
 		y -= 0.06 * (1.0 - sortie)
+		ecrase += 0.08 * (1.0 - sortie)  # tout tassé derrière sa cachette
 		bras_d = lerpf(bras_d, 2.75 + sin(t * 10.0) * 0.4, sortie)
 	# Danse : trois bonds, une pirouette, les deux bras en l'air.
 	if _danse > 0.0:

@@ -25,6 +25,11 @@ var plier := 0.0
 var ecarter := 0.0
 ## Lot 9 (toboggan) : le buste penché en arrière (radians, autour du bassin ; négatif : en avant).
 var pencher := 0.0
+## Retour iPad (« bug jambes sur toboggan ») : les cuisses levées (radians, autour de la hanche ; les
+## genoux montent), pour que les jambes tendues suivent la courbe de la glissière au lieu de la traverser.
+var cuisses := 0.0
+## Vrai : les pieds suivent les mollets (jambes tendues, pointes vers le ciel) au lieu de rester à plat.
+var pieds_suivent := false
 
 ## [mollet, pied] de chaque jambe.
 var _jambes: Array[PackedInt32Array] = []
@@ -55,10 +60,11 @@ func _trouver_os() -> void:
 		_avant_bras.append(squelette.find_bone("lowerarm_" + cote))
 	_dos = squelette.find_bone("spine_01")
 	for cote in ["l", "r"]:
+		var cuisse := squelette.find_bone("thigh_" + cote)
 		var mollet := squelette.find_bone("calf_" + cote)
 		var pied := squelette.find_bone("foot_" + cote)
-		if mollet != -1 and pied != -1:
-			_jambes.append(PackedInt32Array([mollet, pied]))
+		if mollet != -1 and pied != -1 and cuisse != -1:
+			_jambes.append(PackedInt32Array([mollet, pied, cuisse]))
 
 
 func _process_modification_with_delta(_delta: float) -> void:
@@ -81,6 +87,13 @@ func _process_modification_with_delta(_delta: float) -> void:
 		var bassin := squelette.get_bone_global_pose(squelette.get_bone_parent(_dos)).basis.orthonormalized()
 		var axe := (bassin.inverse() * Vector3.RIGHT).normalized()
 		squelette.set_bone_pose_rotation(_dos, Quaternion(axe, -pencher) * squelette.get_bone_pose_rotation(_dos))
+	if not is_zero_approx(cuisses):
+		# Les cuisses levées autour de la hanche (axe x du modèle) : -cuisses lève les genoux.
+		for jambe in _jambes:
+			var os := jambe[2]
+			var bassin := squelette.get_bone_global_pose(squelette.get_bone_parent(os)).basis.orthonormalized()
+			var axe := (bassin.inverse() * Vector3.RIGHT).normalized()
+			squelette.set_bone_pose_rotation(os, Quaternion(axe, -cuisses) * squelette.get_bone_pose_rotation(os))
 	if is_zero_approx(mollets):
 		return
 	# L'axe du genou : l'axe x du modèle (de sa gauche à sa droite) ; tourner de -mollets autour de
@@ -93,7 +106,10 @@ func _process_modification_with_delta(_delta: float) -> void:
 		var axe_cuisse := (cuisse.inverse() * Vector3.RIGHT).normalized()
 		var axe_mollet := (ancien_mollet.inverse() * Vector3.RIGHT).normalized()
 		squelette.set_bone_pose_rotation(mollet, Quaternion(axe_cuisse, -mollets) * squelette.get_bone_pose_rotation(mollet))
-		# Le pied garde son orientation d'avant (à plat) : tourné d'autant dans l'autre sens.
+		# Le pied garde son orientation d'avant (à plat) : tourné d'autant dans l'autre sens (sauf jambes
+		# tendues sur le toboggan : il suit le mollet, les pointes vers le ciel).
+		if pieds_suivent:
+			continue
 		squelette.set_bone_pose_rotation(pied, Quaternion(axe_mollet, mollets) * squelette.get_bone_pose_rotation(pied))
 
 

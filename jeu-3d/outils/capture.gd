@@ -110,8 +110,9 @@ extends SceneTree
 ##                                       tape_cul), la caméra derrière elle (« cote » degrés), puis elle s'en sert ; capture
 ##                                       « apres » s plus tard (toboggan : environ 1,5 s pour monter, puis la glissade)
 ##   enfant=Léa                         lot 9 : la joueuse devant cet enfant (nom, ou rang), tournée vers lui, à « recul » m
-##   jouer=chat|cache                   …puis elle joue avec lui (« Jouer à chat » ou « à cache-cache ») ; capture « apres » s
-##                                       plus tard ; « touche=1 » : puis « Touché ! » (chat), le chat compte et la poursuit
+##   jouer=chat|cache|cherche           …puis elle joue avec lui (« Jouer à chat », « à cache-cache », « Je me cache ! ») ;
+##                                       capture « apres » s plus tard ; « touche=1 » : puis « Touché ! » (chat), le chat
+##                                       compte et la poursuit ; « cachette=x,z » : elle va se cacher là (il la cherche)
 ##   enfants=0                          cache les enfants (pour mesurer ce qu'ils coûtent ; ceux de la piscine aussi)
 ##   piscine=vue|plonger|ballon|bord    lot 10 : entre dans la piscine ; « plonger » : la joueuse au pied du plongeoir,
 ##                                       qui plonge (capture « apres » s plus tard : environ 2,6 s pour monter et
@@ -145,7 +146,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"entree": "", "animal": "", "recul": "1.1", "caresser": "", "cote": "35", "animaux": "1",
 		"nuit": "", "basculer": "", "monstre": "", "monstres": "1", "bonjour": "", "cachecache": "",
 		"magasin": "", "article": "", "essayer": "", "miroir": "0", "vendeuse": "0", "garder": "0", "prendre": "0",
-		"aire": "", "enfant": "", "jouer": "", "touche": "0", "enfants": "1", "piscine": "", "maillot": "0",
+		"aire": "", "enfant": "", "jouer": "", "touche": "0", "cachette": "", "enfants": "1", "piscine": "", "maillot": "0",
 		"montagne": ""}
 
 
@@ -545,10 +546,12 @@ func _aire(principal: Node) -> void:
 	if not principal.utiliser_aire(k):
 		print("ÉCHEC : la joueuse ne peut pas prendre « %s »" % _options["aire"])
 	# La caméra derrière elle une fois assise (« cote » degrés sur le côté).
-	await _attendre_jeu(0.6)
+	await _attendre_jeu(minf(0.6, float(_options["apres"])))
 	var regard := -PI * 0.5 if poste["type"] == "toboggan" else joueuse.rotation.y  # la glissade va vers l'ouest
-	camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+	camera.lacet = wrapf(regard + PI + deg_to_rad(float(_options["cote"])), -PI, PI) if _options["lacet"] == "" \
+			else deg_to_rad(float(_options["lacet"]))
 	await _attendre_jeu(maxf(float(_options["apres"]) - 0.6, 0.0))
+	print("Aire : %s, état « %s » (%.2f s)" % [_options["aire"], poste.get("etat", ""), float(poste.get("temps", 0.0))])
 
 
 ## Lot 10 : à la piscine, `piscine=plonger|ballon|bord` ; capture « apres » s plus tard.
@@ -690,7 +693,18 @@ func _pres_enfant(principal: Node) -> void:
 		if _options["touche"] == "1":
 			await _attendre_jeu(0.6)
 			ev.interagir(k)
+		if _options["cachette"] != "":
+			# Retours iPad : elle part se cacher loin (cache-cache où il la cherche) ; la caméra la suit.
+			var v: PackedStringArray = str(_options["cachette"]).split(",")
+			var q := Vector3(float(v[0]), 0.05, float(v[1]))
+			joueuse.global_position = q
+			joueuse.rotation.y = atan2(pa.x - q.x, pa.y - q.z)
+			joueuse.reset_physics_interpolation()
+			camera.placer_immediatement()
+			camera.lacet = wrapf(joueuse.rotation.y + PI + deg_to_rad(float(_options["cote"])), -PI, PI)
+			principal.compagnons.replacer()
 		await _attendre_jeu(float(_options["apres"]))
+		print("Enfants : jeu « %s », phase « %s », %s : « %s »" % [ev.jeu, ev.phase, trouve.nom, trouve.derniere_phrase])
 
 
 ## Retour iPad (toits) : une caméra libre autour d'une maison, pour voir la jonction murs / toit.

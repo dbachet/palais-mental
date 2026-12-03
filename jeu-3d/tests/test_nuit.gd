@@ -304,6 +304,53 @@ func test_dire_bonjour_et_jouer_a_cache_cache() -> void:
 	_remettre()
 
 
+## Retours iPad (« elle ne se cache pas vraiment ») : chaque monstre qui joue se cache vraiment ; une fois
+## tassé dans sa cachette, aucun coin de son corps n'est vu de là où elle était ni de la caméra.
+func test_les_monstres_se_cachent_vraiment() -> void:
+	await _preparer()
+	_nuit()
+	var cachettes := Cachettes.du_village(_village)
+	for k in [0, 3, 5, 7]:
+		var m := _monstres.monstres[k]
+		m.apparition = 1.0
+		m.salue = true
+		m.poser(0.0)
+		await _poser_joueuse(_pres_de(m, 1.5), m.promeneur.position)
+		_principal.camera.lacet = _joueuse.rotation.y + PI
+		_principal.camera.placer_immediatement()
+		await get_tree().process_frame
+		var yeux: Array[Vector3] = [_joueuse.global_position + Vector3(0, EnfantsVillage.HAUTEUR_YEUX, 0),
+				_principal.camera.camera.global_position]
+		verifier(_monstres.jouer(k), "monstre %d : il part se cacher" % k)
+		var attente := 0.0
+		while not m.dans_sa_cachette() and attente < 25.0:
+			await _vivre(0.5)
+			attente += 0.5
+		verifier(m.dans_sa_cachette(), "monstre %d : dans sa cachette" % k)
+		# Tassé (entre deux coups d'œil) : les sommets de son corps et de ses bras (un sur quatre).
+		m.temps_cache = 0.0
+		m.poser(0.0)
+		var vus := 0
+		for gi in m.instances():
+			var mi := gi as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			for surface in mi.mesh.get_surface_count():
+				var sommets: PackedVector3Array = mi.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+				for j in range(0, sommets.size(), 4):
+					var point := mi.global_transform * sommets[j]
+					for oeil in yeux:
+						if not cachettes.cache(oeil, point):
+							vus += 1
+		var t: Vector2 = _monstres._taille(m)
+		print("    monstre %d (%s) caché en %s (voulu %s, taille %s, prévu %d) : %d points vus" % [k, m.espece, m.promeneur.position,
+				m.get_meta("cachette", Vector2.INF), t, cachettes.points_vus(m.get_meta("cachette", Vector2.INF), 0.0, t.x, t.y, yeux), vus])
+		verifier(vus == 0, "monstre %d : on ne le voit pas (%d points vus)" % [k, vus])
+		_monstres.trouver(k)
+		await _vivre(Monstre.DUREE_DANSE + 0.5)
+	_remettre()
+
+
 ## Pas trouvé après DUREE_CACHE_MAX s : il revient tout seul vers elle.
 func test_cache_cache_il_revient_seul() -> void:
 	await _preparer()

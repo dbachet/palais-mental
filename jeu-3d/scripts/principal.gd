@@ -191,6 +191,9 @@ var _cible := {}
 ## Le tableau proche (indice dans `decouvrir.tableaux`), ou -1.
 var _tableau := -1
 var _fondu: ColorRect
+## Retours iPad (cache-cache) : le voile « les yeux fermés » pendant qu'elle compte, et son nombre.
+var voile_compte: ColorRect
+var _nombre_compte: Label
 var _reglage_camera := CAMERA_DEHORS
 var _touchers := {}
 
@@ -227,6 +230,7 @@ func _ready() -> void:
 	if village.enfants:
 		village.enfants.joueuse = joueuse
 		village.enfants.camera = camera.camera
+		village.enfants.compte_joueuse.connect(montrer_compte)
 	if village.decor_nuit:
 		village.decor_nuit.camera = camera.camera
 	if village.cycle:
@@ -495,6 +499,9 @@ func _fondre(opacite: float) -> void:
 # --- Portes proches et toucher -----------------------------------------------------
 
 func _process(_delta: float) -> void:
+	# Elle bouge pendant qu'elle compte (cache-cache) : elle ouvre les yeux.
+	if voile_compte and voile_compte.visible and Vector2(joueuse.velocity.x, joueuse.velocity.z).length() > 0.4:
+		montrer_compte(0)
 	if en_transition:
 		return
 	if interieur:
@@ -1490,6 +1497,36 @@ func _creer_interface() -> void:
 	_fondu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fondu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	couche.add_child(_fondu)
+
+
+## Retours iPad (« à cache-cache, elle ne se cache pas vraiment ») : quand l'enfant part se cacher, elle
+## compte les yeux fermés : un voile lilas presque opaque sur le village et le nombre en gros (1 à 10), pour
+## qu'elle ne le voie pas courir à sa cachette ; 0 l'enlève. Les boutons et le joystick restent dessus ;
+## si elle bouge, elle ouvre les yeux (le voile s'en va).
+func montrer_compte(nombre: int) -> void:
+	if voile_compte == null:
+		voile_compte = ColorRect.new()
+		voile_compte.name = "VoileCompte"
+		voile_compte.color = Color(0.86, 0.8, 0.96, 0.93)
+		voile_compte.set_anchors_preset(Control.PRESET_FULL_RECT)
+		voile_compte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var boite := VBoxContainer.new()
+		boite.set_anchors_preset(Control.PRESET_FULL_RECT)
+		boite.alignment = BoxContainer.ALIGNMENT_CENTER
+		boite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		voile_compte.add_child(boite)
+		var consigne_compte := StyleJeu.texte("Les yeux fermés, je compte…", 40, StyleJeu.TEXTE_DOUX)
+		consigne_compte.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		boite.add_child(consigne_compte)
+		_nombre_compte = StyleJeu.texte("1", 150, StyleJeu.ROSE_VIF)
+		_nombre_compte.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		boite.add_child(_nombre_compte)
+		$Interface.add_child(voile_compte)
+		$Interface.move_child(voile_compte, 0)
+	voile_compte.visible = nombre > 0
+	if nombre > 0:
+		_nombre_compte.text = str(nombre) if nombre < 10 else "10 ! J'arrive !"
+		_nombre_compte.add_theme_font_size_override("font_size", 150 if nombre < 10 else 90)
 
 
 func _gros_bouton(texte: String, taille_police: int) -> Button:

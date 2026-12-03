@@ -18,7 +18,7 @@ extends Node3D
 ## - Balançoire : l'élan monte doucement (pendule, période d'environ 2,4 s) ; les jambes se tendent vers
 ##   l'avant et se replient en arrière. Le gros bouton (« Descendre »), le joystick ou « Sauter » : l'élan
 ##   retombe en une seconde, puis elle descend devant la balançoire.
-## - Toboggan : elle monte l'échelle d'un coup doux, s'assied en haut, glisse le long de la courbe (les
+## - Toboggan : elle monte l'échelle barreau par barreau, s'assied en haut, glisse le long de la courbe (les
 ##   jambes tendues, le corps suit la pente, la vitesse monte puis le bout plat la freine) et se relève au
 ##   pied du toboggan (signal `glissade_finie` : les enfants applaudissent).
 ## - Tape-cul : elle s'assied à un bout ; un enfant libre vient s'asseoir à l'autre (EnfantsVillage) et la
@@ -52,7 +52,15 @@ const LONGUEUR_PENTE := 2.7
 const BAS_TOBOGGAN := 0.22
 const BOUT_PLAT := 0.65
 const LARGEUR_TOBOGGAN := 0.5
-const DUREE_MONTEE := 0.9
+## Monter (retour iPad) : marcher jusqu'au pied de l'échelle, grimper, traverser la plateforme (s).
+const APPROCHE := 0.45
+const DUREE_MONTEE := 1.3
+const TRAVERSEE := 0.4
+## Glissade (retour iPad) : les mollets dans le prolongement des cuisses (radians, PoseAssise.mollets),
+## la longueur des jambes tendues (m, des hanches aux talons) et les cuisses un peu levées (radians).
+const JAMBES_TENDUES := 1.57
+const LONGUEUR_JAMBES := 0.42
+const LEVER_JAMBES := 0.05
 ## Tape-cul : hauteur de l'axe, demi-longueur de la planche, place des sièges, angle maximal.
 const AXE_TAPE_CUL := 0.36
 const DEMI_PLANCHE := 1.3
@@ -271,6 +279,7 @@ func _construire_toboggan(v: Village, p: Vector2) -> void:
 	postes.append({"id": "toboggan", "type": "toboggan", "texte": TEXTES["toboggan"], "occupant": null,
 			"tour": Vector3(p.x, PLATEFORME, p.y), "acces": Vector3(bas_echelle + 0.55, 0.0, p.y),
 			"haut": Vector3(p.x + 0.05, PLATEFORME, p.y), "sortie": Vector3(fin.x - 0.55, 0.0, p.y),
+			"echelle_bas": Vector3(bas_echelle + 0.16, 0.0, p.y), "echelle_haut": Vector3(p.x + demi + 0.1, PLATEFORME, p.y),
 			"etat": "", "temps": 0.0, "s": 0.0, "vitesse": 0.0, "depart": Vector3.ZERO})
 	abris.append({"centre": p, "rayon": demi + 0.1, "type": "toboggan"})
 
@@ -607,6 +616,8 @@ func monter(k: int, qui: Node3D, second := false) -> bool:
 			poste["s"] = 0.0
 			poste["vitesse"] = 0.0
 			poste["depart"] = qui.global_position
+			if qui == joueuse:
+				joueuse.allure_menee = true
 		"tape_cul":
 			poste["etat"] = "assis" if poste["etat"] == "" else poste["etat"]
 			if personnage:
@@ -663,6 +674,7 @@ func _liberer(k: int, qui: Node3D) -> void:
 			joueuse.velocity = Vector3.ZERO
 			joueuse.reset_physics_interpolation()
 			joueuse.occupee = false
+			joueuse.allure_menee = false
 			poste_joueuse = -1
 		else:
 			qui.global_transform = Transform3D(Basis(Vector3.UP, atan2(regard.x, regard.z)), to_global(debout))
@@ -688,6 +700,26 @@ static func _regler_pose(p: PersonnageQuaternius, mollets: float, tenir: float, 
 	p.pose_assise.plier = plier
 	p.pose_assise.ecarter = ecarter
 	p.pose_assise.pencher = pencher
+	p.pose_assise.cuisses = 0.0
+	p.pose_assise.pieds_suivent = false
+
+
+## Retour iPad (« bug jambes sur toboggan ») : assise à `l` m le long de la glissière, les jambes tendues
+## devant elle (mollets dans le prolongement des cuisses, pointes des pieds vers le ciel) et posées le
+## long du fond. Le corps suit la pente sous les hanches ; dans la courbe du bas, la glissière remonte
+## devant elle : les cuisses se lèvent d'autant (la corde des hanches aux talons), sans jamais la traverser.
+func _jambes_sur_glissiere(p: PersonnageQuaternius, l: float) -> void:
+	if p == null or p.pose_assise == null:
+		return
+	var r := point_glissiere(l)
+	var a: Vector3 = r[0]
+	var pente: Vector3 = r[1]
+	var b: Vector3 = point_glissiere(l + LONGUEUR_JAMBES)[0]
+	var penche := atan2(-pente.y, Vector2(pente.x, pente.z).length())
+	var corde := atan2(-(b.y - a.y), Vector2(b.x - a.x, b.z - a.z).length())
+	p.pose_assise.mollets = JAMBES_TENDUES
+	p.pose_assise.pieds_suivent = true
+	p.pose_assise.cuisses = maxf(penche - corde, 0.0) + LEVER_JAMBES
 
 
 ## Pose `qui` : son modèle en `t` (monde : origine aux pieds, regard vers +z local). La joueuse garde son
@@ -801,27 +833,42 @@ func _avancer_toboggan(k: int, delta: float) -> void:
 	var dessous := personnage.epaisseur_dessous() if personnage else 0.0
 	match poste["etat"]:
 		"monte":
-			# Au pied de l'échelle (0,25 s), puis en haut d'un coup doux (DUREE_MONTEE), tournée vers la glissière.
-			var acces_pied: Vector3 = poste["acces"]
-			var depart: Vector3 = poste["depart"]
+			# Retour iPad : elle marche jusqu'au pied de l'échelle, monte les barreaux tournée vers la tour (les
+			# pieds sur l'échelle, les jambes qui bougent), traverse la plateforme, puis s'assied.
 			var t := float(poste["temps"])
+			var bas: Vector3 = to_global(poste["echelle_bas"])
+			var sommet: Vector3 = to_global(poste["echelle_haut"])
+			var plateforme: Vector3 = to_global(poste["haut"] + Vector3(0.12, 0, 0))
+			var depart: Vector3 = poste["depart"]
 			var p: Vector3
-			var angle := lerp_angle(qui.global_rotation.y, PI * 0.5, minf(t / 0.25, 1.0))
-			if t < 0.25:
-				p = depart.lerp(to_global(acces_pied), smoothstep(0.0, 1.0, t / 0.25))
+			var angle := lacet
+			var allure := 0.0
+			if t < APPROCHE:
+				var u := minf(t / APPROCHE, 1.0)
+				p = depart.lerp(bas, u)
+				var vers := bas - depart
+				if Vector2(vers.x, vers.z).length() > 0.05:
+					angle = lerp_angle(atan2(vers.x, vers.z), lacet, smoothstep(0.5, 1.0, u))
+				allure = Vector2(vers.x, vers.z).length() / APPROCHE
+			elif t < APPROCHE + DUREE_MONTEE:
+				p = bas.lerp(sommet, (t - APPROCHE) / DUREE_MONTEE)
+				allure = 0.75
 			else:
-				var u := smoothstep(0.0, 1.0, minf((t - 0.25) / DUREE_MONTEE, 1.0))
-				p = to_global(acces_pied).lerp(to_global(haut + Vector3(0.15, 0, 0)), u)
-				p.y = to_global(acces_pied).y + (to_global(haut).y - to_global(acces_pied).y) * sin(u * PI * 0.5)
-				angle = lerp_angle(PI * 0.5, lacet, smoothstep(0.6, 1.0, u))
-			var tt := Transform3D(Basis(Vector3.UP, angle), p)
-			_poser(qui, tt, p, angle)
-			if t >= 0.25 + DUREE_MONTEE:
+				var u := smoothstep(0.0, 1.0, minf((t - APPROCHE - DUREE_MONTEE) / TRAVERSEE, 1.0))
+				p = sommet.lerp(plateforme, u)
+				allure = 0.7
+			if personnage:
+				personnage.definir_vitesse(allure)
+			_poser(qui, Transform3D(Basis(Vector3.UP, angle), p), p, angle)
+			if t >= APPROCHE + DUREE_MONTEE + TRAVERSEE:
 				poste["etat"] = "assis_haut"
 				poste["temps"] = 0.0
+				if qui == joueuse:
+					joueuse.allure_menee = false
 				if personnage:
 					personnage.jouer_action("assise")
-					_regler_pose(personnage, 1.35, 0.0, 0.0, 0.25, 0.0)
+					_regler_pose(personnage, JAMBES_TENDUES, 0.0, 0.0, 0.25, 0.0)
+					_jambes_sur_glissiere(personnage, 0.0)
 		"assis_haut":
 			_poser(qui, _transformation_glissade(0.0, lacet, dessous), _ancre_glissade(0.0), lacet)
 			if float(poste["temps"]) >= 0.35:
@@ -843,6 +890,7 @@ func _avancer_toboggan(k: int, delta: float) -> void:
 				var penche := atan2(-pente.y, Vector2(pente.x, pente.z).length())
 				personnage.pose_assise.pencher = penche * 0.85 + 0.15 * clampf(float(poste["vitesse"]) / 2.5, 0.0, 1.0)
 				personnage.pose_assise.ecarter = 0.25 + 0.35 * clampf(float(poste["vitesse"]) / 2.5, 0.0, 1.0)
+				_jambes_sur_glissiere(personnage, float(poste["s"]))
 			_poser(qui, _transformation_glissade(float(poste["s"]), lacet, dessous), _ancre_glissade(float(poste["s"])), lacet)
 			if float(poste["s"]) >= longueur_glissiere() - 0.05:
 				poste["etat"] = "fin"
@@ -872,7 +920,7 @@ func _transformation_glissade(l: float, lacet: float, dessous: float) -> Transfo
 	var pente: Vector3 = r[1]
 	var penche := atan2(-pente.y, Vector2(pente.x, pente.z).length())
 	var base := Basis(Vector3.UP, lacet) * Basis(Vector3.RIGHT, penche)
-	return global_transform * Transform3D(base, fond + base * Vector3(0, -FESSES + dessous + 0.005, AVANCE_ASSISE - 0.04))
+	return global_transform * Transform3D(base, fond + base * Vector3(0, -FESSES + dessous + 0.012, AVANCE_ASSISE - 0.04))
 
 
 func _ancre_glissade(l: float) -> Vector3:

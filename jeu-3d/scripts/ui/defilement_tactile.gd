@@ -1,7 +1,7 @@
 class_name DefilementTactile
 extends Node
 ## Défilement au doigt d'une liste de l'interface de l'enfant (un ScrollContainer vertical) :
-## Décorer, l'atelier, les cartes « Apprendre », le coffre.
+## Décorer, l'atelier, les cartes « Apprendre », les QCM.
 ##
 ## Le ScrollContainer de Godot ne défile au doigt que si le doigt part d'un endroit vide : partie
 ## d'une vignette (un bouton), la glissade est prise par le bouton et la liste ne bouge pas ; il

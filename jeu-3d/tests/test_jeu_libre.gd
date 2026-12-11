@@ -733,8 +733,8 @@ func test_temps_seulement_en_jeu_libre() -> void:
 	# Dehors (promenade jusqu'aux maisons de révision) : rien ne compte.
 	_jouer(20.0)
 	verifier(TempsJeu.restant() == 900.0, "sur la place : le temps ne baisse pas")
-	# Révision : Apprendre, Interrogation (carte ouverte ou non), le coffre.
-	for mode in ["decouvrir", "rappel", "coffre"]:
+	# Révision : Apprendre, Interrogation (carte ouverte ou non).
+	for mode in ["decouvrir", "rappel"]:
 		await principal.entrer(1, mode)
 		_jouer(30.0)
 		verifier(TempsJeu.restant() == 900.0, "%s : le temps ne baisse pas" % mode)

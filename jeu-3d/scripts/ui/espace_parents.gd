@@ -643,7 +643,7 @@ func _remplir_etat() -> void:
 			ligne += "pas de liste"
 		else:
 			ligne += "%s · %s · %d élément%s" % [etat["nom"],
-					Listes.NOMS_TYPES[etat["type"]], etat["nombre"], "s" if etat["nombre"] > 1 else ""]
+					etat["nom_type"], etat["nombre"], "s" if etat["nombre"] > 1 else ""]
 			if etat["origine"] == Listes.ORIGINE_EXEMPLE:
 				ligne += " · exemple du jeu"
 			elif etat["date"] != "":

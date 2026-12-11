@@ -5,6 +5,12 @@ extends RefCounted
 ## par-dessus (PLAN §4) :
 ##   <n>/liste.json   { nom, type, langue_de, langue_vers, texte, images: { "n": chemin }, date, origine,
 ##                      dire_langue_de }
+##                    type : « mots », « langue », ou un des types à questions (même texte, questions et
+##                    leçons, que les listes « révision » de l'app web) : « questions » (je savais / à
+##                    revoir), « qcm », « paires » (relier les réponses), « mixte » (QCM + relier). Dans
+##                    le jeu, ces quatre-là se lisent { type: "revision", exercice: … } (la famille
+##                    du texte, et la façon de l'interroger) ; une liste.json d'avant (« revision »)
+##                    devient « questions ».
 ##                    dire_langue_de (listes de langue) : la voix dit aussi le mot montré dans sa
 ##                    langue (vrai par défaut : une liste écrite avant ce réglage le garde).
 ##   <n>/images/      les images des leçons, réduites (1600 px au plus, JPEG 0,85, comme js/images.js)
@@ -40,10 +46,15 @@ func lire(n: int) -> Dictionary:
 	var images := {}
 	for cle in lu.get("images", {}):
 		images[int(cle)] = str(lu["images"][cle])
-	return {"nom": str(lu.get("nom", "")), "type": str(lu.get("type", "")), "langue_de": str(lu.get("langue_de", "")),
+	var type := str(lu.get("type", ""))
+	var exercice := PartieCartes.EXERCICE_QUESTIONS
+	if PartieCartes.EXERCICES.has(type):
+		exercice = type
+		type = "revision"
+	return {"nom": str(lu.get("nom", "")), "type": type, "langue_de": str(lu.get("langue_de", "")),
 			"langue_vers": str(lu.get("langue_vers", "")), "texte": str(lu.get("texte", "")), "images": images,
 			"date": str(lu.get("date", "")), "origine": str(lu.get("origine", "parents")),
-			"dire_langue_de": lu.get("dire_langue_de", true) != false}
+			"dire_langue_de": lu.get("dire_langue_de", true) != false, "exercice": exercice}
 
 
 ## Enregistre la liste de la maison `n` (après vérification par l'appelant), puis efface les
@@ -52,7 +63,8 @@ func ecrire(n: int, liste: Dictionary) -> bool:
 	var images := {}
 	for cle in liste.get("images", {}):
 		images[str(cle)] = liste["images"][cle]
-	var donnees := {"nom": liste["nom"], "type": liste["type"], "langue_de": liste.get("langue_de", ""),
+	var type: String = PartieCartes.exercice_choisi(liste) if liste["type"] == "revision" else liste["type"]
+	var donnees := {"nom": liste["nom"], "type": type, "langue_de": liste.get("langue_de", ""),
 			"langue_vers": liste.get("langue_vers", ""), "texte": liste["texte"], "images": images,
 			"date": liste.get("date", Time.get_datetime_string_from_system(false, true)),
 			"origine": liste.get("origine", "parents"), "dire_langue_de": liste.get("dire_langue_de", true) != false}

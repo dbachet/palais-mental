@@ -4,20 +4,17 @@ extends CanvasLayer
 ## jouer ») : un petit panneau à gros boutons : « Apprendre », « Interrogation » (les noms de l'app
 ## web ; d'abord « Découvrir » et « Se rappeler », retour de Damien sur l'iPad), « M'interroger sur
 ## ceux-là » s'il y a des éléments à revoir (seulement ceux-là, sans changement de niveau d'une
-## révision), « Le coffre » (grisé avec une phrase courte si aucun jeu ne se joue avec
-## cette liste, par exemple une liste de mots), « Pas maintenant ».
+## révision), « Pas maintenant ». (Le coffre de l'étape 5 est retiré : les QCM et le relier sont devenus
+## des types de listes, joués en Interrogation.)
 ## Le monde est figé pendant le choix (c'est la scène principale qui s'en charge).
 
-## Le mode choisi (« decouvrir », « rappel », « rappel_revoir », « coffre »), ou "".
+## Le mode choisi (« decouvrir », « rappel », « rappel_revoir »), ou "".
 signal choisi(mode: String)
 
 var maison := 0
 var bouton_decouvrir: Button
 var bouton_rappel: Button
 var bouton_revoir: Button
-var bouton_coffre: Button
-## Sous « Le coffre » grisé : pourquoi.
-var raison_coffre: Label
 var bouton_annuler: Button
 
 var _titre: Label
@@ -38,8 +35,8 @@ func _ready() -> void:
 	cadre.set_anchors_preset(Control.PRESET_CENTER)
 	cadre.offset_left = -330
 	cadre.offset_right = 330
-	cadre.offset_top = -395
-	cadre.offset_bottom = 395
+	cadre.offset_top = -260
+	cadre.offset_bottom = 260
 	add_child(cadre)
 	var pile := VBoxContainer.new()
 	pile.add_theme_constant_override("separation", 12)
@@ -70,14 +67,6 @@ func _ready() -> void:
 		style.border_color = Color(1.0, 0.6, 0.25)
 		bouton_revoir.add_theme_stylebox_override(etat, style)
 	pile.add_child(bouton_revoir)
-	bouton_coffre = StyleJeu.bouton("Le coffre", 36, true, "star")
-	bouton_coffre.name = "Coffre"
-	bouton_coffre.custom_minimum_size.y = 96
-	bouton_coffre.pressed.connect(func() -> void: _choisir("coffre"))
-	pile.add_child(bouton_coffre)
-	raison_coffre = StyleJeu.texte("", 28, StyleJeu.TEXTE_DOUX)
-	raison_coffre.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pile.add_child(raison_coffre)
 	bouton_annuler = StyleJeu.bouton("Pas maintenant", 30)
 	bouton_annuler.name = "Annuler"
 	bouton_annuler.pressed.connect(func() -> void: _choisir(""))
@@ -88,15 +77,10 @@ func _ready() -> void:
 func ouvrir(n: int, nom_maison: String, l: Dictionary) -> void:
 	maison = n
 	_titre.text = nom_maison
-	_liste.text = "%s · %s · %s" % [l.get("nom", ""), Listes.NOMS_TYPES.get(l.get("type", ""), ""), Listes.nom_niveau(n)]
+	_liste.text = "%s · %s · %s" % [l.get("nom", ""), Listes.nom_type(l), Listes.nom_niveau(n)]
 	var a_revoir := Listes.a_revoir(n).size()
 	bouton_revoir.visible = a_revoir > 0
 	bouton_revoir.text = "M'interroger sur ceux-là (%d à revoir)" % a_revoir
-	var raison_qcm := PartieCartes.raison_pas_jouable(l, PartieCartes.QCM)
-	var raison_paires := PartieCartes.raison_pas_jouable(l, PartieCartes.PAIRES)
-	bouton_coffre.disabled = raison_qcm != "" and raison_paires != ""
-	raison_coffre.text = raison_paires if bouton_coffre.disabled else ""
-	raison_coffre.visible = bouton_coffre.disabled
 	visible = true
 
 

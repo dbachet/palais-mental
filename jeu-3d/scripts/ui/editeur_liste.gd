@@ -9,13 +9,23 @@ extends PanelContainer
 ## fenêtre elle-même.
 ## - En haut : le titre, puis « Annuler » et « Enregistrer », gros (Enregistrer reste grisé tant
 ##   qu'il y a une erreur).
-## - À gauche (60 %) : le type (Mots, Langue avec ⇄, Révision), le nom, puis la grande zone de texte
+## - À gauche (60 %) : le type (Mots, Langue avec ⇄, Questions, QCM, Relier les réponses, QCM + relier),
+##   le nom, puis la grande zone de texte
 ##   sur toute la hauteur qui reste (ZoneTexte : défilement au doigt, barre large).
 ## - À droite (40 %), séparée par une marge de 32 px : l'aperçu (blocs de révision avec « Image » par
 ##   leçon, ou les mots reconnus), les erreurs avec les messages de l'app web, « Ajouter un bloc
 ##   image », « Copier la consigne pour IA » et « Supprimer la liste », dans leur propre zone qui défile.
 ## - Quand le clavier de l'iPad s'ouvre, le bas de l'écran est réservé à sa hauteur : la zone de
 ##   texte rapetisse et la ligne du curseur reste visible.
+##
+## Types de listes (demande de Damien, déc. 2026 : « c'est au moment d'avoir la leçon qu'il faut décider
+## le type qui convient le mieux pour le contenu », puis « Questions, QCM, Relier les réponses, ou QCM +
+## relier sont des types comme mots ou langue ») : six gros boutons sur deux rangées, Mots, Langue,
+## Questions (je savais / à revoir), QCM, Relier les réponses, QCM + relier. Les quatre derniers ont le
+## texte des listes « révision » de l'app web (questions, leçons, images) ; ils ne changent que la façon
+## d'interroger. Un type qui ne va pas avec le texte saisi est grisé, avec la raison dessous (les règles
+## de playable(), PartieCartes.raison_exercice()) ; une liste corrigée qui ne va plus avec son type ne
+## s'enregistre pas (Listes.verifier_liste()).
 ##
 ## Images : avec le plugin iOS « SelecteurPhotos » (plugins_ios/), « Image » ouvre la photothèque de
 ## l'iPad. Sans lui (ordinateur, tests, plugin pas compilé), on garde le dossier « images_a_importer »
@@ -34,7 +44,10 @@ const ETIQUETTES := {
 	"revision": "Questions et leçons, séparées par une ligne vide",
 }
 ## [type, texte du bouton, icône].
-const TYPES := [["mots", "Mots", "crayon"], ["langue", "Langue", "globe"], ["revision", "Révision", "livre"]]
+## [clé du bouton, texte, icône] : « questions », « qcm », « paires », « mixte » sont des listes de type
+## interne "revision" avec cet exercice (PartieCartes.EXERCICES).
+const TYPES := [["mots", "Mots", "crayon"], ["langue", "Langue", "globe"], ["questions", "Questions (je savais / à revoir)", "livre"],
+		["qcm", "QCM", "question"], ["paires", "Relier les réponses", "echanger"], ["mixte", "QCM + relier", "loupe"]]
 const TAILLE_VIGNETTE := 150
 ## Nombre de mots montrés dans l'aperçu d'une liste de mots ou de langue.
 const APERCU_MAX := 60
@@ -49,6 +62,8 @@ var langue_de := "fr"
 var langue_vers := "en"
 ## Liste de langue : la voix dit aussi le mot montré dans sa langue (FormatLangue.dire_langue_de()).
 var dire_langue_de := true
+## Liste de questions (type "revision") : son type affiché, la façon d'interroger (PartieCartes.EXERCICES).
+var exercice := PartieCartes.EXERCICE_QUESTIONS
 ## Images de la liste en cours d'édition : { n: chemin } (enAttente de js/revision.js).
 var images := {}
 var existe := false
@@ -68,6 +83,8 @@ var choix_vers: OptionButton
 ## « Dire aussi le mot en <langue montrée> » (retour iPad : couper le français en français > anglais).
 var case_dire_de: CheckBox
 var etiquette_zone: Label
+## Sous les types : ce que fait l'enfant avec le type choisi, et pourquoi un type est grisé.
+var raisons_type: Label
 var zone: ZoneTexte
 var colonne_droite: VBoxContainer
 var defile_droite: ScrollContainer
@@ -166,18 +183,23 @@ func _colonne_gauche() -> Control:
 	haut_gauche.name = "HautGauche"
 	haut_gauche.add_theme_constant_override("separation", 10)
 	gauche.add_child(haut_gauche)
-	var rangee := HBoxContainer.new()
-	rangee.add_theme_constant_override("separation", 10)
+	var grille := GridContainer.new()
+	grille.name = "Types"
+	grille.columns = 3
+	grille.add_theme_constant_override("h_separation", 10)
+	grille.add_theme_constant_override("v_separation", 8)
 	for t: Array in TYPES:
-		var b := StyleParents.bouton(t[1])
+		var b := StyleParents.bouton(t[1], StyleParents.TAILLE - 3)
+		b.name = "Type_" + t[0]
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(0, 60)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.custom_minimum_size = Vector2(0, 58)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		Icones.poser(b, t[2], 32)
+		Icones.poser(b, t[2], 30)
 		b.pressed.connect(choisir_type.bind(t[0]))
 		boutons_type[t[0]] = b
-		rangee.add_child(b)
-	haut_gauche.add_child(rangee)
+		grille.add_child(b)
+	haut_gauche.add_child(grille)
 
 	champ_nom = StyleParents.champ("Nom de la liste")
 	champ_nom.text_changed.connect(func(_t: String) -> void: verifier())
@@ -234,6 +256,10 @@ func _colonne_droite() -> Control:
 	colonne_droite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	colonne_droite.size_flags_stretch_ratio = 2.0
 	colonne_droite.add_theme_constant_override("separation", 8)
+	# En haut à droite, face aux types : ce que fait l'enfant avec le type choisi, et les grisés.
+	raisons_type = StyleParents.texte("", StyleParents.TAILLE - 6, Color(StyleParents.COULEUR_TEXTE, 0.8))
+	raisons_type.name = "RaisonsType"
+	colonne_droite.add_child(raisons_type)
 	apercu_entete = StyleParents.texte("", StyleParents.TAILLE)
 	colonne_droite.add_child(apercu_entete)
 	etiquette_message = StyleParents.texte("", StyleParents.TAILLE - 4, StyleParents.COULEUR_SUCCES)
@@ -282,6 +308,35 @@ func _colonne_droite() -> Control:
 	bouton_supprimer.pressed.connect(supprimer)
 	contenu.add_child(bouton_supprimer)
 	return colonne_droite
+
+
+## La clé du bouton du type de la liste en cours (« mots », « langue », « questions », « qcm »…).
+func type_affiche() -> String:
+	return exercice if type == "revision" else type
+
+
+## Grise les types à questions qui ne vont pas avec le texte saisi (rien n'est grisé tant que la zone
+## est vide), et dit pourquoi ; dit aussi ce que fait l'enfant avec le type choisi.
+func _maj_types() -> void:
+	var l := {"type": "revision", "items": FormatRevision.analyser(zone.text)["items"]}
+	var vide := TexteJS.trim(zone.text).is_empty()
+	var raisons := PackedStringArray()
+	for t: Array in TYPES:
+		var b: Button = boutons_type[t[0]]
+		b.set_pressed_no_signal(t[0] == type_affiche())
+		if not PartieCartes.EXERCICES.has(t[0]):
+			continue
+		var raison := "" if vide else PartieCartes.raison_exercice(l, t[0])
+		b.disabled = raison != ""
+		if raison != "":
+			raisons.append("%s : %s" % [PartieCartes.NOMS_EXERCICES[t[0]], raison.left(1).to_lower() + raison.substr(1)])
+	var lignes := PackedStringArray()
+	if type == "revision":
+		lignes.append(PartieCartes.DESCRIPTIONS_EXERCICES.get(exercice, ""))
+	if not raisons.is_empty():
+		lignes.append("Grisé : " + " ; ".join(raisons) + ".")
+	raisons_type.text = "\n".join(lignes)
+	raisons_type.visible = not lignes.is_empty()
 
 
 func _choix_langue() -> OptionButton:
@@ -350,6 +405,7 @@ func ouvrir(n: int) -> void:
 		langue_de = liste["langue_de"] if liste["langue_de"] != "" else "fr"
 		langue_vers = liste["langue_vers"] if liste["langue_vers"] != "" else "en"
 		dire_langue_de = FormatLangue.dire_langue_de(liste)
+		exercice = PartieCartes.exercice_choisi(liste)
 	else:
 		type = "mots"
 		champ_nom.text = ""
@@ -358,6 +414,7 @@ func ouvrir(n: int) -> void:
 		langue_de = "fr"
 		langue_vers = "en"
 		dire_langue_de = true
+		exercice = PartieCartes.EXERCICE_QUESTIONS
 	zone.scroll_vertical = 0
 	zone.set_caret_line(0)
 	zone.set_caret_column(0)
@@ -368,15 +425,24 @@ func ouvrir(n: int) -> void:
 	visible = true
 
 
-## setNewListType() : le type change ce qu'on montre (le texte saisi est gardé).
-func choisir_type(nouveau: String) -> void:
-	type = nouveau
+## setNewListType() : le type change ce qu'on montre (le texte saisi est gardé). Un type grisé est
+## refusé (faux).
+func choisir_type(nouveau: String) -> bool:
+	if nouveau == "revision":
+		nouveau = PartieCartes.EXERCICE_QUESTIONS
+	if not boutons_type.has(nouveau) or (boutons_type[nouveau] as Button).disabled:
+		_afficher_type()
+		return false
+	if PartieCartes.EXERCICES.has(nouveau):
+		type = "revision"
+		exercice = nouveau
+	else:
+		type = nouveau
 	_afficher_type()
+	return true
 
 
 func _afficher_type() -> void:
-	for t in boutons_type:
-		boutons_type[t].button_pressed = t == type
 	rangee_langues.visible = type == "langue"
 	case_dire_de.visible = type == "langue"
 	case_dire_de.text = "Dire aussi le mot en %s" % (Reglages.LANGUES.get(langue_de, Reglages.LANGUES["fr"]) as Dictionary)["nom"]
@@ -438,7 +504,8 @@ func _process(_delta: float) -> void:
 func liste_saisie() -> Dictionary:
 	return {"nom": champ_nom.text, "type": type, "langue_de": langue_de if type == "langue" else "",
 			"langue_vers": langue_vers if type == "langue" else "", "texte": zone.text, "images": images,
-			"dire_langue_de": dire_langue_de or type != "langue"}
+			"dire_langue_de": dire_langue_de or type != "langue",
+			"exercice": exercice if type == "revision" else PartieCartes.EXERCICE_QUESTIONS}
 
 
 ## Recalcule les erreurs et l'aperçu ; « Enregistrer » n'est possible que sans erreur.
@@ -453,6 +520,7 @@ func verifier() -> void:
 		visibles.append(e)
 	_afficher_erreurs(visibles)
 	bouton_enregistrer.disabled = not erreurs.is_empty()
+	_maj_types()
 	_remplir_apercu()
 
 

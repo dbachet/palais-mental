@@ -118,9 +118,9 @@ const PIECES_MAX := 2
 ## 20 min au plus). Depuis le 2 déc. 2026 (décision de Damien) : 15 minutes offertes chaque jour,
 ## +5 minutes par séance de révision terminée, 45 minutes par jour au plus, offertes comprises.
 ## Plus aucun achat de minutes contre des étoiles. Jouer dans Ma maison (se promener, décorer) le
-## consomme ; apprendre, s'interroger, le coffre et l'atelier jamais.
+## consomme ; apprendre, s'interroger et l'atelier jamais.
 ## Une « séance » (TempsJeu.gagner_seance()) : une pièce terminée en Apprendre (tout vu) ou en
-## Interrogation (écran de fin), ou une partie du coffre terminée (QCM ou paires, écran de fin).
+## Interrogation (écran de fin, quel que soit le type de la liste : questions, QCM, relier).
 
 ## Minutes offertes au début de chaque jour.
 const TEMPS_JEU_OFFERT_MINUTES := 15

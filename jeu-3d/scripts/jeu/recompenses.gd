@@ -1,6 +1,6 @@
 class_name Recompenses
 extends RefCounted
-## Les récompenses de « Interrogation » et du coffre (étape 5 ; PLAN §3, « Récompenses ») :
+## Les récompenses de « Interrogation » (étape 5 ; PLAN §3, « Récompenses ») :
 ## - un niveau gagné offre un meuble du Furniture Kit (gagnerMeubleNiveau() de js/app.js : un
 ##   qu'elle n'a pas encore si possible), rangé dans le sac des meubles pour meubler sa maison
 ##   (jeu libre, étape 7) ;

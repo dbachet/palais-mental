@@ -4,7 +4,7 @@ extends Control
 ##
 ## - Dessiné par code (cercle, flèche vers le haut, petit sol, le mot « Sauter ») : aucune image.
 ## - Visible seulement quand la joueuse peut bouger : caché quand le monde est figé (carte, choix
-##   de la porte, atelier, décoration, coffre, espace parents…) ou quand le joystick est caché.
+##   de la porte, atelier, décoration, QCM, espace parents…) ou quand le joystick est caché.
 ## - Il lit lui-même les touchers (_input) et consomme ceux qui tombent dans son cercle : ce doigt
 ##   ne fait ni tourner la caméra (moitié droite), ni choisir un objet (principal._unhandled_input).
 ##   Un doigt posé ailleurs n'est jamais pris. Le contrôle laisse passer la souris (IGNORE).

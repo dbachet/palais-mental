@@ -21,6 +21,14 @@ extends Node3D
 ## Mots et langue : chaque réponse est notée (essais, réussites : « à revoir » sous 80 %), chaque mot
 ## juste rapporte starsPerWord(), et un paquet sans faute (5 mots au moins) le bonus et un coffre rare.
 ##
+## Types de listes (PLAN, Journal, « Types de listes : Questions, QCM, Relier ») : une liste « QCM »,
+## « Relier les réponses » ou « QCM + relier » (PartieCartes.exercice_de()) pose ses questions avec
+## EcranExercice au lieu de « Je savais / À revoir » : QCM, un objet = une carte ;
+## relier, une manche de 3 à 5 questions pas encore faites du paquet (manche_relier()) ; mixte, en
+## alternance (un QCM, puis une manche de relier tant qu'il reste 3 questions). Juste = 1 point, faux
+## = 0 ; la boîte monte au plus à « ça vient » (BOITE_MAX_QCM). Les leçons gardent leur carte
+## (indice, « Voir le cours », 0 / ½ / 1). Le niveau suit la même règle (80 % des points).
+##
 ## Budget (PLAN §7) : les objets en un maillage, tous les points en un MultiMesh, tous les cercles
 ## en un autre.
 
@@ -77,6 +85,10 @@ var reponses := {}
 ## Mots et langue : bonus des paquets sans faute, et coffres rares ouverts pendant la session.
 var bonus_sans_faute := 0
 var coffres: Array = []
+## L'exercice de la session (PartieCartes.exercice_de() : « questions », « qcm », « paires », « mixte »)
+## et, en mixte, le dernier joué (« qcm » ou « paires »).
+var exercice := PartieCartes.EXERCICE_QUESTIONS
+var dernier_exercice := ""
 
 var _points: MultiMeshInstance3D
 var _cercles: MultiMeshInstance3D
@@ -98,6 +110,7 @@ static func creer(piece: Interieur, n: int, l: Dictionary, ids: Array = []) -> S
 	r.niveau_depart = Listes.niveau(n)
 	r.niveau_max = Listes.niveau_max(n)
 	r.alea.randomize()
+	r.exercice = PartieCartes.exercice_de(l)
 	r._preparer_paquets(ids)
 	r._lire_objets()
 	r._construire_reperes()
@@ -400,16 +413,104 @@ static func motif_de(mot: String, niveau: int, maximum: int, hasard: RandomNumbe
 	return m
 
 
+# --- Exercice choisi : QCM, relier ----------------------------------------------------------
+
+## Vrai si l'élément `i` est une question (pas une leçon).
+func est_question(i: int) -> bool:
+	return liste["items"][i].get("kind") != "lecon"
+
+
+## Comment se joue l'élément `i` : « carte » (la carte d'Interrogation : questions, leçons, mots),
+## « qcm » ou « paires ».
+func exercice_pour(i: int) -> String:
+	if type_liste() != "revision" or not est_question(i):
+		return "carte"
+	match exercice:
+		PartieCartes.QCM, PartieCartes.PAIRES:
+			return exercice
+		PartieCartes.EXERCICE_MIXTE:
+			if dernier_exercice == PartieCartes.QCM and questions_a_faire(i).size() >= Reglages.CARTES_MIN_PAIRES:
+				return PartieCartes.PAIRES
+			return PartieCartes.QCM
+	return "carte"
+
+
+## Les questions pas encore faites du paquet, en commençant par `i` puis dans l'ordre des cachettes.
+func questions_a_faire(i: int) -> Array:
+	var ordre: Array = paquets[paquet] if paquet < paquets.size() else []
+	var depart := maxi(0, ordre.find(i))
+	var r: Array = []
+	for k in ordre.size():
+		var j: int = ordre[(depart + k) % ordre.size()]
+		if not faits.has(j) and est_question(j):
+			r.append(j)
+	return r
+
+
+## La manche de relier ouverte depuis l'élément `i` : { ids (identifiants, `i` en premier), comptees
+## (ceux qui seront notés) }. Elle prend `i` et les questions suivantes pas encore faites, en manches
+## de tailles voisines (splitRounds() : 12 questions = 4 + 4 + 4, 5 au plus) ; s'il en reste moins
+## de 3, d'autres questions de la liste (déjà faites) complètent la manche sans être notées.
+func manche_relier(i: int) -> Dictionary:
+	var a_faire := questions_a_faire(i)
+	var taille := a_faire.size()
+	if taille > Reglages.PAIRES_PAR_MANCHE:
+		taille = ceili(taille / ceilf(taille / float(Reglages.PAIRES_PAR_MANCHE)))
+	var ids: Array = []
+	for j: int in a_faire.slice(0, taille):
+		ids.append(id_de(j))
+	var comptees := ids.duplicate()
+	var reponses_prises := {}
+	for id in ids:
+		reponses_prises[PartieCartes.cle_choix(str(liste["items"][indice_de(id)].get("a", "")))] = true
+	for c: Dictionary in PartieCartes.cartes_de(liste):
+		if ids.size() >= Reglages.CARTES_MIN_PAIRES:
+			break
+		var cle := PartieCartes.cle_choix(c["a"])
+		if not ids.has(int(c["id"])) and not reponses_prises.has(cle):
+			ids.append(int(c["id"]))
+			reponses_prises[cle] = true
+	for c: Dictionary in PartieCartes.cartes_de(liste):
+		if ids.size() >= Reglages.CARTES_MIN_PAIRES:
+			break
+		if not ids.has(int(c["id"])):
+			ids.append(int(c["id"]))
+	return {"ids": ids, "comptees": comptees}
+
+
+## L'indice (dans liste.items) de l'élément d'identifiant `id`, ou -1.
+func indice_de(id: int) -> int:
+	var elements: Array = liste.get("elements", [])
+	for k in elements.size():
+		if int(elements[k]["id"]) == id:
+			return k
+	return -1
+
+
+## Les réponses d'un QCM ou d'une manche de relier (`resultats` : identifiant -> juste du premier coup),
+## pour les éléments `comptees` : 1 point ou 0, boîte au plus à « ça vient ». Renvoie le nombre noté.
+func verdict_exercice(jeu: String, resultats: Dictionary, comptees: Array) -> int:
+	var n := 0
+	for id in comptees:
+		var i := indice_de(int(id))
+		if i < 0 or not resultats.has(int(id)):
+			continue
+		if not verdict(i, 1.0 if resultats[int(id)] else 0.0, {}, Reglages.BOITE_MAX_QCM).is_empty():
+			n += 1
+	dernier_exercice = jeu
+	return n
+
+
 # --- Verdict ------------------------------------------------------------------------------
 
 ## verdict() : `points` (1, 0,5 ou 0) pour l'élément `i` (révision : son auto-évaluation ; mots et
 ## langue : 1 si la dictée est juste, sinon 0, avec `reponse` = { saisie, attendu, motif }). La boîte
 ## change (et, pour un mot, ses essais) et la sauvegarde est écrite tout de suite.
 ## Renvoie { boite, etoiles (gagnées tout de suite) } ou {}.
-func verdict(i: int, pts: float, reponse: Dictionary = {}) -> Dictionary:
+func verdict(i: int, pts: float, reponse: Dictionary = {}, boite_max := Reglages.BOITE_MAITRISEE) -> Dictionary:
 	if faits.has(i) or finie:
 		return {}
-	var note := noter(numero, id_de(i), type_liste(), pts, niveau_depart, complet)
+	var note := noter(numero, id_de(i), type_liste(), pts, niveau_depart, complet, boite_max)
 	var boite: int = note["boite"]
 	var gain: int = note["etoiles"]
 	if note["ninja"]:
@@ -435,9 +536,10 @@ func verdict(i: int, pts: float, reponse: Dictionary = {}) -> Dictionary:
 ## (Ninja quand toute la liste y arrive), un mot note son essai, et un mot juste rapporte tout de suite
 ## starsPerWord() (1 étoile, plus le niveau de la liste). Tout est écrit tout de suite. Partagé avec
 ## l'enquête de l'école (lot 12), pour que les règles soient les mêmes partout.
+## `boite_max` : BOITE_MAX_QCM pour une réponse choisie (QCM, relier).
 ## Renvoie { boite, ninja (la liste vient de passer Ninja), etoiles (gagnées) }.
-static func noter(n: int, id: int, type: String, pts: float, niveau: int, entier := false) -> Dictionary:
-	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(n, id), pts)
+static func noter(n: int, id: int, type: String, pts: float, niveau: int, entier := false, boite_max := Reglages.BOITE_MAITRISEE) -> Dictionary:
+	var boite := ReglesRappel.boite_apres_verdict(Listes.boite(n, id), pts, boite_max)
 	var ninja := Listes.regler_boite(n, id, boite)
 	var gain := 0
 	if type != "revision":

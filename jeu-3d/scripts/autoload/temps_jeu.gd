@@ -3,7 +3,7 @@ extends Node
 ## (avant : celle de l'app web, TempsJeu de js/recompenses.js, avec des minutes achetées en étoiles) :
 ## - Reglages.TEMPS_JEU_OFFERT_MINUTES (15) offertes au début de chaque jour ;
 ## - +5 minutes par séance terminée (gagner_seance() : une pièce en Apprendre ou en Interrogation,
-##   une partie du coffre), jusqu'à Reglages.TEMPS_JEU_MAX_MINUTES (45) par jour, offertes comprises ;
+##   quel que soit le type de la liste), jusqu'à Reglages.TEMPS_JEU_MAX_MINUTES (45) par jour, offertes comprises ;
 ## - plus aucun achat de minutes contre des étoiles ;
 ## - le temps ne compte que pendant le jeu libre, app à l'écran, et pas après 60 s sans toucher
 ##   l'écran ; il est écrit toutes les 5 secondes (et en quittant le jeu libre) ;
@@ -11,7 +11,7 @@ extends Node
 ##
 ## Ce qui est du jeu libre, c'est la scène principale qui le dit (`condition`, un Callable qui
 ## renvoie vrai quand le temps doit tourner) : dans Ma maison, monde libre ou en train de décorer.
-## Jamais pendant la révision (Apprendre, Interrogation, le coffre), l'atelier, une pause, l'espace
+## Jamais pendant la révision (Apprendre, Interrogation), l'atelier, une pause, l'espace
 ## parents, ni quand l'app est en arrière-plan.
 ## Rangé dans la Sauvegarde (clé « temps_jeu » : { date, utilise (secondes), gagne (minutes) }).
 ##
@@ -114,8 +114,7 @@ func minutes_a_gagner() -> int:
 	return clampi(int(r["max"]) - minutes_du_jour(), 0, int(r["seance"]))
 
 
-## Une séance de révision vient de se terminer (une pièce en Apprendre ou en Interrogation, une
-## partie du coffre) : +5 minutes de jeu aujourd'hui (réglages de l'espace parents), jamais au-delà
+## Une séance de révision vient de se terminer (une pièce en Apprendre ou en Interrogation) : +5 minutes de jeu aujourd'hui (réglages de l'espace parents), jamais au-delà
 ## du maximum du jour (45 minutes au départ). Renvoie
 ## les minutes ajoutées (0 au plafond). L'écran de fin les affiche (« +5 min ») avec un son doux.
 func gagner_seance() -> int:

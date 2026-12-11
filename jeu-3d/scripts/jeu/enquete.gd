@@ -18,6 +18,11 @@ extends Node
 ##
 ## Rejouable : une autre histoire que la dernière (trois, chacune avec sa cachette), d'autres lieux
 ## (Sauvegarde.enquetes()["derniers_lieux"]), d'autres questions, une autre liste si on veut.
+## Types de listes (PartieCartes.exercice_de()) : une question d'une liste « QCM » se pose en une carte de
+## QCM ; d'une liste « Relier les réponses », en une petite manche de 3 à 5 paires (la question de
+## l'indice et d'autres questions de la liste, tirées au hasard) ; QCM + relier : en alternance (indices
+## 1 et 3 en QCM, 2 et 4 en relier). Juste du premier coup = 1 point ; les autres paires sont notées
+## aussi ; boîte au plus à « ça vient ». Une leçon garde la carte d'Interrogation.
 ## Une enquête en cours n'est pas sauvegardée : quitter le jeu la perd (les boîtes et les étoiles, elles,
 ## sont écrites à chaque réponse). Sortir, entrer ailleurs, « Plus tard » : l'indice attend, rien ne bloque.
 ##
@@ -28,6 +33,8 @@ extends Node
 signal etape_changee
 
 const FICHIER := "res://donnees/enquete.cfg"
+## Relier dans l'enquête : la question de l'indice et 3 autres (4 paires : une petite manche).
+const PAIRES_ENQUETE := 4
 ## Le numéro de l'école (comme une maison : son intérieur est donnees/maisons/maison_11.cfg).
 const NUMERO_ECOLE := 11
 const TEXTURE_ETOILE := preload("res://assets/kenney/particle-pack/star_06.png")
@@ -294,6 +301,58 @@ func motif_question() -> Dictionary:
 	return SeRappeler.motif_de(SeRappeler.mot_de(liste, question()), niveau, niveau_max, alea)
 
 
+## Comment se pose la question de l'indice en cours : « carte » (la carte d'Interrogation), « qcm »
+## ou « paires ».
+func exercice_question() -> String:
+	var i := question()
+	if i < 0 or str(liste.get("type", "")) != "revision" or liste["items"][i].get("kind") == "lecon":
+		return "carte"
+	match PartieCartes.exercice_de(liste):
+		PartieCartes.QCM, PartieCartes.PAIRES:
+			return PartieCartes.exercice_de(liste)
+		PartieCartes.EXERCICE_MIXTE:
+			return PartieCartes.QCM if etape % 2 == 0 else PartieCartes.PAIRES
+	return "carte"
+
+
+## Les cartes de l'exercice de l'indice en cours (identifiants) : la question seule pour un QCM ; pour
+## un relier, elle d'abord, puis d'autres questions de la liste aux réponses différentes, tirées au
+## hasard (PAIRES_ENQUETE paires au plus, 3 au moins).
+func ids_exercice(jeu: String) -> Array:
+	var id := int(liste["elements"][question()]["id"])
+	if jeu != PartieCartes.PAIRES:
+		return [id]
+	var ids: Array = [id]
+	var prises := {}
+	var autres: Array = []
+	for c: Dictionary in PartieCartes.cartes_de(liste):
+		if int(c["id"]) == id:
+			prises[PartieCartes.cle_choix(c["a"])] = true
+		else:
+			autres.append(c)
+	_melanger(autres)
+	for c: Dictionary in autres:
+		if ids.size() >= PAIRES_ENQUETE:
+			break
+		var cle := PartieCartes.cle_choix(c["a"])
+		if not prises.has(cle):
+			prises[cle] = true
+			ids.append(int(c["id"]))
+	for c: Dictionary in autres:
+		if ids.size() >= Reglages.CARTES_MIN_PAIRES:
+			break
+		if not ids.has(int(c["id"])):
+			ids.append(int(c["id"]))
+	return ids
+
+
+## Une autre paire du relier de l'indice : notée comme en Interrogation (sans étoile ni niveau).
+func noter_autre(id: int, juste: bool) -> void:
+	var note := SeRappeler.noter(maison, id, "revision", 1.0 if juste else 0.0, niveau, false, Reglages.BOITE_MAX_QCM)
+	if note["ninja"]:
+		devenue_ninja = true
+
+
 ## La question de l'indice en cours s'ouvre (la scène principale ouvre la carte).
 func ouvrir_question() -> bool:
 	if etat != "en_cours" or a_noisette():
@@ -310,12 +369,12 @@ func fermer_question() -> void:
 ## La réponse à la question ouverte (`points` : 1, 0,5 ou 0 ; `reponse` : la dictée, pour mémoire) : les
 ## mêmes règles qu'en Interrogation (SeRappeler.noter()), puis l'indice se montre et le suivant s'allume.
 ## Renvoie { juste, etoiles, icone, phrase } ({} si aucune question n'était ouverte).
-func repondre(points: float, _reponse := {}) -> Dictionary:
+func repondre(points: float, _reponse := {}, boite_max := Reglages.BOITE_MAITRISEE) -> Dictionary:
 	if etat != "en_cours" or question_ouverte < 0 or question_ouverte != etape:
 		return {}
 	var i := question()
 	var id := int(liste["elements"][i]["id"])
-	var note := SeRappeler.noter(maison, id, str(liste.get("type", "")), points, niveau)
+	var note := SeRappeler.noter(maison, id, str(liste.get("type", "")), points, niveau, false, boite_max)
 	etoiles += int(note["etoiles"])
 	if note["ninja"]:
 		devenue_ninja = true

@@ -5,7 +5,7 @@ extends Node
 ##
 ## C'est elle qui choisit : le bouton « Nuit » (« Jour » la nuit), en haut à droite dehors, fait venir
 ## la nuit ou le matin en DUREE s, par un crépuscule rose et doux. Rien ne change dans les maisons :
-## Apprendre, Interrogation, le coffre et Ma maison marchent pareil le jour et la nuit. Le choix est
+## Apprendre, Interrogation et Ma maison marchent pareil le jour et la nuit. Le choix est
 ## gardé dans les réglages de la sauvegarde (« nuit », sans changer de schéma) : elle retrouve la nuit
 ## si elle a quitté le jeu la nuit.
 ##

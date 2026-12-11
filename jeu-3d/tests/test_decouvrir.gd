@@ -100,8 +100,8 @@ func test_partie_decouvrir_maison_1() -> void:
 	principal.bouton_action.pressed.emit()
 	var choix: ChoixPorte = principal.choix_porte
 	verifier(choix.est_ouvert() and get_tree().paused, "le choix s'ouvre, monde figé")
-	verifier(not choix.bouton_decouvrir.disabled and not choix.bouton_rappel.disabled and not choix.bouton_coffre.disabled,
-			"les trois façons de jouer sont ouvertes")
+	verifier(not choix.bouton_decouvrir.disabled and not choix.bouton_rappel.disabled,
+			"Apprendre et Interrogation sont ouverts")
 	verifier(not choix.bouton_revoir.visible, "rien à revoir : pas de « M'interroger sur ceux-là »")
 	choix.bouton_decouvrir.pressed.emit()
 	await _attendre(3)

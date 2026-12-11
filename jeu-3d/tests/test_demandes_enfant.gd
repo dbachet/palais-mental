@@ -1,7 +1,7 @@
 extends "res://tests/cas_de_test.gd"
 ## Décisions du 2 déc. 2026 (« Tout gratuit, temps par séance, petites demandes de l'enfant ») :
 ## tout est gratuit (atelier, Décorer), +5 min de jeu par séance terminée (Apprendre,
-## Interrogation, partie du coffre ; 45 min au plus ; aucun temps compté pendant la révision),
+## Interrogation ; 45 min au plus ; aucun temps compté pendant la révision),
 ## bancs et transats du village, bonbonnières, course plus rapide.
 ## La Sauvegarde est redirigée vers user://tests_demandes_enfant/… ; l'horloge de TempsJeu est
 ## fixée par le test.
@@ -171,37 +171,6 @@ func test_seance_interrogation_donne_cinq_minutes() -> void:
 	verifier(r.finie, "Interrogation finie")
 	verifier(TempsJeu.restant() == 1200.0, "Interrogation finie : 20 minutes (%.0f)" % TempsJeu.restant())
 	await _verifier_annonce(principal.carte_rappel, "Interrogation")
-	principal.free()
-	_remettre()
-
-
-func test_partie_du_coffre_donne_cinq_minutes_une_fois() -> void:
-	_rediriger()
-	var principal: Node = await _principal()
-	await principal.entrer(1, "coffre")
-	principal.ouvrir_coffre()
-	var jeu: JeuCoffre = principal.jeu_coffre
-	jeu.delai = 0.0
-	jeu.commencer("qcm", 3)
-	var garde := 0
-	while jeu.ecran == "qcm" and garde < 30:
-		garde += 1
-		jeu.bulles[jeu.partie.indice_bonne()].pressed.emit()
-	verifier(jeu.ecran == "resultats", "partie de QCM finie")
-	verifier(TempsJeu.restant() == 1200.0 and jeu.minutes_gagnees == 5, "partie du coffre : +5 min")
-	await _verifier_annonce(jeu, "Coffre")
-	# Réafficher les mêmes résultats ne redonne rien.
-	jeu.afficher_resultats()
-	verifier(TempsJeu.restant() == 1200.0, "une partie ne compte qu'une fois")
-	# Au plafond : plus d'annonce.
-	Sauvegarde.garder_temps_jeu({"date": JOUR, "utilise": 0.0, "gagne": 30})
-	jeu.commencer("qcm", 4)
-	garde = 0
-	while jeu.ecran == "qcm" and garde < 30:
-		garde += 1
-		jeu.bulles[jeu.partie.indice_bonne()].pressed.emit()
-	verifier(TempsJeu.minutes_du_jour() == 45 and jeu.find_child("MinutesGagnees", true, false) == null,
-			"au plafond de 45 min : rien de plus, pas d'annonce")
 	principal.free()
 	_remettre()
 

@@ -3,7 +3,7 @@ extends "res://tests/cas_de_test.gd"
 ## 1. « Couper le son dans la langue de départ » : chaque liste de langue a le réglage « Dire aussi
 ##    le mot en <langue montrée> » (case de l'éditeur, vrai par défaut, gardé dans liste.json sans
 ##    rien casser des anciennes listes) ; décoché, la voix ne dit plus le mot montré (Apprendre,
-##    Interrogation, coffre) mais dit toujours la traduction, et le texte reste affiché.
+##    Interrogation) mais dit toujours la traduction, et le texte reste affiché.
 ## 2. « Sur une chaise face au mur, en se levant, elle traverse le mur » : une chaise posée face à
 ##    chaque mur de Ma maison ; s'asseoir puis se lever (bouton, joystick, « Sauter ») : elle reste
 ##    dans la pièce, au sol, sans toucher de collision. Même chose pour le lit.
@@ -178,22 +178,6 @@ func test_voix_sans_la_langue_de_depart() -> void:
 	rappel.ouvrir_rappel(l2, 1, "sur le lit", 0, motif)
 	verifier(Voix.journal == [{"texte": it["de"], "langue": "en-GB"}] and rappel.bouton_ecouter.visible, "par défaut : le mot de départ est dit")
 	rappel.fermer()
-	# Le coffre (QCM) : la question n'est pas lue si la langue de départ est coupée.
-	l = _regler_dire_langue_de(3, false)
-	var jeu: JeuCoffre = principal.jeu_coffre
-	jeu.ouvrir(3, l)
-	jeu.commencer("qcm", 4)
-	verifier(jeu.ecran == "qcm" and not jeu.bouton_ecouter.visible, "QCM : pas de « Écouter » pour la question")
-	Voix.journal.clear()
-	jeu.ecouter()
-	verifier(Voix.journal.is_empty(), "QCM : la question n'est pas dite")
-	jeu.fermer()
-	jeu.ouvrir(3, _regler_dire_langue_de(3, true))
-	jeu.commencer("qcm", 4)
-	verifier(jeu.bouton_ecouter.visible, "QCM par défaut : « Écouter »")
-	jeu.ecouter()
-	verifier(Voix.journal.back()["langue"] == "en-GB", "QCM par défaut : la question est dite en anglais")
-	jeu.fermer()
 	principal.free()
 	_remettre()
 

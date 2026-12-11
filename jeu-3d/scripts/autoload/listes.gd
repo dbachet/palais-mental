@@ -22,7 +22,7 @@ signal progression_changee(maison: int)
 const DOSSIER_EXEMPLES := "res://donnees/listes_exemple/"
 const ORIGINE_EXEMPLE := "exemple"
 const ORIGINE_PARENTS := "parents"
-const NOMS_TYPES := {"revision": "révision", "mots": "mots", "langue": "langue"}
+const NOMS_TYPES := {"revision": "questions", "mots": "mots", "langue": "langue"}
 ## Dossier où les parents déposent des images depuis l'app Fichiers de l'iPad
 ## (Sur l'iPad > Palais mental > images_a_importer) : Godot 4.7 n'a pas de sélecteur de
 ## fichiers natif sur iOS.
@@ -116,7 +116,7 @@ func etat_maisons() -> Array:
 			etats.append({"maison": n, "nom": "", "type": "", "nombre": 0, "date": "", "origine": ""})
 		else:
 			etats.append({"maison": n, "nom": l["nom"], "type": l["type"], "nombre": l["items"].size(), "date": l["date"],
-					"origine": l["origine"]})
+					"origine": l["origine"], "nom_type": nom_type(l)})
 	return etats
 
 
@@ -226,8 +226,26 @@ static func verifier_liste(liste: Dictionary) -> Array:
 	if not NOMS_TYPES.has(liste.get("type", "")):
 		erreurs.append("Choisis le type de la liste")
 		return erreurs
-	erreurs.append_array(StockageListes.analyser_liste(liste, str(liste.get("texte", "")), liste.get("images", {}))["errors"])
+	var lu := StockageListes.analyser_liste(liste, str(liste.get("texte", "")), liste.get("images", {}))
+	erreurs.append_array(lu["errors"])
+	# Types QCM, Relier, QCM + relier : refusés s'ils ne se jouent pas avec ce texte (playable()).
+	var exercice := str(liste.get("exercice", PartieCartes.EXERCICE_QUESTIONS))
+	if liste["type"] == "revision" and lu["errors"].is_empty():
+		if not PartieCartes.EXERCICES.has(exercice):
+			erreurs.append("Choisis le type de la liste")
+		else:
+			var raison := PartieCartes.raison_exercice({"type": "revision", "items": lu["items"]}, exercice)
+			if raison != "":
+				erreurs.append("Le type « %s » ne va pas avec ce texte : %s" % [PartieCartes.NOMS_EXERCICES[exercice], raison.left(1).to_lower() + raison.substr(1)])
 	return erreurs
+
+
+## Le nom du type d'une liste, pour les parents et l'enfant : « mots », « langue », « questions »,
+## « QCM », « relier », « QCM + relier ».
+static func nom_type(l: Dictionary) -> String:
+	if str(l.get("type", "")) == "revision":
+		return PartieCartes.NOMS_COURTS[PartieCartes.exercice_choisi(l)]
+	return NOMS_TYPES.get(str(l.get("type", "")), "")
 
 
 ## Enregistre la liste de la maison `n` si elle n'a pas d'erreur. Renvoie les erreurs (vide : enregistrée).

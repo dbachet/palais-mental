@@ -35,10 +35,7 @@ extends SceneTree
 ##   carte=question|lecon|<k>            ouvre la carte de rappel (première question, leçon, ou cachette k)
 ##   revele=1                            révèle la carte de rappel ouverte
 ##   resultats=1                         répond à toutes les cartes (« Je savais », une « À revoir ») : écran de fin
-##   coffre=1                            entre dans la maison 1 en mode « Le coffre » et ouvre le coffre
-##   jeu=qcm|paires                      commence ce jeu dans le coffre (graine fixe)
-##   coups=1                             QCM : une mauvaise bulle touchée ; Paires : une paire trouvée et une tuile choisie
-##   coups=fin                           QCM : toutes les bonnes bulles, jusqu'à l'écran de fin (« +5 min de jeu »)
+##   coups=1                             (capture_exercices.gd) QCM : une mauvaise bulle ; relier : une paire et une erreur
 ##   etoiles=40                          donne 40 étoiles (étape 6 : l'atelier)
 ##   tenue=exploratrice                  la joueuse porte (et garde) cette tenue complète du catalogue
 ##   accessoires=noeud,sac               …avec ces accessoires (gardés aussi)
@@ -140,7 +137,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"pos": "", "rot": "", "entrer": "", "cachettes": "0", "parents": "",
 		"decouvrir": "", "demo_tableaux": "0", "vus": "0", "regarder": "", "anim": "", "zoom": "0", "tableau": "",
 		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
-		"resultats": "0", "coffre": "", "jeu": "", "coups": "0",
+		"resultats": "0", "coups": "0",
 		"niveau": "", "saisie": "", "valider": "0",
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
@@ -214,9 +211,6 @@ func _capturer() -> void:
 	if _options["rappel"] != "":
 		await principal.entrer(int(_options["rappel"]), "rappel")
 		await _rappel(principal)
-	if _options["coffre"] != "":
-		await principal.entrer(int(_options["coffre"]), "coffre")
-		await _coffre(principal)
 	if _options["entrer"] != "":
 		await principal.entrer(int(_options["entrer"]))
 	if _options["piscine"] != "":
@@ -1067,26 +1061,3 @@ func _rappel(principal: Node) -> void:
 	await process_frame
 
 
-## Les options du coffre : le choix du jeu, un QCM ou des paires.
-func _coffre(principal: Node) -> void:
-	principal.ouvrir_coffre()
-	var jeu = principal.jeu_coffre
-	jeu.delai = 0.0
-	if _options["jeu"] == "":
-		return
-	jeu.commencer(str(_options["jeu"]), 7)
-	if _options["coups"] == "fin" and _options["jeu"] == "qcm":
-		var garde := 0
-		while jeu.ecran == "qcm" and garde < 40:
-			garde += 1
-			jeu.choisir(jeu.partie.indice_bonne())
-			jeu.suivant()
-	if _options["coups"] == "1":
-		if _options["jeu"] == "qcm":
-			jeu.choisir((jeu.partie.indice_bonne() + 1) % 4)
-		else:
-			var ids: Array = jeu.partie.ids_manche()
-			jeu.toucher("q", int(ids[0]))
-			jeu.toucher("r", int(ids[0]))
-			jeu.toucher("q", int(ids[1]))
-	await process_frame

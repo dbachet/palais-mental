@@ -1,7 +1,8 @@
 class_name PartieCartes
 extends RefCounted
-## Les jeux du coffre (étape 5) : QCM et paires, portés de js/jeux-cartes.js (branche
-## `monde-virtuel`), sans interface (l'écran est scripts/ui/jeu_coffre.gd) :
+## QCM et paires (relier), portés de js/jeux-cartes.js (branche `monde-virtuel`), sans interface
+## (l'écran est scripts/ui/ecran_exercice.gd). D'abord les jeux du coffre (étape 5, coffre retiré en
+## déc. 2026) ; aujourd'hui les règles des types de listes « QCM », « Relier », « QCM + relier » :
 ## - cartes : les questions d'une liste de révision (pas les leçons) ; pour une liste de langue,
 ##   une carte par mot (mot montré -> traduction), sans boîte : un échauffement qui rapporte des
 ##   étoiles sans toucher à la progression (cardsOf()) ; rien pour une liste de mots ;
@@ -18,9 +19,36 @@ extends RefCounted
 ## - fin : sans faute sur 5 cartes ou plus, 5 étoiles de bonus (finish()).
 ## Pas de chronomètre. Les étoiles et les boîtes passent par `magasin` (un objet qui a
 ## ajouter_etoiles(n) et regler_boite(id, boite) -> bool « la liste vient de devenir Ninja »).
+##
+## Types de listes (demande de Damien, déc. 2026) : une liste de questions et de leçons (la syntaxe
+## « révision » de l'app web, type interne "revision") a un des types « questions » (je savais / à
+## revoir), « qcm », « paires » (relier les réponses) ou « mixte » (QCM + relier), rangé dans la clé
+## `exercice` de la liste (type de liste.json). Un type n'est possible que si le texte s'y prête
+## (raison_exercice(), les règles de playable()) ; sinon l'Interrogation retombe sur « questions »
+## (exercice_de()). Dans l'Interrogation et l'enquête, une
+## partie se joue sur des cartes choisies (commencer_avec()) : pas de tirage, une seule manche, pas de
+## retour d'une carte ratée, et aucune étoile ni boîte ici (c'est SeRappeler qui note).
+## Les réponses se comparent avec leurs accents (cle_choix()) : « a » et « à », « ou » et « où » sont
+## deux réponses différentes (les homophones) ; l'app web les confond (normalizeAnswer()).
 
 const QCM := "qcm"
 const PAIRES := "paires"
+## Les exercices d'Interrogation d'une liste de révision (clé `exercice` de liste.json).
+const EXERCICE_QUESTIONS := "questions"
+const EXERCICE_MIXTE := "mixte"
+const EXERCICES := ["questions", "qcm", "paires", "mixte"]
+## Leurs noms dans l'éditeur de liste (espace parents).
+const NOMS_EXERCICES := {"questions": "Questions (je savais / à revoir)", "qcm": "QCM", "paires": "Relier les réponses",
+		"mixte": "QCM + relier"}
+## Leurs noms courts (choix devant la porte, espace parents).
+const NOMS_COURTS := {"questions": "questions", "qcm": "QCM", "paires": "relier", "mixte": "QCM + relier"}
+## Ce que l'enfant fait, pour les parents (sous le choix de l'éditeur).
+const DESCRIPTIONS_EXERCICES := {
+	"questions": "Elle répond dans sa tête, voit la réponse, puis dit « Je savais » ou « À revoir ».",
+	"qcm": "Chaque question : 4 réponses, elle touche la bonne. Les leçons restent en « Je savais / À revoir ».",
+	"paires": "Elle relie 3 à 5 questions à leurs réponses. Les leçons restent en « Je savais / À revoir ».",
+	"mixte": "Un QCM, puis des questions à relier, en alternance. Les leçons restent en « Je savais / À revoir ».",
+}
 
 var jeu := ""
 var langue := false
@@ -35,6 +63,8 @@ var total := 0
 var faites := 0
 ## Réussies du premier coup.
 var justes := 0
+## Interrogation et enquête (commencer_avec()) : une carte ratée ne revient pas.
+var sans_retour := false
 var etoiles := 0
 var bonus := 0
 var retours := {}
@@ -89,7 +119,7 @@ static func raison_pas_jouable(liste: Dictionary, nom_jeu: String) -> String:
 	if nom_jeu == QCM:
 		var differentes := {}
 		for c: Dictionary in cs:
-			differentes[normaliser_reponse(c["a"])] = true
+			differentes[cle_choix(c["a"])] = true
 		if differentes.size() < Reglages.REPONSES_MIN_QCM:
 			return "Il faut au moins %d réponses différentes" % Reglages.REPONSES_MIN_QCM
 		return ""
@@ -98,6 +128,35 @@ static func raison_pas_jouable(liste: Dictionary, nom_jeu: String) -> String:
 			return "Il faut au moins %d questions" % Reglages.CARTES_MIN_PAIRES
 		return ""
 	return "Jeu inconnu"
+
+
+## Pourquoi l'exercice `exercice` (EXERCICES) ne se joue pas en Interrogation avec cette liste, ou "".
+## « questions » se joue toujours ; les autres seulement avec une liste de révision qui s'y prête.
+static func raison_exercice(liste: Dictionary, exercice: String) -> String:
+	if exercice == EXERCICE_QUESTIONS:
+		return ""
+	if str(liste.get("type", "")) != "revision":
+		return "Seulement pour des questions"
+	match exercice:
+		QCM, PAIRES:
+			return raison_pas_jouable(liste, exercice)
+		EXERCICE_MIXTE:
+			var r := raison_pas_jouable(liste, QCM)
+			return r if r != "" else raison_pas_jouable(liste, PAIRES)
+	return "Exercice inconnu"
+
+
+## L'exercice choisi pour la liste (clé `exercice`), s'il est connu ; « questions » sinon.
+static func exercice_choisi(liste: Dictionary) -> String:
+	var e := str(liste.get("exercice", EXERCICE_QUESTIONS))
+	return e if EXERCICES.has(e) else EXERCICE_QUESTIONS
+
+
+## L'exercice de l'Interrogation de cette liste : celui choisi par les parents s'il se joue, sinon
+## « questions » (une liste corrigée qui ne s'y prête plus, une liste de mots ou de langue).
+static func exercice_de(liste: Dictionary) -> String:
+	var e := exercice_choisi(liste)
+	return e if raison_exercice(liste, e) == "" else EXERCICE_QUESTIONS
 
 
 # --- Textes comparables ---------------------------------------------------------------
@@ -137,6 +196,49 @@ static func normaliser_reponse(texte: String) -> String:
 	if que_chiffres:
 		sans = sans.replace(" ", "")
 	return sans
+
+
+## La clé d'une réponse à choisir (QCM, paires) : comme normaliser_reponse(), mais les accents
+## comptent (« a » / « à », « ou » / « où », « la » / « là » restent différentes).
+static func cle_choix(texte: String) -> String:
+	var s := TexteJS.normaliser_apostrophes(texte).to_lower().replace("œ", "oe").replace("æ", "ae")
+	var fin := s.length()
+	while fin > 0 and (s[fin - 1] in [".", "!", "?", ";", ":", ","] or TexteJS.est_espace(s.unicode_at(fin - 1))):
+		fin -= 1
+	s = TexteJS.trim(TexteJS.espaces_en_un(s.substr(0, fin)))
+	var que_chiffres := s != ""
+	for i in s.length():
+		if not (TexteJS.que_des_chiffres(s[i]) or TexteJS.est_espace(s.unicode_at(i))):
+			que_chiffres = false
+			break
+	if que_chiffres:
+		s = s.replace(" ", "")
+	return s
+
+
+## Vrai si deux réponses se ressemblent (homophones) : mêmes lettres sans accent, ou une lettre
+## de différence (« et » / « est », « son » / « sont », « ces » / « ses »).
+static func ressemble(a: String, b: String) -> bool:
+	var x := normaliser_reponse(a)
+	var y := normaliser_reponse(b)
+	if x == y:
+		return true
+	if absi(x.length() - y.length()) > 1 or x.length() > 12 or y.length() > 12:
+		return false
+	return _distance(x, y) <= 1
+
+
+## Distance d'édition (Levenshtein) de deux mots courts.
+static func _distance(x: String, y: String) -> int:
+	var avant: Array[int] = []
+	for j in y.length() + 1:
+		avant.append(j)
+	for i in x.length():
+		var ligne: Array[int] = [i + 1]
+		for j in y.length():
+			ligne.append(mini(mini(ligne[j] + 1, avant[j + 1] + 1), avant[j] + (0 if x[i] == y[j] else 1)))
+		avant = ligne
+	return avant[y.length()]
 
 
 static func est_nombre(texte: String) -> bool:
@@ -219,6 +321,59 @@ func commencer(liste: Dictionary, nom_jeu: String, le_magasin: Object, graine :=
 	return true
 
 
+## Une partie sur les cartes `ids` (identifiants des éléments), dans cet ordre : l'Interrogation (un
+## QCM par objet, une manche de relier) et l'enquête de l'école. Pas de tirage, une seule manche de
+## paires, une carte ratée ne revient pas. `le_magasin` peut être null (rien n'est rangé ni gagné
+## ici : c'est SeRappeler.noter() qui range). Faux si le jeu ne se joue pas ou si une carte manque.
+func commencer_avec(liste: Dictionary, nom_jeu: String, ids: Array, le_magasin: Object = null, graine := -1) -> bool:
+	if not jouable(liste, nom_jeu) or ids.is_empty():
+		return false
+	if graine >= 0:
+		alea.seed = graine
+	else:
+		alea.randomize()
+	jeu = nom_jeu
+	langue = str(liste.get("type", "")) == "langue"
+	magasin = le_magasin
+	sans_retour = true
+	toutes = cartes_de(liste)
+	var par_id := {}
+	for c: Dictionary in toutes:
+		par_id[int(c["id"])] = c
+	cartes = {}
+	file = []
+	for id in ids:
+		if not par_id.has(int(id)):
+			return false
+		cartes[int(id)] = (par_id[int(id)] as Dictionary).duplicate()
+		file.append(int(id))
+	total = file.size()
+	faites = 0
+	justes = 0
+	etoiles = 0
+	bonus = 0
+	retours = {}
+	ratees = {}
+	a_revoir = []
+	devenue_ninja = false
+	finie = false
+	if jeu == PAIRES:
+		manches = [file.duplicate()]
+		manche = -1
+		manche_suivante()
+	else:
+		preparer_qcm()
+	return true
+
+
+## Les cartes réussies du premier coup (id -> vrai) et ratées (id -> faux) de la partie.
+func resultats() -> Dictionary:
+	var r := {}
+	for id in cartes:
+		r[id] = not a_revoir.has(id)
+	return r
+
+
 func carte_actuelle() -> Dictionary:
 	if jeu == PAIRES or file.is_empty():
 		return {}
@@ -249,20 +404,24 @@ func _ranger(id: int, boite: int) -> void:
 
 ## distractors() : trois mauvaises réponses, d'abord celles qui ressemblent à la bonne.
 func mauvaises_reponses(carte: Dictionary) -> Array:
-	var bonne := normaliser_reponse(carte["a"])
+	var bonne := cle_choix(carte["a"])
 	var vues := {bonne: true}
 	var autres: Array = []
 	for c: Dictionary in melanger(toutes, alea):
-		var cle := normaliser_reponse(c["a"])
+		var cle := cle_choix(c["a"])
 		if vues.has(cle):
 			continue
 		vues[cle] = true
 		autres.append(c["a"])
+	# Les homophones d'abord (« à » pour « a », « est » pour « et ») : c'est là que se fait l'erreur.
+	var semblables: Array = autres.filter(func(a: String) -> bool: return ressemble(a, carte["a"]))
+	autres = semblables + autres.filter(func(a: String) -> bool: return not semblables.has(a))
 	var nombre := est_nombre(carte["a"])
 	var longueur: int = str(carte["a"]).length()
 	var proche := func(a: String) -> bool: return absi(a.length() - longueur) <= 6
 	var pareilles := autres.filter(func(a: String) -> bool: return est_nombre(a) == nombre)
 	var choisies: Array = pareilles.filter(proche) + pareilles.filter(func(a: String) -> bool: return not proche.call(a))
+	choisies = semblables.filter(func(a: String) -> bool: return pareilles.has(a)) + choisies.filter(func(a: String) -> bool: return not semblables.has(a))
 	choisies = choisies.slice(0, 3)
 	if nombre and choisies.size() < 3:
 		var n := str(carte["a"]).replace(" ", "").to_int()
@@ -293,7 +452,7 @@ func preparer_qcm() -> void:
 func indice_bonne() -> int:
 	var c := carte_actuelle()
 	for i in choix.size():
-		if normaliser_reponse(choix[i]) == normaliser_reponse(c["a"]):
+		if cle_choix(choix[i]) == cle_choix(c["a"]):
 			return i
 	return -1
 
@@ -305,7 +464,7 @@ func repondre(i: int) -> Dictionary:
 		return {}
 	repondu = true
 	var c := carte_actuelle()
-	var ok := normaliser_reponse(choix[i]) == normaliser_reponse(c["a"])
+	var ok := cle_choix(choix[i]) == cle_choix(c["a"])
 	var avant := etoiles
 	var bonne := indice_bonne()
 	_regler(c, ok, Reglages.ETOILES_QCM, Reglages.BOITE_MAX_QCM)
@@ -333,7 +492,7 @@ func _regler(c: Dictionary, ok: bool, etoiles_gagnees: int, boite_max: int) -> v
 		a_revoir.append(id)
 	file.pop_front()
 	var deja := int(retours.get(id, 0))
-	if deja < Reglages.RETOURS_MAX_JEU:
+	if deja < Reglages.RETOURS_MAX_JEU and not sans_retour:
 		retours[id] = deja + 1
 		file.insert(mini(3, file.size()), id)
 	else:
@@ -388,7 +547,7 @@ func toucher(cote: String, id: int) -> Dictionary:
 	var r: int = id if cote == "r" else choisie["id"]
 	choisie = {}
 	# Deux cartes peuvent avoir la même réponse : les deux sont justes.
-	var ok := normaliser_reponse(cartes[q]["a"]) == normaliser_reponse(cartes[r]["a"])
+	var ok := cle_choix(cartes[q]["a"]) == cle_choix(cartes[r]["a"])
 	if not ok:
 		ratees[q] = true
 		if not a_revoir.has(q):

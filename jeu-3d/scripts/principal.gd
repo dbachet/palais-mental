@@ -22,9 +22,10 @@ extends Node3D
 ##
 ## Étape 5 : « Interrogation » (d'abord appelé « Se rappeler » ; SeRappeler : les mêmes objets aux
 ## mêmes cachettes, avec un repère d'état, CarteRappel, fin de session), « M'interroger sur
-## ceux-là » (seulement les éléments à revoir) et « Le coffre » (Coffre
-## dans la pièce, JeuCoffre : QCM et paires). Même pause du monde (figer()).
-## Toucher une cible (objet, repère, tableau, coffre) se fait en espace écran : la cible active
+## ceux-là » (seulement les éléments à revoir). Même pause du monde (figer()). Types de listes (Damien,
+## déc. 2026) : une liste « QCM », « Relier les réponses » ou « QCM + relier » pose ses questions avec
+## EcranExercice (le coffre de l'étape 5 est retiré).
+## Toucher une cible (objet, repère, tableau) se fait en espace écran : la cible active
 ## projetée la plus proche du doigt, à moins de RAYON_TOUCHER, même si un meuble ou la joueuse la
 ## cache (retour de Damien sur l'iPad) ; le gros bouton apparaît à 2 m d'une cible, sans la voir.
 ##
@@ -38,7 +39,7 @@ extends Node3D
 ## doux (PanneauTemps) ramène sur la place ; devant Ma maison, sans temps, le même panneau propose
 ## d'aller réviser (une séance terminée donne 5 minutes de plus) ou d'aller seulement à l'atelier.
 ## Temps par séance (Damien, 2 déc. 2026) : la fin d'une pièce en Apprendre ou en Interrogation
-## (ici) et d'une partie du coffre (JeuCoffre) appelle TempsJeu.gagner_seance() ; l'écran de fin
+## (ici) appelle TempsJeu.gagner_seance() ; l'écran de fin
 ## affiche « +5 min » avec un son doux.
 ##
 ## Retour iPad : dans Ma maison, près d'un objet posé (ou du lit, de la lampe), le gros bouton
@@ -160,11 +161,10 @@ var decouvrir: Decouvrir
 var carte: CarteDecouverte
 var compteur_vus: Label
 var consigne: Label
-## Étape 5 : la session « Interrogation » en cours (ou null), sa carte ; le coffre et ses jeux.
+## Étape 5 : la session « Interrogation » en cours (ou null), sa carte ; l'écran des QCM et du relier.
 var rappel: SeRappeler
 var carte_rappel: CarteRappel
-var coffre: Coffre
-var jeu_coffre: JeuCoffre
+var ecran_exercice: EcranExercice
 ## Étape 6 : l'atelier (devant le miroir de « Ma maison »).
 var atelier: Atelier
 ## Étape 7 : Ma maison meublée (dans la maison 6, sinon null), la décoration, le temps de jeu.
@@ -214,10 +214,12 @@ var panneau_enquete: PanneauEnquete
 ## Vrai quand on est entré dans Ma maison seulement pour l'atelier (temps de jeu fini) : en
 ## fermant l'atelier, on ressort.
 var _atelier_seul := false
-## Le mode de la visite : "", « decouvrir », « rappel », « coffre ».
+## Le mode de la visite : "", « decouvrir », « rappel ».
 var mode_maison := ""
 ## L'élément de la carte de rappel ouverte (indice dans la liste), ou -1.
 var _element_rappel := -1
+## Type d'exercice choisi par liste : les identifiants notés à la fin du QCM ou du relier ouvert.
+var _exercice_comptees: Array = []
 ## Les éléments de « M'interroger sur ceux-là » (identifiants), vide pour une session complète.
 var _ids_rappel: Array = []
 ## Captures et mesure du budget : toutes les places de tableaux reçoivent une image.
@@ -347,7 +349,7 @@ func _choix_fait(mode: String) -> void:
 
 ## Entre dans la maison `numero` (avec un fondu). Sans effet pendant une transition.
 ## `mode` : "" (une simple visite), « decouvrir » (les objets à trouver de la liste), « rappel »
-## (se rappeler ; `ids` : seulement ces éléments) ou « coffre » (le coffre et ses jeux).
+## (se rappeler ; `ids` : seulement ces éléments).
 ## Ma maison : « atelier » ouvre tout de suite l'atelier (temps de jeu fini), et on ressort en le fermant.
 func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	if en_transition or maison_actuelle != 0:
@@ -385,10 +387,6 @@ func entrer(numero: int, mode := "", ids: Array = []) -> void:
 	elif mode_maison == "rappel":
 		_ids_rappel = ids
 		_commencer_rappel()
-	elif mode_maison == "coffre":
-		var place := interieur.place_coffre()
-		coffre = Coffre.creer(Transform3D(Basis(Vector3.UP, place["angle"]), place["position"]))
-		interieur.add_child(coffre)
 	if interieur is Piscine:
 		# Lot 10 : la piscine, ses gestes, ses enfants ; on s'allonge sur ses transats.
 		piscine = interieur as Piscine
@@ -494,7 +492,6 @@ func sortir(vers_place := false) -> void:
 	interieur = null
 	decouvrir = null
 	rappel = null
-	coffre = null
 	ma_maison = null
 	compagnons.ma_maison = null
 	bagages.entrer_maison(null)
@@ -635,10 +632,6 @@ func cible_proche() -> Dictionary:
 		c = decouvrir.cible_proche(joueuse.global_position, Decouvrir.PORTEE, joueuse.global_basis.z)
 	elif rappel:
 		c = rappel.cible_proche(joueuse.global_position, SeRappeler.PORTEE, joueuse.global_basis.z)
-	elif coffre:
-		var d := _distance_sol(joueuse.global_position, coffre.centre())
-		if d < Coffre.PORTEE:
-			c = {"type": "coffre", "indice": 0, "distance": d}
 	if not c.is_empty() and c["distance"] < distance:
 		cible = {"type": c["type"], "valeur": c["indice"]}
 		distance = c["distance"]
@@ -756,9 +749,6 @@ func _mettre_a_jour_boutons(force: bool) -> void:
 		"rappel":
 			bouton_action.text = "M'interroger"
 			bouton_action.icon = StyleJeu.icone_png("search")
-		"coffre":
-			bouton_action.text = "Ouvrir le coffre"
-			bouton_action.icon = StyleJeu.icone_png("star")
 		"atelier":
 			bouton_action.text = "Atelier"
 			bouton_action.icon = StyleJeu.icone_png("star")
@@ -793,8 +783,6 @@ func _action() -> void:
 				demander_entree(_cible["valeur"])
 		"cachette", "rappel":
 			regarder_cachette(_cible["valeur"])
-		"coffre":
-			ouvrir_coffre()
 		"atelier":
 			ouvrir_atelier()
 		"utiliser":
@@ -1096,11 +1084,27 @@ func _commencer_rappel() -> void:
 
 ## Ouvre la carte d'interrogation de la cachette `k` (toucher son objet) : fige le monde.
 func rappeler_cachette(k: int) -> void:
-	if rappel == null or carte_rappel.est_ouverte() or en_transition:
+	if rappel == null or carte_rappel.est_ouverte() or ecran_exercice.est_ouvert() or en_transition:
 		return
 	var i := rappel.element_a_montrer(k)
 	if i < 0:
 		return
+	# Listes « QCM », « Relier les réponses », « QCM + relier » : un QCM, ou une manche de relier.
+	var jeu := rappel.exercice_pour(i)
+	if jeu != "carte":
+		var lieu := ObjetsATrouver.texte_lieu(rappel.cachettes[k]["nom"], rappel.cachettes[k]["objet"])
+		var ids: Array = [rappel.id_de(i)]
+		_exercice_comptees = ids
+		if jeu == PartieCartes.PAIRES:
+			var m := rappel.manche_relier(i)
+			ids = m["ids"]
+			_exercice_comptees = m["comptees"]
+			lieu = "%s · et %d autre%s" % [lieu, ids.size() - 1, "s" if ids.size() > 2 else ""]
+		lieu += " · Fait %d/%d" % [rappel.faits_paquet(), rappel.total_paquet()]
+		figer(true)
+		if ecran_exercice.ouvrir(rappel.liste, jeu, ids, lieu):
+			return
+		figer(false)
 	_element_rappel = i
 	figer(true)
 	var motif := rappel.motif(i) if rappel.type_liste() != "revision" else {}
@@ -1122,6 +1126,11 @@ func _verdict_rappel(points: float) -> void:
 	if points >= 1.0:
 		compagnons.rejouir()
 	_element_rappel = -1
+	_suite_rappel()
+
+
+## Après un verdict : à la fin du paquet, le suivant, ou l'écran de fin ; sinon le monde repart.
+func _suite_rappel() -> void:
 	if rappel.paquet_fait() and not rappel.paquet_suivant():
 		var r := rappel.terminer()
 		r["minutes"] = TempsJeu.gagner_seance()
@@ -1144,13 +1153,29 @@ func _rejouer_rappel() -> void:
 	figer(false)
 
 
-# --- Le coffre (étape 5) ------------------------------------------------------------------
-
-func ouvrir_coffre() -> void:
-	if coffre == null or jeu_coffre.est_ouvert() or en_transition:
+## Fin d'un QCM ou d'une manche de relier (EcranExercice.ouvrir()) : dans l'Interrogation, chaque
+## question comptée est notée (1 ou 0 point) ; dans l'enquête, l'indice se montre.
+func _exercice_fini(resultats: Dictionary, jeu: String) -> void:
+	var comptees := _exercice_comptees
+	_exercice_comptees = []
+	if enquete and enquete.question_ouverte >= 0:
+		_verdict_enquete_exercice(resultats, comptees)
 		return
-	figer(true)
-	jeu_coffre.ouvrir(maison_actuelle, Listes.liste_de_maison(maison_actuelle))
+	if rappel == null:
+		figer(false)
+		return
+	rappel.verdict_exercice(jeu, resultats, comptees)
+	if comptees.any(func(id: int) -> bool: return resultats.get(id, false)):
+		compagnons.rejouir()
+	_suite_rappel()
+
+
+## « Plus tard » pendant un QCM ou un relier : rien n'est noté ; dans l'enquête, l'indice attend.
+func _ecran_exercice_ferme() -> void:
+	_exercice_comptees = []
+	if enquete:
+		enquete.fermer_question()
+	figer(false)
 
 
 # --- L'atelier (étape 6) -------------------------------------------------------------------
@@ -1181,7 +1206,7 @@ func _atelier_ferme() -> void:
 
 ## Vrai quand le temps de jeu doit tourner : dans Ma maison, monde libre ou en train de décorer.
 ## Jamais pendant une transition, l'atelier, le panneau du temps ou l'espace parents (ni dans
-## une maison de révision : Apprendre, Interrogation, le coffre).
+## une maison de révision : Apprendre, Interrogation).
 func _jeu_libre() -> bool:
 	if ma_maison == null or maison_actuelle != MAISON_LIBRE or en_transition:
 		return false
@@ -1279,8 +1304,6 @@ func cibles_actives() -> Array:
 		cibles = decouvrir.cibles()
 	elif rappel:
 		cibles = rappel.cibles()
-	elif coffre:
-		cibles = [{"type": "coffre", "indice": 0, "position": coffre.centre()}]
 	if interieur.miroir != Vector3.INF:
 		cibles = cibles + [{"type": "atelier", "indice": 0, "position": interieur.miroir + Vector3(0, 0.95, 0)}]
 	if actions_maison:
@@ -1356,8 +1379,6 @@ func toucher_ecran(position_ecran: Vector2) -> bool:
 		match choisie["type"]:
 			"tableau":
 				regarder_tableau(choisie["indice"])
-			"coffre":
-				ouvrir_coffre()
 			"atelier":
 				ouvrir_atelier()
 			"utiliser":
@@ -1561,10 +1582,11 @@ func _creer_interface() -> void:
 	carte_rappel.verdict_donne.connect(_verdict_rappel)
 	carte_rappel.fermee.connect(_carte_rappel_fermee)
 	carte_rappel.rejouer_demande.connect(_rejouer_rappel)
-	jeu_coffre = JeuCoffre.new()
-	jeu_coffre.name = "JeuCoffre"
-	add_child(jeu_coffre)
-	jeu_coffre.fermee.connect(func() -> void: figer(false))
+	ecran_exercice = EcranExercice.new()
+	ecran_exercice.name = "EcranExercice"
+	add_child(ecran_exercice)
+	ecran_exercice.fermee.connect(_ecran_exercice_ferme)
+	ecran_exercice.fini.connect(_exercice_fini)
 	atelier = Atelier.new()
 	atelier.name = "Atelier"
 	add_child(atelier)
@@ -2083,9 +2105,17 @@ func regarder_indice() -> bool:
 	if enquete.a_noisette():
 		reveiller_noisette()
 		return true
-	if carte_rappel.est_ouverte() or not enquete.ouvrir_question():
+	if carte_rappel.est_ouverte() or ecran_exercice.est_ouvert() or not enquete.ouvrir_question():
 		return false
 	figer(true)
+	# Listes « QCM », « Relier », « QCM + relier » : un QCM, ou une petite manche de relier (4 paires).
+	var jeu := enquete.exercice_question()
+	if jeu != "carte":
+		var ids := enquete.ids_exercice(jeu)
+		_exercice_comptees = ids
+		if ecran_exercice.ouvrir(enquete.liste, jeu, ids, enquete.entete()):
+			return true
+		_exercice_comptees = []
 	carte_rappel.ouvrir_rappel(enquete.liste, enquete.question(), "", enquete.niveau, enquete.motif_question(), "", enquete.entete())
 	return true
 
@@ -2095,6 +2125,24 @@ func regarder_indice() -> bool:
 func _verdict_enquete(points: float) -> void:
 	var indice := enquete.repondre(points, carte_rappel.derniere_reponse)
 	if points >= 1.0:
+		compagnons.rejouir()
+	if indice.is_empty():
+		figer(false)
+		return
+	if ecole:
+		ecole.maitresse.bulle.visible = false
+	carte_enquete.ouvrir_indice(str(indice["icone"]), str(indice["phrase"]))
+
+
+## La réponse à l'indice donnée par un QCM ou un relier : la question de l'indice compte (juste du
+## premier coup = 1 point), les autres paires reliées sont notées aussi ; toute réponse fait avancer.
+func _verdict_enquete_exercice(resultats: Dictionary, comptees: Array) -> void:
+	var id_indice := int(enquete.liste["elements"][enquete.question()]["id"])
+	for id in comptees:
+		if int(id) != id_indice and resultats.has(int(id)):
+			enquete.noter_autre(int(id), resultats[int(id)])
+	var indice := enquete.repondre(1.0 if resultats.get(id_indice, false) else 0.0, {}, Reglages.BOITE_MAX_QCM)
+	if resultats.get(id_indice, false):
 		compagnons.rejouir()
 	if indice.is_empty():
 		figer(false)

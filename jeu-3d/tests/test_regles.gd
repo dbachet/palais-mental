@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## Les règles de « Interrogation » et du coffre (étape 5), sur des scénarios écrits à la main d'après
+## Les règles de « Interrogation », du QCM et du relier (étape 5), sur des scénarios écrits à la main d'après
 ## le code de l'app web (branche `monde-virtuel`) : js/revision.js (niveau(), indice(), verdict(),
 ## finRappel()), js/app.js (createWordPattern(), getListMaxLevel(), starsPerWord(),
 ## showResultsScreen()), js/jeux-cartes.js (playable(), settle(), splitRounds(), finish()) et
@@ -300,7 +300,7 @@ func test_progression_des_mots_a_revoir() -> void:
 	verifier(propres["2"]["elements"].filter(func(e: Dictionary) -> bool: return e["id"] == 1)[0].get("essais") == 5, "listes_propres() garde les essais")
 
 
-# --- Coffre : playable(), QCM, paires -----------------------------------------------------------
+# --- QCM et relier : playable(), QCM, paires -----------------------------------------------------------
 
 func test_jouable_comme_playable() -> void:
 	var volcans := _volcans()

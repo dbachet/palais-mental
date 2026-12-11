@@ -75,10 +75,14 @@ static func indice_lecon(item: Dictionary, n: int) -> Dictionary:
 
 # --- Boîtes ------------------------------------------------------------------------
 
-## verdict() : la boîte après une auto-évaluation de `points` (1, 0,5 ou 0).
-static func boite_apres_verdict(boite: int, points: float) -> int:
+## verdict() : la boîte après une auto-évaluation de `points` (1, 0,5 ou 0). `maximum` : la boîte
+## la plus haute qu'on peut atteindre ainsi (BOITE_MAX_QCM pour un QCM ou un relier de l'Interrogation,
+## settle() de js/jeux-cartes.js : reconnaître n'est pas savoir) ; une carte déjà plus haut n'en
+## descend pas quand elle est réussie.
+static func boite_apres_verdict(boite: int, points: float, maximum := Reglages.BOITE_MAITRISEE) -> int:
 	if points >= 1.0:
-		return Reglages.BOITE_CA_VIENT if boite == Reglages.BOITE_JAMAIS_VUE else mini(Reglages.BOITE_MAITRISEE, boite + 1)
+		var monte := Reglages.BOITE_CA_VIENT if boite == Reglages.BOITE_JAMAIS_VUE else mini(Reglages.BOITE_MAITRISEE, boite + 1)
+		return maxi(boite, mini(maximum, monte))
 	return Reglages.BOITE_A_REVOIR
 
 

@@ -1,5 +1,5 @@
 extends "res://tests/cas_de_test.gd"
-## « Interrogation » (d'abord « Se rappeler »), « M'interroger sur ceux-là », le coffre, la maison dorée (étape 5), et les retours
+## « Interrogation » (d'abord « Se rappeler »), « M'interroger sur ceux-là », la maison dorée (étape 5), et les retours
 ## de Damien sur l'iPad : toucher en espace écran (cible cachée par un meuble, en hauteur, deux
 ## cibles proches), visionneuse d'image au doigt, zoom de la caméra en pinçant.
 ## Parties automatiques dans la maison 1 (Les volcans) : les boîtes, le niveau, les étoiles, le
@@ -450,100 +450,6 @@ func test_dictee_de_la_langue_maison_3() -> void:
 	clavier.free()
 	_remettre()
 
-
-func test_coffre_qcm_et_paires() -> void:
-	_rediriger()
-	var principal: Node = await _principal()
-	# Maison 2 (mots) : le coffre est grisé, avec une raison.
-	principal.joueuse.global_position = principal.village.maison(2).point_devant(1.0) + Vector3(0, 0.05, 0)
-	await _attendre(2)
-	principal.bouton_action.pressed.emit()
-	var choix: ChoixPorte = principal.choix_porte
-	verifier(choix.bouton_coffre.disabled and choix.raison_coffre.visible and choix.raison_coffre.text == "Les mots se révisent en se rappelant",
-			"mots : coffre grisé avec la raison")
-	choix.bouton_annuler.pressed.emit()
-	await _attendre(2)
-	# Maison 1 : le coffre.
-	await _entrer_par_la_porte(principal, 1, "bouton_coffre")
-	var coffre: Coffre = principal.coffre
-	if not verifier(coffre != null and principal.rappel == null and principal.decouvrir == null, "un coffre dans la pièce"):
-		_remettre()
-		return
-	verifier(principal.interieur.dans_la_piece(coffre.position, 0.3), "le coffre est dans la pièce")
-	# S'approcher : « Ouvrir le coffre ».
-	var c := coffre.centre()
-	var vers := Vector3(-c.x, 0, -c.z).normalized()
-	principal.joueuse.global_position = Vector3(c.x, 0.05, c.z) + vers * 0.9
-	principal._mettre_a_jour_boutons(true)
-	verifier(principal.bouton_action.visible and principal.bouton_action.text == "Ouvrir le coffre", "« Ouvrir le coffre » (%s)" % principal.bouton_action.text)
-	principal.bouton_action.pressed.emit()
-	var jeu: JeuCoffre = principal.jeu_coffre
-	verifier(jeu.est_ouvert() and jeu.ecran == "menu", "le coffre s'ouvre sur le choix du jeu")
-	await _verifier_pause(principal, "coffre")
-	verifier(not jeu.bouton_qcm.disabled and not jeu.bouton_paires.disabled, "QCM et paires proposés")
-	jeu.delai = 0.0
-	# QCM : une erreur sur la première carte, puis tout juste.
-	var etoiles := Sauvegarde.etoiles()
-	jeu.commencer("qcm", 11)
-	verifier(jeu.ecran == "qcm" and jeu.bulles.size() == 4, "QCM : 4 bulles")
-	var premiere: int = jeu.partie.carte_actuelle()["id"]
-	var bonne := jeu.partie.indice_bonne()
-	jeu.bulles[(bonne + 1) % 4].pressed.emit()
-	verifier(jeu.bouton_suivant.visible and jeu.bulles[bonne].disabled, "erreur : la bonne réponse est montrée, « Suivant »")
-	verifier(Listes.boite(1, premiere) == 1, "erreur : à revoir")
-	jeu.bouton_suivant.pressed.emit()
-	var garde := 0
-	while jeu.ecran == "qcm" and garde < 30:
-		garde += 1
-		jeu.bulles[jeu.partie.indice_bonne()].pressed.emit()
-	verifier(jeu.ecran == "resultats", "fin du QCM")
-	verifier(jeu.partie.total == 8 and jeu.partie.justes == 7 and Sauvegarde.etoiles() == etoiles + 7, "7 justes du premier coup, 7 étoiles")
-	for e: Dictionary in Listes.liste_de_maison(1)["elements"]:
-		verifier(int(e["boite"]) <= 2, "QCM : aucune carte au-delà de « ça vient »")
-	verifier(Listes.boite(1, premiere) == 1, "la carte ratée reste à revoir")
-	verifier(jeu.textes.has("À revoir (1)"), "À revoir (1)")
-	# Paires : aucune boîte ne change.
-	var boites_avant: Array = Listes.liste_de_maison(1)["elements"].map(func(e: Dictionary) -> int: return e["boite"])
-	etoiles = Sauvegarde.etoiles()
-	jeu.afficher_menu()
-	jeu.commencer("paires", 5)
-	verifier(jeu.ecran == "paires" and jeu.tuiles.size() == 8, "paires : manche de 4 (8 tuiles)")
-	garde = 0
-	while jeu.ecran == "paires" and garde < 30:
-		garde += 1
-		for id in jeu.partie.ids_manche():
-			(jeu.tuiles["q:%d" % id] as Button).pressed.emit()
-			(jeu.tuiles["r:%d" % id] as Button).pressed.emit()
-	verifier(jeu.ecran == "resultats" and jeu.partie.justes == 8, "toutes les paires")
-	verifier(Sauvegarde.etoiles() == etoiles + 8 + 5, "8 étoiles + 5 de bonus (sans faute)")
-	var boites_apres: Array = Listes.liste_de_maison(1)["elements"].map(func(e: Dictionary) -> int: return e["boite"])
-	verifier(boites_apres == boites_avant, "paires : aucune boîte changée")
-	jeu.bouton_fermer.pressed.emit()
-	verifier(not get_tree().paused and not jeu.est_ouvert(), "fermer : le monde repart")
-	# Toucher le coffre (en espace écran) l'ouvre aussi.
-	var cam: Camera3D = principal.camera.camera
-	var p: Vector3 = principal.interieur.global_transform * coffre.centre()
-	if cam.is_position_in_frustum(p):
-		verifier(principal.toucher_ecran(cam.unproject_position(p)) and jeu.est_ouvert(), "toucher le coffre l'ouvre")
-		jeu.fermer()
-	await principal.sortir()
-	_remettre()
-
-
-func test_place_du_coffre_dans_chaque_maison() -> void:
-	for n in range(1, 6):
-		var piece := Interieur.creer(n)
-		add_child(piece)
-		var place := piece.place_coffre()
-		var p: Vector3 = place["position"]
-		verifier(piece.dans_la_piece(p, 0.3), "maison %d : coffre dans la pièce (%s)" % [n, p])
-		verifier(Vector2(p.x, p.z).distance_to(Vector2(piece.point_porte.x, piece.point_porte.z)) >= 1.4, "maison %d : loin de la porte" % n)
-		for o in piece.obstacles:
-			verifier(not GrilleNavigation.dans_obstacle(o, Vector2(p.x, p.z), 0.45), "maison %d : pas sur un meuble" % n)
-		piece.free()
-
-
-# --- Toucher en espace écran, bouton à 2 m ---------------------------------------------------
 
 func test_toucher_cible_cachee_en_hauteur_et_proche() -> void:
 	_rediriger()

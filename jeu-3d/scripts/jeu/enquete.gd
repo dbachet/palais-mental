@@ -22,7 +22,9 @@ extends Node
 ## QCM ; d'une liste « Relier les réponses », en une petite manche de 3 à 5 paires (la question de
 ## l'indice et d'autres questions de la liste, tirées au hasard) ; QCM + relier : en alternance (indices
 ## 1 et 3 en QCM, 2 et 4 en relier). Juste du premier coup = 1 point ; les autres paires sont notées
-## aussi ; boîte au plus à « ça vient ». Une leçon garde la carte d'Interrogation.
+## aussi ; boîte au plus à « ça vient ». Une leçon garde la carte d'Interrogation. Avec des propositions
+## entre crochets, l'indice prend les mêmes : QCM avec ses propositions, relier avec d'autres questions du
+## même bloc (_groupe()).
 ## Une enquête en cours n'est pas sauvegardée : quitter le jeu la perd (les boîtes et les étoiles, elles,
 ## sont écrites à chaque réponse). Sortir, entrer ailleurs, « Plus tard » : l'indice attend, rien ne bloque.
 ##
@@ -311,8 +313,22 @@ func exercice_question() -> String:
 		PartieCartes.QCM, PartieCartes.PAIRES:
 			return PartieCartes.exercice_de(liste)
 		PartieCartes.EXERCICE_MIXTE:
+			# Propositions entre crochets : comme en Interrogation (une ligne ou un bloc d'une question :
+			# QCM ; un bloc de plusieurs questions : relier).
+			if PartieCartes.a_propositions(liste["items"][i]):
+				return PartieCartes.PAIRES if _groupe(i).size() > 1 else PartieCartes.QCM
 			return PartieCartes.QCM if etape % 2 == 0 else PartieCartes.PAIRES
 	return "carte"
+
+
+## Les questions reliées avec l'élément `i` par les propositions de leur bloc (SeRappeler.groupe()).
+func _groupe(i: int) -> Array:
+	var items: Array = liste["items"]
+	var r: Array = []
+	for j in items.size():
+		if j == i or PartieCartes.meme_groupe(items[i], items[j]):
+			r.append(j)
+	return r
 
 
 ## Les cartes de l'exercice de l'indice en cours (identifiants) : la question seule pour un QCM ; pour
@@ -323,12 +339,20 @@ func ids_exercice(jeu: String) -> Array:
 	if jeu != PartieCartes.PAIRES:
 		return [id]
 	var ids: Array = [id]
+	# Avec les propositions d'un bloc : la question de l'indice et d'autres questions du même bloc
+	# (tirées au hasard, PAIRES_ENQUETE au plus), face aux mêmes propositions.
+	if PartieCartes.a_propositions(liste["items"][question()]):
+		var autres_bloc := _groupe(question()).filter(func(j: int) -> bool: return j != question())
+		_melanger(autres_bloc)
+		for j: int in autres_bloc.slice(0, PAIRES_ENQUETE - 1):
+			ids.append(int(liste["elements"][j]["id"]))
+		return ids
 	var prises := {}
 	var autres: Array = []
 	for c: Dictionary in PartieCartes.cartes_de(liste):
 		if int(c["id"]) == id:
 			prises[PartieCartes.cle_choix(c["a"])] = true
-		else:
+		elif not PartieCartes.a_propositions(c):
 			autres.append(c)
 	_melanger(autres)
 	for c: Dictionary in autres:
@@ -338,7 +362,7 @@ func ids_exercice(jeu: String) -> Array:
 		if not prises.has(cle):
 			prises[cle] = true
 			ids.append(int(c["id"]))
-	for c: Dictionary in autres:
+	for c: Dictionary in autres + PartieCartes.cartes_de(liste):
 		if ids.size() >= Reglages.CARTES_MIN_PAIRES:
 			break
 		if not ids.has(int(c["id"])):

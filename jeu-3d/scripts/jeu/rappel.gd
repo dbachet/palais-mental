@@ -28,6 +28,9 @@ extends Node3D
 ## alternance (un QCM, puis une manche de relier tant qu'il reste 3 questions). Juste = 1 point, faux
 ## = 0 ; la boîte monte au plus à « ça vient » (BOITE_MAX_QCM). Les leçons gardent leur carte
 ## (indice, « Voir le cours », 0 / ½ / 1). Le niveau suit la même règle (80 % des points).
+## Propositions entre crochets : un bloc « [ … ] » + questions se relie par manches de 5 au plus face à
+## ses propositions (_manche_propositions()) ; en QCM + relier, une ligne « [ … ] question : réponse »
+## (ou un bloc d'une question) est un QCM, un bloc de plusieurs questions un relier.
 ##
 ## Budget (PLAN §7) : les objets en un maillage, tous les points en un MultiMesh, tous les cercles
 ## en un autre.
@@ -429,7 +432,12 @@ func exercice_pour(i: int) -> String:
 		PartieCartes.QCM, PartieCartes.PAIRES:
 			return exercice
 		PartieCartes.EXERCICE_MIXTE:
-			if dernier_exercice == PartieCartes.QCM and questions_a_faire(i).size() >= Reglages.CARTES_MIN_PAIRES:
+			# Propositions entre crochets : une ligne « [ … ] question : réponse », ou un bloc d'une seule
+			# question, donne un QCM ; un bloc de propositions et plusieurs questions, une manche de relier.
+			if PartieCartes.a_propositions(liste["items"][i]):
+				return PartieCartes.PAIRES if groupe(i).size() > 1 else PartieCartes.QCM
+			if dernier_exercice == PartieCartes.QCM and questions_a_faire(i).filter(func(j: int) -> bool:
+					return not PartieCartes.a_propositions(liste["items"][j])).size() >= Reglages.CARTES_MIN_PAIRES:
 				return PartieCartes.PAIRES
 			return PartieCartes.QCM
 	return "carte"
@@ -452,7 +460,11 @@ func questions_a_faire(i: int) -> Array:
 ## de tailles voisines (splitRounds() : 12 questions = 4 + 4 + 4, 5 au plus) ; s'il en reste moins
 ## de 3, d'autres questions de la liste (déjà faites) complètent la manche sans être notées.
 func manche_relier(i: int) -> Dictionary:
-	var a_faire := questions_a_faire(i)
+	var items: Array = liste["items"]
+	if PartieCartes.a_propositions(items[i]):
+		return _manche_propositions(i)
+	# Sans propositions : les questions sans crochets seulement (les autres ont leurs manches).
+	var a_faire := questions_a_faire(i).filter(func(j: int) -> bool: return not PartieCartes.a_propositions(items[j]))
 	var taille := a_faire.size()
 	if taille > Reglages.PAIRES_PAR_MANCHE:
 		taille = ceili(taille / ceilf(taille / float(Reglages.PAIRES_PAR_MANCHE)))
@@ -463,7 +475,8 @@ func manche_relier(i: int) -> Dictionary:
 	var reponses_prises := {}
 	for id in ids:
 		reponses_prises[PartieCartes.cle_choix(str(liste["items"][indice_de(id)].get("a", "")))] = true
-	for c: Dictionary in PartieCartes.cartes_de(liste):
+	var sans_crochets := PartieCartes.cartes_de(liste).filter(func(c: Dictionary) -> bool: return not PartieCartes.a_propositions(c))
+	for c: Dictionary in sans_crochets + PartieCartes.cartes_de(liste):
 		if ids.size() >= Reglages.CARTES_MIN_PAIRES:
 			break
 		var cle := PartieCartes.cle_choix(c["a"])
@@ -476,6 +489,35 @@ func manche_relier(i: int) -> Dictionary:
 		if not ids.has(int(c["id"])):
 			ids.append(int(c["id"]))
 	return {"ids": ids, "comptees": comptees}
+
+
+## Les questions de la liste reliées avec l'élément `i` (PartieCartes.meme_groupe() : le même bloc de
+## propositions), dans l'ordre du texte ; [i] pour une ligne de QCM ; [] sans propositions.
+func groupe(i: int) -> Array:
+	var items: Array = liste["items"]
+	if not PartieCartes.a_propositions(items[i]):
+		return []
+	var r: Array = []
+	for j in items.size():
+		if j == i or PartieCartes.meme_groupe(items[i], items[j]):
+			r.append(j)
+	return r
+
+
+## Une manche de relier avec les propositions du bloc de l'élément `i` : `i` puis les questions du même
+## bloc pas encore faites du paquet (5 au plus par manche, de tailles voisines : 8 = 4 + 4) ; la colonne
+## de droite est celle des propositions (PartieCartes.reponses_manche), qui servent plusieurs fois. Pas
+## de question ajoutée pour compléter : toutes sont notées.
+func _manche_propositions(i: int) -> Dictionary:
+	var du_groupe := groupe(i)
+	var a_faire := questions_a_faire(i).filter(func(j: int) -> bool: return du_groupe.has(j))
+	var taille := a_faire.size()
+	if taille > Reglages.PAIRES_PAR_MANCHE:
+		taille = ceili(taille / ceilf(taille / float(Reglages.PAIRES_PAR_MANCHE)))
+	var ids: Array = []
+	for j: int in a_faire.slice(0, maxi(1, taille)):
+		ids.append(id_de(j))
+	return {"ids": ids, "comptees": ids.duplicate()}
 
 
 ## L'indice (dans liste.items) de l'élément d'identifiant `id`, ou -1.

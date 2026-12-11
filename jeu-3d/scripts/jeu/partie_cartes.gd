@@ -28,6 +28,10 @@ extends RefCounted
 ## (exercice_de()). Dans l'Interrogation et l'enquête, une
 ## partie se joue sur des cartes choisies (commencer_avec()) : pas de tirage, une seule manche, pas de
 ## retour d'une carte ratée, et aucune étoile ni boîte ici (c'est SeRappeler qui note).
+## Propositions entre crochets (FormatRevision.analyser_crochets()) : une carte qui a `propositions`
+## propose en QCM toutes ces propositions ; une manche de relier dont les cartes partagent les
+## propositions d'un bloc a ces propositions à droite (reponses_manche), qui servent plusieurs fois ;
+## une liste dont toutes les questions ont leurs propositions se joue en QCM et en relier.
 ## Les réponses se comparent avec leurs accents (cle_choix()) : « a » et « à », « ou » et « où » sont
 ## deux réponses différentes (les homophones) ; l'app web les confond (normalizeAnswer()).
 
@@ -45,9 +49,9 @@ const NOMS_COURTS := {"questions": "questions", "qcm": "QCM", "paires": "relier"
 ## Ce que l'enfant fait, pour les parents (sous le choix de l'éditeur).
 const DESCRIPTIONS_EXERCICES := {
 	"questions": "Elle répond dans sa tête, voit la réponse, puis dit « Je savais » ou « À revoir ».",
-	"qcm": "Chaque question : 4 réponses, elle touche la bonne. Les leçons restent en « Je savais / À revoir ».",
-	"paires": "Elle relie 3 à 5 questions à leurs réponses. Les leçons restent en « Je savais / À revoir ».",
-	"mixte": "Un QCM, puis des questions à relier, en alternance. Les leçons restent en « Je savais / À revoir ».",
+	"qcm": "Chaque question : ses propositions entre crochets (sinon 4 réponses prises dans la liste), elle touche la bonne. Les leçons restent en « Je savais / À revoir ».",
+	"paires": "Elle relie les questions d'un bloc aux propositions entre crochets (sinon 3 à 5 questions à leurs réponses). Les leçons restent en « Je savais / À revoir ».",
+	"mixte": "Une ligne avec ses propositions : un QCM ; un bloc de propositions et plusieurs questions : à relier (sans crochets : en alternance). Les leçons restent en « Je savais / À revoir ».",
 }
 
 var jeu := ""
@@ -82,6 +86,13 @@ var trouvees_r := {}
 var ratees := {}
 ## Paires : la tuile choisie ({ cote: "q" ou "r", id }) ou {}.
 var choisie := {}
+## Paires : la colonne de droite de la manche (clé -> texte). Sans propositions : une réponse par carte
+## (clé : l'identifiant de la carte), utilisée une fois. Avec les propositions d'un bloc : clé = rang
+## de la proposition ; une proposition sert autant de fois qu'il faut (reutilisables) ; `utilisees` :
+## clé -> nombre de paires trouvées avec elle.
+var reponses_manche := {}
+var reutilisables := false
+var utilisees := {}
 
 
 # --- Ce qu'on peut jouer ------------------------------------------------------------
@@ -98,11 +109,33 @@ static func cartes_de(liste: Dictionary) -> Array:
 		match str(liste.get("type", "")):
 			"revision":
 				if it.get("kind") != "lecon":
-					resultat.append({"id": id, "q": str(it.get("q", "")), "a": str(it.get("a", "")), "boite": boite})
+					var c := {"id": id, "q": str(it.get("q", "")), "a": str(it.get("a", "")), "boite": boite}
+					# Propositions entre crochets (FormatRevision.analyser_crochets()).
+					if a_propositions(it):
+						c["propositions"] = (it["propositions"] as Array).duplicate()
+						c["bloc"] = int(it.get("bloc", -1))
+						c["qcm_ligne"] = bool(it.get("qcm_ligne", false))
+					resultat.append(c)
 			"langue":
 				if str(it.get("de", "")) != "":
 					resultat.append({"id": id, "q": str(it["de"]), "a": str(it.get("vers", "")), "boite": 0})
 	return resultat
+
+
+## Vrai si la question (élément de liste ou carte) a ses propositions écrites entre crochets.
+static func a_propositions(c: Dictionary) -> bool:
+	return c.get("propositions") is Array and not (c["propositions"] as Array).is_empty()
+
+
+## Vrai si les questions `a` et `b` (éléments de liste ou cartes) se relient ensemble avec les
+## propositions d'un même bloc (une ligne « [ … ] » seule, puis les questions) ; une question de QCM sur
+## une ligne (« [a, à] Il __ un chat. : a ») n'est reliée qu'avec elle-même.
+static func meme_groupe(a: Dictionary, b: Dictionary) -> bool:
+	if not a_propositions(a) or not a_propositions(b):
+		return false
+	if a.get("qcm_ligne", false) or b.get("qcm_ligne", false):
+		return a == b
+	return int(a.get("bloc", -1)) == int(b.get("bloc", -2)) and a["propositions"] == b["propositions"]
 
 
 ## playable() : vrai si le jeu `jeu` (QCM ou PAIRES) se joue avec cette liste.
@@ -116,6 +149,10 @@ static func raison_pas_jouable(liste: Dictionary, nom_jeu: String) -> String:
 	if type == "mots":
 		return "Les mots se révisent en se rappelant"
 	var cs := cartes_de(liste)
+	# Toutes les questions ont leurs propositions : QCM et relier se jouent toujours (le texte a été
+	# vérifié : 2 propositions au moins, la réponse parmi elles).
+	if not cs.is_empty() and cs.all(func(c: Dictionary) -> bool: return a_propositions(c)):
+		return ""
 	if nom_jeu == QCM:
 		var differentes := {}
 		for c: Dictionary in cs:
@@ -445,6 +482,10 @@ func mauvaises_reponses(carte: Dictionary) -> Array:
 func preparer_qcm() -> void:
 	repondu = false
 	var c := carte_actuelle()
+	if not c.is_empty() and a_propositions(c):
+		# Les propositions écrites par les parents, toutes, mélangées.
+		choix = melanger(c["propositions"], alea)
+		return
 	choix = [] if c.is_empty() else melanger([c["a"]] + mauvaises_reponses(c), alea)
 
 
@@ -516,10 +557,35 @@ func manche_suivante() -> bool:
 	trouvees_q = {}
 	trouvees_r = {}
 	choisie = {}
+	reponses_manche = {}
+	utilisees = {}
+	reutilisables = false
 	if manche >= manches.size():
 		finir()
 		return false
+	var ids := ids_manche()
+	var props := propositions_communes(ids)
+	if not props.is_empty():
+		reutilisables = true
+		for k in props.size():
+			reponses_manche[k] = props[k]
+	else:
+		for id in ids:
+			reponses_manche[id] = cartes[id]["a"]
 	return true
+
+
+## Les propositions communes des cartes `ids` (toutes du même groupe : meme_groupe()), ou [].
+func propositions_communes(ids: Array) -> Array:
+	if ids.is_empty():
+		return []
+	var premiere: Dictionary = cartes[ids[0]]
+	if not a_propositions(premiere):
+		return []
+	for id in ids:
+		if not a_propositions(cartes[id]) or cartes[id]["propositions"] != premiere["propositions"]:
+			return []
+	return premiere["propositions"]
 
 
 func ids_manche() -> Array:
@@ -537,6 +603,8 @@ func toucher(cote: String, id: int) -> Dictionary:
 		return {"etat": ""}
 	if (trouvees_q if cote == "q" else trouvees_r).has(id):
 		return {"etat": ""}
+	if (cote == "q" and not ids_manche().has(id)) or (cote == "r" and not reponses_manche.has(id)):
+		return {"etat": ""}
 	if choisie.is_empty() or choisie["cote"] == cote:
 		if not choisie.is_empty() and choisie["id"] == id:
 			choisie = {}
@@ -547,14 +615,17 @@ func toucher(cote: String, id: int) -> Dictionary:
 	var r: int = id if cote == "r" else choisie["id"]
 	choisie = {}
 	# Deux cartes peuvent avoir la même réponse : les deux sont justes.
-	var ok := cle_choix(cartes[q]["a"]) == cle_choix(cartes[r]["a"])
+	var ok := cle_choix(cartes[q]["a"]) == cle_choix(reponses_manche[r])
 	if not ok:
 		ratees[q] = true
 		if not a_revoir.has(q):
 			a_revoir.append(q)
 		return {"etat": "fausse", "q": q, "r": r}
 	trouvees_q[q] = true
-	trouvees_r[r] = true
+	if reutilisables:
+		utilisees[r] = int(utilisees.get(r, 0)) + 1
+	else:
+		trouvees_r[r] = true
 	faites += 1
 	var gain := 0
 	if not ratees.has(q):

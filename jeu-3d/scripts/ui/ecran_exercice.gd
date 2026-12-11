@@ -12,6 +12,10 @@ extends CanvasLayer
 ##   trouvée devient verte ; une erreur clignote doucement ; la manche finie, on continue tout seul ;
 ## - « Plus tard » ferme sans rien noter (signal `fermee`) ; à la fin, l'écran se ferme et `fini`
 ##   donne les réponses, qui sont notées par SeRappeler (ou l'enquête) : pas d'étoile ni de boîte ici.
+## Propositions entre crochets (PLAN, Journal, « Propositions entre crochets ») : le QCM montre toutes
+## les propositions écrites (2 colonnes jusqu'à 6, puis 3) ; le relier a la colonne « Propositions »,
+## dont une tuile resservie reste à toucher, marquée d'un vert léger ; la question trouvée s'écrit
+## remplie (« Il a un chat. »).
 ## Pas de chronomètre.
 
 signal fermee
@@ -192,6 +196,12 @@ func _finir() -> void:
 	fini.emit(r, jeu)
 
 
+## Le haut de l'écran ; un lieu long (« …, et 3 autres · Fait 0/10 ») en plus petit, sur une ligne.
+func _mettre_entete() -> void:
+	_haut.text = _entete
+	_haut.add_theme_font_size_override("font_size", 30 if _entete.length() <= 56 else (26 if _entete.length() <= 68 else 22))
+
+
 func _maj_etoiles() -> void:
 	_etoiles.text = str(Sauvegarde.etoiles())
 
@@ -202,14 +212,16 @@ func afficher_qcm() -> void:
 	_vider()
 	ecran = "qcm"
 	var c := partie.carte_actuelle()
-	_haut.text = _entete
+	_mettre_entete()
 	_maj_etoiles()
 	var consigne := _ajouter(StyleJeu.texte("Choisis la bonne réponse", 30, StyleJeu.TEXTE_DOUX))
 	consigne.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var question := _ajouter(StyleJeu.titre(c["q"], 44 if str(c["q"]).length() < 60 else 36))
 	question.name = "Question"
+	# Propositions écrites par les parents : toutes sont montrées (2 colonnes jusqu'à 6, puis 3, plus petites).
+	var n := partie.choix.size()
 	var grille := GridContainer.new()
-	grille.columns = 2
+	grille.columns = 3 if n > 6 else 2
 	grille.add_theme_constant_override("h_separation", 26)
 	grille.add_theme_constant_override("v_separation", 22)
 	grille.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -217,6 +229,10 @@ func afficher_qcm() -> void:
 	for i in partie.choix.size():
 		var texte: String = partie.choix[i]
 		var b := _bulle(texte)
+		if n > 6:
+			b.custom_minimum_size = Vector2(340, 96)
+		elif n > 4:
+			b.custom_minimum_size = Vector2(480, 100)
 		b.name = "Bulle%d" % i
 		b.pressed.connect(func() -> void: choisir(i))
 		grille.add_child(b)
@@ -294,33 +310,74 @@ func afficher_paires() -> void:
 	_vider()
 	ecran = "paires"
 	_maj_etoiles()
-	_haut.text = _entete
-	var consigne := _ajouter(StyleJeu.texte("Relie chaque question à sa réponse", 32, StyleJeu.TEXTE_DOUX))
+	_mettre_entete()
+	var reutilisables := partie.reutilisables
+	var consigne := _ajouter(StyleJeu.texte("Relie chaque question à une proposition : elle peut servir plusieurs fois" if reutilisables
+			else "Relie chaque question à sa réponse", 28 if reutilisables else 32, StyleJeu.TEXTE_DOUX))
 	consigne.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var colonnes := HBoxContainer.new()
 	colonnes.alignment = BoxContainer.ALIGNMENT_CENTER
 	colonnes.add_theme_constant_override("separation", 40)
 	_contenu.add_child(colonnes)
 	var ids: Array = partie.ids_manche()
+	var cles_r: Array = partie.reponses_manche.keys()
+	# 4 ou 5 questions : tuiles plus serrées ; des phrases longues : un peu plus petites, sur une
+	# colonne plus large (5 phrases de deux lignes et 7 propositions tiennent sur l'écran, 820 px).
+	var nombreuses := ids.size() > 3
+	var longues := ids.any(func(id: int) -> bool: return str(partie.cartes[id]["q"]).length() > 40)
 	for cote in ["q", "r"]:
 		var colonne := VBoxContainer.new()
-		colonne.add_theme_constant_override("separation", 14)
-		colonne.custom_minimum_size.x = 520 if cote == "q" else 420
+		colonne.add_theme_constant_override("separation", 10 if nombreuses else 14)
+		colonne.custom_minimum_size.x = (600 if longues else 520) if cote == "q" else 420
 		colonnes.add_child(colonne)
-		var titre := StyleJeu.titre("Questions" if cote == "q" else "Réponses", 32)
+		var titre := StyleJeu.titre("Questions" if cote == "q" else ("Propositions" if reutilisables else "Réponses"), 32)
 		titre.add_theme_color_override("font_color", StyleJeu.TEXTE_DOUX)
 		colonne.add_child(titre)
-		for id in PartieCartes.melanger(ids, partie.alea):
-			var carte: Dictionary = partie.cartes[id]
-			var texte: String = carte["q"] if cote == "q" else carte["a"]
-			var b := StyleJeu.bouton(texte, 30 if texte.length() <= 40 else 26)
-			b.name = "Tuile_%s_%d" % [cote, id]
+		var boite: Container = colonne
+		# Beaucoup de propositions : deux colonnes de tuiles plus basses (tout tient sur l'écran).
+		var serre: bool = cote == "r" and cles_r.size() > 5
+		if serre:
+			var grille := GridContainer.new()
+			grille.columns = 2
+			grille.add_theme_constant_override("h_separation", 14)
+			grille.add_theme_constant_override("v_separation", 12)
+			colonne.add_child(grille)
+			boite = grille
+		for cle in PartieCartes.melanger(ids if cote == "q" else cles_r, partie.alea):
+			var texte: String = partie.cartes[cle]["q"] if cote == "q" else partie.reponses_manche[cle]
+			var taille := 30
+			if cote == "q" and longues:
+				taille = 24 if nombreuses else 26
+			var b := StyleJeu.bouton(texte, taille)
+			b.name = "Tuile_%s_%d" % [cote, cle]
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			b.custom_minimum_size = Vector2(0, 92)
-			b.pressed.connect(func() -> void: toucher(cote, id))
-			colonne.add_child(b)
-			tuiles["%s:%d" % [cote, id]] = b
+			# Hauteurs réglées pour que 5 questions et 6 propositions tiennent sur l'écran (820 px).
+			b.custom_minimum_size = Vector2(203 if serre else 0, 72 if serre else (76 if nombreuses else 92))
+			if serre:
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var k: int = cle
+			b.pressed.connect(func() -> void: toucher(cote, k))
+			boite.add_child(b)
+			tuiles["%s:%d" % [cote, cle]] = b
 			textes.append(texte)
+
+
+## La question avec sa réponse, une fois reliée : le trou « __ » rempli (« Il a un chat. »), sinon
+## « question : réponse ».
+static func question_remplie(q: String, a: String) -> String:
+	var trou := RegEx.create_from_string("_{2,}")
+	var m := trou.search(q)
+	if m:
+		return q.substr(0, m.get_start()) + a + q.substr(m.get_end())
+	return "%s : %s" % [q, a]
+
+
+## Le style d'une tuile au repos : une proposition déjà servie garde une marque légère.
+func _repos(cote: String, cle: int) -> void:
+	var b: Button = tuiles["%s:%d" % [cote, cle]]
+	if not is_instance_valid(b) or b.disabled:
+		return
+	_style_tuile(b, "servie" if cote == "r" and partie.utilisees.has(cle) else "")
 
 
 ## tap() : elle touche une tuile.
@@ -332,24 +389,34 @@ func toucher(cote: String, id: int) -> Dictionary:
 	match r.get("etat", ""):
 		"choisie":
 			if not avant.is_empty():
-				_style_tuile(tuiles["%s:%d" % [avant["cote"], avant["id"]]], "")
+				_repos(avant["cote"], avant["id"])
 			_style_tuile(tuiles["%s:%d" % [cote, id]], "choisie")
 		"lachee":
-			_style_tuile(tuiles["%s:%d" % [cote, id]], "")
+			_repos(cote, id)
 		"fausse":
 			var tq: Button = tuiles["q:%d" % r["q"]]
 			var tr: Button = tuiles["r:%d" % r["r"]]
 			_style_tuile(tq, "fausse")
 			_style_tuile(tr, "fausse")
+			var rq: int = r["q"]
+			var rr: int = r["r"]
 			_plus_tard(0.65, func() -> void:
-				if is_instance_valid(tq) and not tq.disabled:
-					_style_tuile(tq, "")
-				if is_instance_valid(tr) and not tr.disabled:
-					_style_tuile(tr, ""))
+				if is_instance_valid(tq):
+					_repos("q", rq)
+				if is_instance_valid(tr):
+					_repos("r", rr))
 		"trouvee":
-			for cle in ["q:%d" % r["q"], "r:%d" % r["r"]]:
-				_style_tuile(tuiles[cle], "trouvee")
-				(tuiles[cle] as Button).disabled = true
+			var tq: Button = tuiles["q:%d" % r["q"]]
+			_style_tuile(tq, "trouvee")
+			tq.disabled = true
+			tq.text = question_remplie(partie.cartes[r["q"]]["q"], partie.reponses_manche[r["r"]])
+			var tr: Button = tuiles["r:%d" % r["r"]]
+			if partie.reutilisables:
+				# Une proposition peut resservir : marquée légèrement, toujours à toucher.
+				_style_tuile(tr, "servie")
+			else:
+				_style_tuile(tr, "trouvee")
+				tr.disabled = true
 			Sons.jouer("juste")
 			if partie.manche_finie():
 				bouton_fermer.visible = false
@@ -370,8 +437,11 @@ func _style_tuile(b: Button, etat: String) -> void:
 		"trouvee":
 			fond = VERT_FOND
 			bord = VERT_BORD
+		"servie":
+			fond = Color(0.93, 0.98, 0.93)
+			bord = Color(VERT_BORD, 0.55)
 	_colorer(b, fond, bord)
-	if etat == "":
+	if etat == "" or etat == "servie":
 		for e in ["normal", "hover", "pressed", "focus"]:
 			var style := (b.get_theme_stylebox(e) as StyleBoxFlat)
 			style.set_border_width_all(4)

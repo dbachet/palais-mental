@@ -27,6 +27,10 @@ static func revision() -> Array:
 		["a | b | c", [], ["Ligne 1 : " + PLUSIEURS_BARRE]],
 		["a =\n= b", [], ["Ligne 1 : question ou réponse vide", "Ligne 2 : question ou réponse vide"]],
 		["Juste du texte", [lecon("", "Juste du texte", null, 0)], []],
+		# « [ » ailleurs qu'en début de ligne : comme l'app web (les propositions entre crochets, ajout du
+		# jeu 3D, ne commencent que par une ligne « [ … » : tests/test_types_exercices.gd).
+		["x = [b, c]", [q("x", "[b, c]", 0)], []],
+		["Note [a, b] texte\nsuite", [lecon("", "Note [a, b] texte\nsuite", null, 0)], []],
 		["# Volcans\n[📷 3]\nTexte", [lecon("Volcans", "Texte", 3, 0)], []],
 		["[📷 2]", [lecon("", "", 2, 0)], []],
 		["# T\n[📷 1]\n[📷 2]", [lecon("T", "", 1, 0)], ["Ligne 3 : une seule image par leçon"]],

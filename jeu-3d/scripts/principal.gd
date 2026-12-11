@@ -1099,7 +1099,8 @@ func rappeler_cachette(k: int) -> void:
 			var m := rappel.manche_relier(i)
 			ids = m["ids"]
 			_exercice_comptees = m["comptees"]
-			lieu = "%s · et %d autre%s" % [lieu, ids.size() - 1, "s" if ids.size() > 2 else ""]
+			if ids.size() > 1:
+				lieu = "%s · et %d autre%s" % [lieu, ids.size() - 1, "s" if ids.size() > 2 else ""]
 		lieu += " · Fait %d/%d" % [rappel.faits_paquet(), rappel.total_paquet()]
 		figer(true)
 		if ecran_exercice.ouvrir(rappel.liste, jeu, ids, lieu):

@@ -39,6 +39,14 @@ const PLACEHOLDERS := {
 	"langue": "cat = le chat\ndog = le chien",
 	"revision": "# Le cycle de l'eau\nL'eau s'évapore, forme des nuages, puis retombe en pluie.\n\nCapitale de l'Italie ? = Rome\nCombien de côtés a un hexagone ? = 6",
 }
+## Exemples des listes QCM, Relier, QCM + relier (propositions entre crochets).
+const PLACEHOLDERS_CHOIX := {
+	"qcm": "[a, à, as] Il __ un chat. : a\n[ou, où, houx] __ est ton sac ? : où",
+	"paires": "[a, à, ou, où, sont, son]\nIl __ un chat. = a\nIl va __ l'école. = à\n__ est ton sac ? = où\nElle __ faim. = a",
+	"mixte": "[a, à, as] Il __ un chat. : a\n\n[a, à, ou, où, sont, son]\nIl va __ l'école. = à\n__ est ton sac ? = où",
+}
+## L'aide sur les propositions, sous l'aperçu (listes QCM, Relier, QCM + relier).
+const AIDE_PROPOSITIONS := "Écrire les propositions\nQCM, une question par ligne : les propositions entre crochets, la question, puis « : » et la réponse.\n[a, à, as] Il __ un chat. : a\n\nRelier, un bloc par exercice : une ligne avec seulement les propositions, puis les questions.\n[a, à, ou, où, sont, son]\nIl __ un chat. = a\nIl va __ l'école. = à\nUne proposition peut servir plusieurs fois, d'autres peuvent ne servir à rien. La réponse doit être dans les propositions, avec ses accents. Sans crochets, les mauvaises réponses viennent des autres questions."
 const ETIQUETTES := {
 	"mots": "Mots (un par ligne ou séparés par des virgules)",
 	"revision": "Questions et leçons, séparées par une ligne vide",
@@ -85,6 +93,8 @@ var case_dire_de: CheckBox
 var etiquette_zone: Label
 ## Sous les types : ce que fait l'enfant avec le type choisi, et pourquoi un type est grisé.
 var raisons_type: Label
+## L'aide sur les propositions entre crochets (QCM, Relier, QCM + relier).
+var aide_propositions: Label
 var zone: ZoneTexte
 var colonne_droite: VBoxContainer
 var defile_droite: ScrollContainer
@@ -302,6 +312,11 @@ func _colonne_droite() -> Control:
 	consigne.pressed.connect(copier_consigne)
 	boite_revision.add_child(consigne)
 	contenu.add_child(boite_revision)
+	aide_propositions = StyleParents.texte(AIDE_PROPOSITIONS, StyleParents.TAILLE - 6, Color(StyleParents.COULEUR_TEXTE, 0.85))
+	aide_propositions.name = "AidePropositions"
+	aide_propositions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	aide_propositions.visible = false
+	contenu.add_child(aide_propositions)
 
 	bouton_supprimer = StyleParents.bouton("Supprimer la liste", StyleParents.TAILLE - 2)
 	bouton_supprimer.add_theme_color_override("font_color", StyleParents.COULEUR_ERREUR)
@@ -451,7 +466,8 @@ func _afficher_type() -> void:
 	_selectionner(choix_vers, langue_vers)
 	boite_revision.visible = type == "revision"
 	etiquette_zone.text = FormatLangue.consigne(langue_de, langue_vers) if type == "langue" else ETIQUETTES[type]
-	zone.placeholder_text = PLACEHOLDERS[type]
+	zone.placeholder_text = PLACEHOLDERS_CHOIX.get(exercice, PLACEHOLDERS[type]) if type == "revision" else PLACEHOLDERS[type]
+	aide_propositions.visible = type == "revision" and exercice != PartieCartes.EXERCICE_QUESTIONS
 	verifier()
 
 
@@ -568,7 +584,7 @@ func supprimer() -> void:
 
 
 func copier_consigne() -> void:
-	DisplayServer.clipboard_set(FormatRevision.CONSIGNE)
+	DisplayServer.clipboard_set(FormatRevision.consigne_pour(exercice))
 	etiquette_message.text = _sans_emoji(FormatRevision.CONSIGNE_COPIEE)
 
 

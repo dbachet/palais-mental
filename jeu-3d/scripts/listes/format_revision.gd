@@ -12,11 +12,33 @@ extends RefCounted
 ##   [📷 n]           → l'image n, dans une leçon ou seule dans son bloc
 ## Question : { q, a, bloc } ; leçon : { kind: "lecon", titre, texte, image, bloc }
 ## (image : un entier, ou null ; bloc : numéro du bloc, à partir de 0).
+## Ajout du jeu 3D (pas dans l'app web) : les propositions entre crochets d'un QCM ou d'un relier
+## (analyser_crochets() ; une question porte alors `propositions` et, sur une ligne, `qcm_ligne`).
 
 const MARQUE_IMAGE := "[📷"
 
 ## Consigne à coller dans une IA pour fabriquer une liste de révision (copierConsigne(), mot pour mot).
 const CONSIGNE := "Prépare une fiche de révision pour une élève de 6e sur : [THÈME].\nFormat strict, des blocs séparés par une ligne vide :\n- Une leçon : une première ligne « # Titre », puis 2 à 5 phrases simples.\n- Des questions : un bloc où chaque ligne est « question = réponse » (réponse unique et courte, un fait).\nJamais de « = » dans une question ou une réponse (si c'est indispensable, sépare alors par « | »).\nPas de numéros, pas de puces, pas de gras."
+## Consignes du jeu 3D pour les listes QCM, Relier les réponses et QCM + relier (propositions entre
+## crochets, pas dans l'app web ; consigne_pour()).
+const FIN_CONSIGNE := "Dans une phrase à compléter, écris « __ » à la place du mot qui manque.\nLa réponse est recopiée exactement (mêmes accents) parmi les propositions.\nUne leçon peut venir avant : une première ligne « # Titre », puis 2 à 5 phrases simples, puis une ligne vide.\nPas de numéros, pas de puces, pas de gras."
+const CONSIGNE_QCM := "Prépare un QCM pour une élève de 6e sur : [THÈME].\nFormat strict : une question par ligne, sous la forme « [proposition, proposition, proposition] question : réponse », avec 2 à 5 propositions séparées par des virgules.\nExemple :\n[a, à, as] Il __ un chat. : a\n[ou, où, houx] __ est ton sac ? : où\n" + FIN_CONSIGNE
+const CONSIGNE_RELIER := "Prépare des exercices « relier les réponses » pour une élève de 6e sur : [THÈME].\nFormat strict, des blocs séparés par une ligne vide. Un bloc est un exercice :\n- une première ligne avec seulement les propositions entre crochets, séparées par des virgules ;\n- puis 2 à 5 lignes « question = réponse ».\nUne proposition peut servir à plusieurs questions, et une ou deux peuvent ne servir à rien.\nExemple :\n[a, à, ou, où, sont, son]\nIl __ un chat. = a\nIl va __ l'école. = à\n__ est ton sac ? = où\nElle __ faim. = a\n" + FIN_CONSIGNE
+const CONSIGNE_MIXTE := "Prépare des exercices pour une élève de 6e sur : [THÈME], en mélangeant deux formes, avec une ligne vide entre deux exercices :\n- un QCM : une seule ligne « [proposition, proposition, proposition] question : réponse », par exemple « [a, à, as] Il __ un chat. : a » ;\n- un exercice à relier : une ligne avec seulement les propositions entre crochets, par exemple « [a, à, ou, où] », puis 2 à 5 lignes « question = réponse » ; une proposition peut servir à plusieurs questions.\n" + FIN_CONSIGNE
+
+
+## La consigne pour IA selon l'exercice de la liste (« questions » : celle de l'app web, mot pour mot).
+static func consigne_pour(exercice: String) -> String:
+	match exercice:
+		"qcm":
+			return CONSIGNE_QCM
+		"paires":
+			return CONSIGNE_RELIER
+		"mixte":
+			return CONSIGNE_MIXTE
+	return CONSIGNE
+
+
 ## Message affiché après la copie (showFeedback de copierConsigne()).
 const CONSIGNE_COPIEE := "Consigne copiée ! Colle-la dans ton IA 📋"
 
@@ -77,6 +99,13 @@ static func analyser(texte: String) -> Dictionary:
 			errors.append("Ligne %d : une seule image par leçon" % images[1]["n"])
 
 		var titre: bool = lignes.size() > 0 and (lignes[0]["t"] as String).begins_with("#")
+		# Propositions entre crochets (ajout du jeu 3D, pas dans l'app web) : un bloc sans titre qui a
+		# une ligne commençant par « [ » (hors image) se lit avec analyser_crochets().
+		if not titre and a_crochets(lignes):
+			if images.size() > 0:
+				errors.append("Ligne %d : une image va dans une leçon. Ajoute un titre « # … » au bloc, ou sépare l'image par une ligne vide" % images[0]["n"])
+			analyser_crochets(lignes, bloc, items, errors)
+			continue
 		var toutes_separees := lignes.size() > 0
 		for l: Dictionary in lignes:
 			if not a_separateur(l["t"]):
@@ -110,6 +139,138 @@ static func analyser(texte: String) -> Dictionary:
 			"bloc": bloc,
 		})
 	return {"items": items, "errors": errors}
+
+
+# --- Propositions entre crochets (jeu 3D, demande de Damien, déc. 2026) ---------------------------
+# Pas dans l'app web : un texte sans ligne commençant par « [ » (hors image) se lit exactement comme
+# parse() du JS (tests/test_listes_node.gd). Deux formes :
+#   [a, à, as] Il __ un chat. : a     → une question de QCM avec ses propositions (réponse après le
+#                                      dernier « : », ou après « = » ou « | »)
+#   [a, à, ou, où]                    → seule sur sa ligne : les propositions du bloc, pour les lignes
+#   Il __ un chat. = a                  « question = réponse » (ou « question : réponse ») du bloc
+#   Il va __ l'école. = à               (relier : une proposition peut servir plusieurs fois)
+# Les propositions se séparent par des virgules (ou par « ; » : « [1,5 ; 2,5] »). La réponse doit être
+# l'une d'elles (accents compris, PartieCartes.cle_choix()). Une question porte alors
+# `propositions` (textes) et, pour la forme sur une ligne, `qcm_ligne: true`.
+
+const SANS_FERMETURE := "il manque le « ] » qui ferme les propositions"
+const DEUX_PROPOSITIONS := "il faut au moins 2 propositions entre [ ], séparées par des virgules"
+
+
+## Vrai si la ligne commence par des propositions « [ … » (pas un marqueur d'image « [📷 … »).
+static func est_ligne_crochets(t: String) -> bool:
+	return t.begins_with("[") and not t.begins_with(MARQUE_IMAGE)
+
+
+static func a_crochets(lignes: Array) -> bool:
+	for l: Dictionary in lignes:
+		if est_ligne_crochets(l["t"]):
+			return true
+	return false
+
+
+## Les propositions entre les crochets : virgules, ou « ; » s'il y en a ; vides et doublons retirés.
+static func propositions_de(dedans: String) -> Array:
+	var sep := ";" if dedans.contains(";") else ","
+	var r: Array = []
+	var vues := {}
+	for morceau in dedans.split(sep):
+		var p := TexteJS.espaces_en_un(TexteJS.trim(morceau))
+		if p.is_empty() or vues.has(PartieCartes.cle_choix(p)):
+			continue
+		vues[PartieCartes.cle_choix(p)] = true
+		r.append(p)
+	return r
+
+
+## « question = réponse », « question | réponse », ou « question : réponse » (le dernier « : ») :
+## { q, a } ou { erreur }.
+static func couper_question(t: String, n: int) -> Dictionary:
+	var sep := "|" if t.contains("|") else ("=" if t.contains("=") else (":" if t.contains(":") else ""))
+	if sep == "":
+		return {"erreur": "Ligne %d : il manque la réponse. Écris « question : réponse » (ou « question = réponse »)" % n}
+	var q: String
+	var a: String
+	if sep == ":":
+		var i := t.rfind(":")
+		q = t.substr(0, i)
+		a = t.substr(i + 1)
+	else:
+		var parts := t.split(sep)
+		if parts.size() > 2:
+			return {"erreur": "Ligne %d : plusieurs « %s ». Sépare la question et la réponse par un seul « | »" % [n, sep]}
+		q = parts[0]
+		a = parts[1]
+	q = TexteJS.espaces_en_un(TexteJS.trim(q))
+	a = TexteJS.espaces_en_un(TexteJS.trim(a))
+	if q.is_empty() or a.is_empty():
+		return {"erreur": "Ligne %d : question ou réponse vide" % n}
+	return {"q": q, "a": a}
+
+
+static func _dans(propositions: Array, reponse: String) -> bool:
+	for p: String in propositions:
+		if PartieCartes.cle_choix(p) == PartieCartes.cle_choix(reponse):
+			return true
+	return false
+
+
+## Un bloc sans titre avec des propositions entre crochets (`lignes` sans les images).
+static func analyser_crochets(lignes: Array, bloc: int, items: Array, errors: Array) -> void:
+	# Les propositions du bloc : une ligne « [ … ] » seule.
+	var communes: Array = []
+	var ligne_communes := -1
+	for l: Dictionary in lignes:
+		var t: String = l["t"]
+		if not est_ligne_crochets(t) or not t.ends_with("]") or t.find("]") != t.length() - 1:
+			continue
+		if ligne_communes >= 0:
+			errors.append("Ligne %d : une seule ligne de propositions [ … ] par bloc" % l["n"])
+			continue
+		ligne_communes = l["n"]
+		communes = propositions_de(t.substr(1, t.length() - 2))
+		if communes.size() < 2:
+			errors.append("Ligne %d : %s" % [l["n"], DEUX_PROPOSITIONS])
+			communes = []
+	var questions := 0
+	for l: Dictionary in lignes:
+		var t: String = l["t"]
+		var n: int = l["n"]
+		if n == ligne_communes or (est_ligne_crochets(t) and t.find("]") == t.length() - 1):
+			continue
+		var propres: Array = []
+		var reste := t
+		var qcm := est_ligne_crochets(t)
+		if qcm:
+			var fin := t.find("]")
+			if fin < 0:
+				errors.append("Ligne %d : %s" % [n, SANS_FERMETURE])
+				continue
+			propres = propositions_de(t.substr(1, fin - 1))
+			reste = TexteJS.trim(t.substr(fin + 1))
+			if propres.size() < 2:
+				errors.append("Ligne %d : %s" % [n, DEUX_PROPOSITIONS])
+				continue
+		elif not a_separateur(t) and not t.contains(":"):
+			errors.append("Ligne %d : il manque la réponse. Écris « question = réponse »" % n)
+			continue
+		var c := couper_question(reste, n)
+		if c.has("erreur"):
+			errors.append(c["erreur"])
+			continue
+		questions += 1
+		var props: Array = propres if qcm else communes
+		if not props.is_empty() and not _dans(props, c["a"]):
+			errors.append("Ligne %d : la réponse « %s » n'est pas dans les propositions" % [n, c["a"]])
+			continue
+		var item := {"q": c["q"], "a": c["a"], "bloc": bloc}
+		if not props.is_empty():
+			item["propositions"] = props.duplicate()
+		if qcm:
+			item["qcm_ligne"] = true
+		items.append(item)
+	if ligne_communes >= 0 and questions == 0:
+		errors.append("Ligne %d : des propositions sans question. Ajoute dessous des lignes « question = réponse »" % ligne_communes)
 
 
 ## Le marqueur de l'image n dans le texte : « [📷 n] ».
@@ -182,8 +343,22 @@ static func apercu(items: Array) -> Dictionary:
 			if vus.has(it["bloc"]):
 				continue
 			vus[it["bloc"]] = true
-			var n := items.filter(func(x: Dictionary) -> bool: return x["bloc"] == it["bloc"]).size()
-			lignes.append({"icone": "❓", "titre": "", "texte": "%d question%s · %s" % [n, "s" if n > 1 else "", resume(it["q"], 8)],
+			var du_bloc := items.filter(func(x: Dictionary) -> bool: return x["bloc"] == it["bloc"])
+			var n := du_bloc.size()
+			var texte_q := "%d question%s · %s" % [n, "s" if n > 1 else "", resume(it["q"], 8)]
+			# Propositions entre crochets (jeu 3D) : on montre aux parents ce qui a été compris.
+			var communes: Array = []
+			var avec_choix := 0
+			for x: Dictionary in du_bloc:
+				if x.get("qcm_ligne", false):
+					avec_choix += 1
+				elif x.has("propositions") and communes.is_empty():
+					communes = x["propositions"]
+			if not communes.is_empty():
+				texte_q += " · propositions : " + ", ".join(PackedStringArray(communes))
+			if avec_choix > 0:
+				texte_q += " · %d avec ses propositions" % avec_choix
+			lignes.append({"icone": "❓", "titre": "", "texte": texte_q,
 					"image": null, "bloc": it["bloc"], "lecon": false})
 			continue
 		var texte := resume(it["texte"], 10)

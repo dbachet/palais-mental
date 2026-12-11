@@ -16,6 +16,8 @@ func _node_disponible() -> bool:
 
 
 ## Textes tirés au hasard dans un petit alphabet piégeux (séparateurs, espaces Unicode, images…).
+## Aucun ne commence une ligne par « [ » hors image : les propositions entre crochets (ajout du jeu 3D,
+## pas dans l'app web) ont leurs tests à part (tests/test_types_exercices.gd).
 func _textes_au_hasard(nombre: int) -> Array:
 	var morceaux := ["a", "b", "Lé", " ", "  ", " ", "　", "=", "|", "#", "\n", "\n", "\n\n", "\r\n", ",",
 			"[📷 1]", "[📷2]", "’", "`", "\t", "x = y", "# T", "q | r"]

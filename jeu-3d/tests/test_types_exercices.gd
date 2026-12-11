@@ -94,15 +94,25 @@ func _repondre_exercice(jc: EcranExercice, juste: Callable) -> String:
 			return PartieCartes.QCM
 		"paires":
 			var ids: Array = p.ids_manche()
+			# La tuile de droite juste pour la carte `id` : la sienne, ou (propositions d'un bloc) celle
+			# dont le texte est sa réponse ; une fausse : une autre tuile au texte différent.
+			var bonne_tuile := func(id: int) -> int:
+				if not p.reutilisables:
+					return id
+				for k: int in p.reponses_manche:
+					if PartieCartes.cle_choix(p.reponses_manche[k]) == PartieCartes.cle_choix(p.cartes[id]["a"]):
+						return k
+				return -1
 			for id: int in ids:
 				if not juste.call(id):
-					var autre: int = ids[(ids.find(id) + 1) % ids.size()]
-					if PartieCartes.cle_choix(p.cartes[autre]["a"]) != PartieCartes.cle_choix(p.cartes[id]["a"]):
-						verifier(jc.toucher("q", id)["etat"] == "choisie" and jc.toucher("r", autre)["etat"] == "fausse", "relier : une erreur")
+					for k: int in p.reponses_manche:
+						if PartieCartes.cle_choix(p.reponses_manche[k]) != PartieCartes.cle_choix(p.cartes[id]["a"]):
+							verifier(jc.toucher("q", id)["etat"] == "choisie" and jc.toucher("r", k)["etat"] == "fausse", "relier : une erreur")
+							break
 			for id: int in ids:
 				if jc.ecran == "paires":
 					jc.toucher("q", id)
-					jc.toucher("r", id)
+					jc.toucher("r", bonne_tuile.call(id))
 			return PartieCartes.PAIRES
 	return ""
 
@@ -542,6 +552,266 @@ func test_enquete_avec_une_liste_en_qcm_et_une_en_relier() -> void:
 	verifier(ids.size() == Enquete.PAIRES_ENQUETE and cles.size() == ids.size() and int(ids[0]) == int(e.liste["elements"][i]["id"]),
 			"relier de l'enquête : 4 paires, la question de l'indice d'abord (%s)" % [ids])
 	e.abandonner()
+	principal.queue_free()
+	await _attendre(1)
+	_remettre()
+
+
+# --- Propositions entre crochets (demande de Damien, déc. 2026) ---------------------------------
+# « Un QCM est formé d'une question/phrase à compléter, de propositions et d'une réponse. Une liste à
+# relier a plusieurs questions/phrases à compléter, plusieurs propositions […] et une réponse par item. »
+
+const QCM_CROCHETS := "[a, à, as] Il __ un chat. : a\n[ou, où, houx] __ est ton sac ? : où"
+const RELIER_CROCHETS := "[a, à, ou, où, sont, son]\nIl __ un chat. = a\nIl va __ l'école. = à\n__ est ton sac ? = où\nElle __ faim. = a"
+## Deux QCM sur une ligne, un bloc à relier de 7 questions (manches de 4 et 3), une leçon.
+const MIXTE_CROCHETS := "# Les homophones\n« a » est le verbe avoir : on peut dire « avait ».\n\n" + QCM_CROCHETS \
+		+ "\n\n[a, à, ou, où, sont, son]\nIl va __ l'école. = à\nElle __ faim. = a\nIls __ partis. = sont\nIl range __ cartable. = son\n" \
+		+ "Tu viens __ pas ? = ou\nC'est __ ? = où\nIl __ froid. = a"
+
+
+func _liste_de(texte: String) -> Dictionary:
+	var l := {"type": "revision", "items": FormatRevision.analyser(texte)["items"], "elements": []}
+	for i in l["items"].size():
+		l["elements"].append({"id": i + 1, "boite": 0})
+	return l
+
+
+func _enregistrer(n: int, texte: String, exercice: String) -> bool:
+	var erreurs := Listes.enregistrer_liste(n, {"nom": "Crochets", "type": "revision", "langue_de": "", "langue_vers": "",
+			"texte": texte, "images": {}, "exercice": exercice})
+	return verifier(erreurs.is_empty(), "liste à crochets enregistrée en « %s » (%s)" % [exercice, erreurs])
+
+
+func test_propositions_lecture_du_texte() -> void:
+	var lu := FormatRevision.analyser(QCM_CROCHETS)
+	verifier(lu["errors"].is_empty() and lu["items"] == [
+			{"q": "Il __ un chat.", "a": "a", "bloc": 0, "propositions": ["a", "à", "as"], "qcm_ligne": true},
+			{"q": "__ est ton sac ?", "a": "où", "bloc": 0, "propositions": ["ou", "où", "houx"], "qcm_ligne": true}],
+			"QCM sur une ligne : question, réponse après « : », ses propositions (%s)" % [lu])
+	lu = FormatRevision.analyser(RELIER_CROCHETS)
+	verifier(lu["errors"].is_empty() and lu["items"].size() == 4 and lu["items"].all(func(it: Dictionary) -> bool:
+			return it["propositions"] == ["a", "à", "ou", "où", "sont", "son"] and not it.has("qcm_ligne") and it["bloc"] == 0),
+			"relier : la ligne [ … ] seule donne les propositions du bloc (%s)" % [lu])
+	verifier(lu["items"][3]["q"] == "Elle __ faim." and lu["items"][3]["a"] == "a", "une proposition sert deux fois (« a »)")
+	# Variantes acceptées.
+	lu = FormatRevision.analyser("[1,5 ; 2,5 ; 3] La moitié de 5 ? = 2,5\n[oui, non] Paris est en France ? | oui")
+	verifier(lu["errors"].is_empty() and lu["items"][0]["propositions"] == ["1,5", "2,5", "3"] and lu["items"][1]["a"] == "oui",
+			"« ; » quand une proposition a une virgule ; « = » et « | » aussi (%s)" % [lu])
+	lu = FormatRevision.analyser("[a, à, as]\nIl __ un chat. : a\nIl va __ l'école : à")
+	verifier(lu["errors"].is_empty() and lu["items"][1]["a"] == "à", "relier : « question : réponse » aussi (%s)" % [lu])
+	lu = FormatRevision.analyser("[Heure, Minute] Il est 10:30, que vaut « 30 » ? : Minute")
+	verifier(lu["items"].size() == 1 and lu["items"][0]["q"] == "Il est 10:30, que vaut « 30 » ?", "la réponse suit le dernier « : »")
+	lu = FormatRevision.analyser("[ a , A , à ,, ] Il __ un chat. : a")
+	verifier(lu["items"][0]["propositions"] == ["a", "à"], "vides et doublons retirés (%s)" % [lu["items"]])
+	# Erreurs.
+	var erreurs := func(t: String) -> Array: return FormatRevision.analyser(t)["errors"]
+	verifier(erreurs.call("[a, as] Il __ un chat. : à") == ["Ligne 1 : la réponse « à » n'est pas dans les propositions"],
+			"réponse absente des propositions (les accents comptent)")
+	verifier(erreurs.call("[a, à]\nIl __ un chat. = a\nTu __ faim. = as") == ["Ligne 3 : la réponse « as » n'est pas dans les propositions"], "relier aussi")
+	verifier(erreurs.call("[a, à Il __ un chat. : a") == ["Ligne 1 : " + FormatRevision.SANS_FERMETURE], "« ] » oublié")
+	verifier(erreurs.call("[a] Il __ un chat. : a") == ["Ligne 1 : " + FormatRevision.DEUX_PROPOSITIONS], "une seule proposition")
+	verifier((erreurs.call("[a, à] Il __ un chat.")[0] as String).begins_with("Ligne 1 : il manque la réponse"), "QCM sans réponse")
+	verifier((erreurs.call("[a, à]\nIl __ un chat.")[0] as String).begins_with("Ligne 2 : il manque la réponse"), "relier : ligne sans réponse")
+	verifier(erreurs.call("[a, à]\n[ou, où]\nIl __ un chat. = a") == ["Ligne 2 : une seule ligne de propositions [ … ] par bloc"], "deux lignes de propositions")
+	verifier((erreurs.call("[a, à]")[0] as String).begins_with("Ligne 1 : des propositions sans question"), "propositions sans question")
+	verifier(erreurs.call("[a, à] Il __ un chat. : a\n[📷 1]").size() == 1, "une image ne va pas dans un bloc de questions")
+	# Ce qui ne change pas (comme l'app web) : l'image, « : » hors crochets, « [ » au milieu d'une ligne, un titre.
+	verifier(FormatRevision.analyser("[📷 1]")["items"] == [Corpus_lecon("", "", 1)], "« [📷 1] » reste une image")
+	verifier(FormatRevision.analyser("Heure : midi = 12")["items"] == [{"q": "Heure : midi", "a": "12", "bloc": 0}], "« : » dans une question normale")
+	verifier(FormatRevision.analyser("Capitale : Rome")["items"][0].get("kind") == "lecon", "« : » sans crochets : une leçon, comme avant")
+	verifier(FormatRevision.analyser("x = [b, c]")["items"] == [{"q": "x", "a": "[b, c]", "bloc": 0}], "« [ » au milieu : rien ne change")
+	verifier(FormatRevision.analyser("# Titre\n[a, b] texte")["items"][0]["texte"] == "[a, b] texte", "une leçon à titre garde ses crochets")
+	# L'aperçu montre aux parents ce qui a été compris.
+	var a := FormatRevision.apercu(FormatRevision.analyser(QCM_CROCHETS + "\n\n" + RELIER_CROCHETS)["items"])
+	verifier(a["lignes"][0]["texte"].contains("2 avec ses propositions") and a["lignes"][1]["texte"].contains("propositions : a, à, ou, où, sont, son"),
+			"aperçu : propositions (%s)" % [a["lignes"]])
+	# Les identifiants restent (memeCle : même question) quand on ajoute des crochets à une liste.
+	var anciens: Array = []
+	for it: Dictionary in FormatRevision.analyser("Il __ un chat. = a\n__ est ton sac ? = où")["items"]:
+		anciens.append({"id": anciens.size() + 7, "cle": it})
+	var trouves: Array = ProgressionListes.associer(anciens, FormatRevision.analyser(QCM_CROCHETS)["items"], "revision")
+	verifier(trouves.map(func(c: Variant) -> Variant: return null if c == null else c["id"]) == [7, 8], "progression gardée (%s)" % [trouves])
+
+
+static func Corpus_lecon(titre: String, texte: String, image: Variant) -> Dictionary:
+	return {"kind": "lecon", "titre": titre, "texte": texte, "image": image, "bloc": 0}
+
+
+func test_propositions_qcm_et_relier_reutilisable() -> void:
+	var l := _liste_de(QCM_CROCHETS)
+	for e: String in PartieCartes.EXERCICES:
+		verifier(PartieCartes.raison_exercice(l, e) == "", "2 questions à crochets, 2 réponses : « %s » se joue" % e)
+	var melange := _liste_de(QCM_CROCHETS + "\n\nIl __ faim. = a")
+	verifier(PartieCartes.raison_exercice(melange, "qcm") != "", "une question sans crochets : la règle des 4 réponses revient")
+	# QCM : toutes les propositions écrites, et elles seules.
+	for graine in 5:
+		var p := PartieCartes.new()
+		verifier(p.commencer_avec(l, "qcm", [2], null, graine), "QCM à crochets")
+		var tri: Array = p.choix.duplicate()
+		tri.sort()
+		verifier(tri == ["houx", "ou", "où"] and p.choix[p.indice_bonne()] == "où", "QCM : ses 3 propositions (%s)" % [p.choix])
+	var r := _liste_de(RELIER_CROCHETS)
+	var p := PartieCartes.new()
+	p.commencer_avec(r, "qcm", [3], null, 1)
+	verifier(p.choix.size() == 6, "en QCM, une question d'un bloc à relier prend les 6 propositions du bloc (%s)" % [p.choix])
+	# Relier : la colonne de droite est celle des propositions, qui resservent.
+	var pr := PartieCartes.new()
+	verifier(pr.commencer_avec(r, "paires", [1, 2, 3, 4], null, 1) and pr.reutilisables and pr.reponses_manche.size() == 6,
+			"relier : 4 questions, 6 propositions (%s)" % [pr.reponses_manche])
+	var cle_de := func(texte: String) -> int:
+		for k: int in pr.reponses_manche:
+			if pr.reponses_manche[k] == texte:
+				return k
+		return -1
+	pr.toucher("q", 1)
+	verifier(pr.toucher("r", cle_de.call("a"))["etat"] == "trouvee", "« Il __ un chat. » = « a »")
+	pr.toucher("q", 4)
+	verifier(pr.toucher("r", cle_de.call("son"))["etat"] == "fausse", "« son » est une proposition inutile")
+	pr.toucher("q", 4)
+	verifier(pr.toucher("r", cle_de.call("a"))["etat"] == "trouvee" and pr.utilisees[cle_de.call("a")] == 2, "« a » resservi pour « Elle __ faim. »")
+	verifier(pr.toucher("r", cle_de.call("a"))["etat"] == "choisie", "une proposition servie se touche encore")
+	pr.toucher("r", cle_de.call("a"))
+	pr.toucher("q", 2)
+	pr.toucher("r", cle_de.call("à"))
+	pr.toucher("q", 3)
+	pr.toucher("r", cle_de.call("où"))
+	verifier(pr.manche_finie() and pr.resultats() == {1: true, 2: true, 3: true, 4: false}, "manche finie, l'erreur notée (%s)" % [pr.resultats()])
+	# L'écran : tuiles des propositions, la marque légère, la question remplie.
+	var jc := EcranExercice.new()
+	add_child(jc)
+	jc.delai = 0.0
+	verifier(jc.ouvrir(r, "paires", [1, 2, 3, 4], "Test", 1) and jc.tuiles.size() == 10
+			and jc.textes[0].contains("elle peut servir plusieurs fois"), "écran : 4 + 6 tuiles (%s)" % [jc.textes])
+	var k_a: int = -1
+	for k: int in jc.partie.reponses_manche:
+		if jc.partie.reponses_manche[k] == "a":
+			k_a = k
+	jc.toucher("q", 1)
+	jc.toucher("r", k_a)
+	var tuile_a: Button = jc.tuiles["r:%d" % k_a]
+	var tuile_q: Button = jc.tuiles["q:1"]
+	verifier(not tuile_a.disabled and tuile_q.disabled and tuile_q.text == "Il a un chat.", "« a » reste à toucher ; « Il a un chat. » (%s)" % tuile_q.text)
+	verifier((tuile_a.get_theme_stylebox("normal") as StyleBoxFlat).bg_color != Color(1.0, 0.99, 0.97), "« a » marquée légèrement")
+	verifier(EcranExercice.question_remplie("Capitale ?", "Rome") == "Capitale ? : Rome", "sans « __ » : question : réponse")
+	jc.fermer()
+	# Sans crochets : rien ne change (une tuile par réponse, utilisée une fois).
+	var h := _liste_de(HOMOPHONES)
+	var ph := PartieCartes.new()
+	ph.commencer_avec(h, "paires", [2, 3, 6], null, 1)
+	verifier(not ph.reutilisables and ph.reponses_manche.keys() == [2, 3, 6], "sans crochets : comme avant")
+	jc.queue_free()
+
+
+func test_propositions_editeur() -> void:
+	_rediriger()
+	var editeur := EditeurListe.new()
+	add_child(editeur)
+	editeur.ouvrir(4)
+	editeur.choisir_type("questions")
+	verifier(not editeur.aide_propositions.visible, "Questions : pas d'aide sur les propositions")
+	editeur.champ_nom.text = "Homophones"
+	editeur.zone.text = QCM_CROCHETS
+	editeur.verifier()
+	verifier(not (editeur.boutons_type["qcm"] as Button).disabled and not (editeur.boutons_type["paires"] as Button).disabled
+			and not (editeur.boutons_type["mixte"] as Button).disabled, "2 questions à crochets : rien de grisé")
+	verifier(editeur.choisir_type("qcm") and editeur.aide_propositions.visible and editeur.aide_propositions.text.contains("[a, à, as] Il __ un chat. : a"),
+			"QCM : l'aide avec l'exemple")
+	verifier(editeur.zone.placeholder_text == EditeurListe.PLACEHOLDERS_CHOIX["qcm"], "exemple dans la zone vide")
+	for t: String in [editeur.aide_propositions.text, FormatRevision.CONSIGNE_QCM, FormatRevision.CONSIGNE_RELIER, FormatRevision.CONSIGNE_MIXTE]:
+		for k in t.length():
+			if t.unicode_at(k) >= 0x2000 and not "«»…’".contains(t[k]):
+				verifier(false, "pas d'emoji : %s" % t[k])
+				break
+	verifier(FormatRevision.consigne_pour("qcm").contains("[a, à, as] Il __ un chat. : a") and FormatRevision.consigne_pour("paires").contains("[a, à, ou, où, sont, son]")
+			and FormatRevision.consigne_pour("questions") == FormatRevision.CONSIGNE, "consigne pour IA selon le type")
+	editeur.copier_consigne()
+	verifier(editeur.etiquette_message.text == "Consigne copiée ! Colle-la dans ton IA", "consigne copiée")
+	verifier(editeur.enregistrer() and Listes.liste_de_maison(4)["exercice"] == "qcm", "enregistrée en QCM")
+	editeur.ouvrir(4)
+	editeur.zone.text = "[a, as] Il __ un chat. : à"
+	editeur.verifier()
+	verifier(editeur.bouton_enregistrer.disabled and editeur.etiquette_erreurs.text.contains("la réponse « à » n'est pas dans les propositions"),
+			"réponse absente : erreur affichée, refusé (%s)" % editeur.etiquette_erreurs.text)
+	verifier(not editeur.enregistrer(), "Enregistrer refusé")
+	editeur.annuler_edition()
+	editeur.queue_free()
+	_remettre()
+
+
+func test_propositions_interrogation_mixte() -> void:
+	_rediriger()
+	_enregistrer(4, MIXTE_CROCHETS, "mixte")
+	var principal := await _principal()
+	await _entrer_par_la_porte(principal, 4, "bouton_rappel")
+	var r: SeRappeler = principal.rappel
+	var jc: EcranExercice = principal.ecran_exercice
+	if not verifier(r != null and r.exercice == "mixte", "Interrogation en QCM + relier"):
+		_remettre()
+		return
+	for i in r.liste["items"].size():
+		var it: Dictionary = r.liste["items"][i]
+		if it.get("kind") == "lecon":
+			continue
+		var attendu := PartieCartes.QCM if it.get("qcm_ligne", false) else PartieCartes.PAIRES
+		verifier(r.exercice_pour(i) == attendu, "« %s » : %s" % [it["q"], attendu])
+	# Le premier relier : 4 questions du bloc (7 = 4 + 3), face aux 6 propositions.
+	var i_bloc := -1
+	for i in r.liste["items"].size():
+		if i_bloc < 0 and r.liste["items"][i].has("propositions") and not r.liste["items"][i].has("qcm_ligne"):
+			i_bloc = i
+	var m := r.manche_relier(i_bloc)
+	verifier(m["ids"].size() == 4 and m["comptees"] == m["ids"], "manche de 4, toutes notées (%s)" % [m])
+	var vus := await _jouer_session(principal, func(_i: int, _it: Dictionary) -> bool: return true)
+	verifier(vus["qcm"] == 2 and vus["paires"] == 2 and vus["carte"] == 1, "2 QCM, 2 manches de relier (4 + 3), 1 leçon (%s)" % [vus])
+	verifier(r.finie and r.points == 10.0 and principal.carte_rappel.textes.has("10 / 10"), "écran de fin : 10 / 10 (%s)" % [principal.carte_rappel.textes])
+	verifier(_boites_questions(4).all(func(b: int) -> bool: return b == 2), "boîtes à « ça vient »")
+	principal.carte_rappel.bouton_fermer.pressed.emit()
+	principal.queue_free()
+	await _attendre(1)
+	_remettre()
+
+
+func test_propositions_enquete() -> void:
+	_rediriger()
+	_enregistrer(5, MIXTE_CROCHETS, "mixte")
+	var principal := await _principal()
+	await principal.entrer(Enquete.NUMERO_ECOLE)
+	var e: Enquete = principal.enquete
+	e.commencer(5, Vector2.ZERO)
+	var jc: EcranExercice = principal.ecran_exercice
+	for i in e.liste["items"].size():
+		var it: Dictionary = e.liste["items"][i]
+		if it.get("kind") == "lecon":
+			continue
+		e.questions[0] = i
+		e.etape = 0
+		var jeu := e.exercice_question()
+		var ids := e.ids_exercice(jeu)
+		if it.get("qcm_ligne", false):
+			verifier(jeu == "qcm" and ids.size() == 1, "indice « %s » : un QCM" % it["q"])
+			verifier(jc.ouvrir(e.liste, jeu, ids, "Indice 1 sur 4", 1), "l'écran s'ouvre")
+			var tri: Array = jc.partie.choix.duplicate()
+			tri.sort()
+			var attendues: Array = it["propositions"].duplicate()
+			attendues.sort()
+			verifier(tri == attendues, "l'indice prend les mêmes propositions (%s)" % [jc.partie.choix])
+		else:
+			var meme_bloc := ids.all(func(id: int) -> bool:
+				for k in e.liste["elements"].size():
+					if int(e.liste["elements"][k]["id"]) == id:
+						return e.liste["items"][k].get("propositions") == it["propositions"] and not e.liste["items"][k].has("qcm_ligne")
+				return false)
+			verifier(jeu == "paires" and ids.size() == Enquete.PAIRES_ENQUETE and meme_bloc and int(ids[0]) == int(e.liste["elements"][i]["id"]),
+					"indice « %s » : relier avec 3 autres questions du bloc (%s)" % [it["q"], ids])
+			verifier(jc.ouvrir(e.liste, jeu, ids, "Indice 1 sur 4", 1) and jc.partie.reutilisables and jc.partie.reponses_manche.size() == 6,
+					"les mêmes 6 propositions, qui resservent")
+		jc.fermer()
+	e.abandonner()
+	await principal.sortir()
+	# Une enquête entière avec cette liste : chaque indice se résout.
+	var vus := await _enquete(principal, 5, func(_k: int) -> bool: return true)
+	verifier(vus.size() == 4 and principal.enquete.justes == 4, "4 indices, tous justes (%s)" % [vus])
+	principal.enquete.abandonner()
 	principal.queue_free()
 	await _attendre(1)
 	_remettre()

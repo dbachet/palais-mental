@@ -27,6 +27,12 @@ const DELAI_SANS_VOIX := 0.5
 ## lancement, et le texte dit à volume 0.
 const DELAI_PRECHAUFFAGE := 0.8
 const TEXTE_PRECHAUFFAGE := "a"
+## Qualité d'une voix d'Apple, lue dans son identifiant (rang_voix()), de la meilleure à la pire :
+## « Premium » et « améliorée » se téléchargent dans les réglages de l'iPad ; celles livrées
+## d'office sont compactes ; les Eloquence (Eddy, Flo, Grandma…) et les voix de fantaisie sont
+## robotiques. Une voix d'un autre système, sans ces mots, vaut RANG_ORDINAIRE.
+const RANGS_VOIX := [["premium", 0], ["enhanced", 1], ["super-compact", 3], ["eloquence", 4], ["speech.synthesis.voice", 4]]
+const RANG_ORDINAIRE := 2
 ## Écart minimal entre le départ d'un son du jeu et celui de la voix (s).
 const ECART_SON: float = preload("res://scripts/autoload/sons.gd").ECART_VOIX
 
@@ -80,6 +86,13 @@ func prechauffer() -> void:
 ## départ du dernier son (Sons.depuis_dernier_son()).
 static func attente_avant_parole(depuis_son: float) -> float:
 	return maxf(0.0, ECART_SON - depuis_son)
+
+
+## Retour dans le jeu : une voix a pu être téléchargée ou supprimée dans les réglages de l'iPad. Le
+## choix automatique est refait au prochain texte.
+func _notification(quoi: int) -> void:
+	if quoi == NOTIFICATION_APPLICATION_RESUMED or quoi == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_voix_par_langue.clear()
 
 
 func _systeme_a_une_voix() -> bool:
@@ -166,9 +179,19 @@ func essayer(code := "fr") -> void:
 	dire(str(PHRASES_ESSAI.get(code, PHRASES_ESSAI["fr"])), langue)
 
 
+## Le rang de qualité d'une voix d'après son identifiant (0 = la meilleure) : voir RANGS_VOIX.
+static func rang_voix(id: String) -> int:
+	var i := id.to_lower()
+	for r: Array in RANGS_VOIX:
+		if i.contains(r[0]):
+			return r[1]
+	return RANG_ORDINAIRE
+
+
 ## La voix du système pour une langue (« fr-FR »), ou "" s'il n'y en a pas.
 ## D'abord celle choisie par le parent (si elle est toujours sur l'appareil) ; sinon la langue
-## exacte (fr-FR), sinon une voix de la même langue (fr-CA…).
+## exacte (fr-FR), sinon une voix de la même langue (fr-CA…). À langue égale, la meilleure qualité
+## installée (rang_voix()), puis la première du système.
 func voix_pour(langue: String) -> String:
 	if not disponible:
 		return ""
@@ -185,10 +208,13 @@ func voix_pour(langue: String) -> String:
 	var proche := ""
 	for v: Dictionary in voix_systeme():
 		var l := str(v.get("language", "")).replace("_", "-")
-		if l.to_lower() == langue.to_lower() and exacte == "":
-			exacte = str(v.get("id", ""))
-		elif l.substr(0, 2).to_lower() == code and proche == "":
-			proche = str(v.get("id", ""))
+		var id := str(v.get("id", ""))
+		if l.to_lower() == langue.to_lower():
+			if exacte == "" or rang_voix(id) < rang_voix(exacte):
+				exacte = id
+		elif l.substr(0, 2).to_lower() == code:
+			if proche == "" or rang_voix(id) < rang_voix(proche):
+				proche = id
 	if exacte == "" and proche == "" and voix_simulees.is_empty():
 		var ids := DisplayServer.tts_get_voices_for_language(code)
 		proche = ids[0] if not ids.is_empty() else ""
@@ -250,6 +276,15 @@ static func phrases(texte: String) -> PackedStringArray:
 	return morceaux
 
 
+## Le texte tel qu'il est envoyé à la voix : le trou « __ » d'une phrase à compléter devient une
+## pause (« Il … un chat. »), pour que la voix ne lise pas le nom du signe.
+static func pour_la_voix(texte: String) -> String:
+	var t := texte
+	while t.contains("___"):
+		t = t.replace("___", "__")
+	return t.replace("__", "…")
+
+
 func _dire_depuis(textes: Array, i: int, fin: Callable, jeton: int) -> void:
 	if jeton != _jeton:
 		return
@@ -274,7 +309,7 @@ func _dire_depuis(textes: Array, i: int, fin: Callable, jeton: int) -> void:
 	var attente := attente_avant_parole(Sons.depuis_dernier_son())
 	derniere_attente = attente
 	if not voix_simulees.is_empty():
-		envoyes.append({"texte": texte, "voix": voix, "debit": debit()})
+		envoyes.append({"texte": pour_la_voix(texte), "voix": voix, "debit": debit()})
 		_fin_utterance(id)
 		return
 	prechauffee = true
@@ -283,7 +318,7 @@ func _dire_depuis(textes: Array, i: int, fin: Callable, jeton: int) -> void:
 		await get_tree().create_timer(attente, true).timeout
 		if jeton != _jeton or not _suites.has(id):
 			return
-	DisplayServer.tts_speak(texte, voix, 100, 1.0, debit(), id, false)
+	DisplayServer.tts_speak(pour_la_voix(texte), voix, 100, 1.0, debit(), id, false)
 	# Filet de sécurité : si le système ne signale jamais la fin, on continue quand même.
 	get_tree().create_timer(2.0 + texte.length() * 0.12, true).timeout.connect(func() -> void:
 		if _suites.has(id):

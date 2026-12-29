@@ -489,7 +489,7 @@ func _creer_reglages_voix(boite: VBoxContainer) -> void:
 		Voix.essayer("fr"))
 	ligne_debit.add_child(bouton_essayer_voix)
 	boite.add_child(ligne_debit)
-	boite.add_child(StyleParents.texte("Voix de l'iPad pour chaque langue (« Automatique » : la voix de la langue exacte, sinon une voix proche). D'autres voix s'installent dans Réglages > Accessibilité > Contenu énoncé > Voix.", StyleParents.TAILLE - 4))
+	boite.add_child(StyleParents.texte("Voix de l'iPad pour chaque langue (« Automatique » : la plus naturelle de celles installées). Pour une voix plus naturelle en français, télécharger « Audrey (Premium) » dans les réglages de l'iPad : Accessibilité > Lire et énoncer (ou Contenu énoncé) > Voix.", StyleParents.TAILLE - 4))
 	for code: String in ORDRE_LANGUES:
 		var ligne := HBoxContainer.new()
 		ligne.name = "Voix_" + code

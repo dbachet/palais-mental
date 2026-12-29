@@ -93,6 +93,55 @@ func test_voix_par_langue_choix_et_relecture() -> void:
 	_remettre()
 
 
+## Retour de Damien (« c'est insupportable ») : en « Automatique », le jeu prenait la première voix de la
+## langue, donc la plus légère (Thomas), même avec une meilleure installée. Identifiants d'Apple.
+func test_automatique_prend_la_meilleure_voix_installee() -> void:
+	_preparer()
+	var eddy := {"id": "com.apple.eloquence.fr-FR.Eddy", "name": "Eddy", "language": "fr-FR"}
+	var leger := {"id": "com.apple.voice.super-compact.fr-FR.Thomas", "name": "Thomas", "language": "fr-FR"}
+	var compact := {"id": "com.apple.voice.compact.fr-FR.Thomas", "name": "Thomas", "language": "fr-FR"}
+	var ameliore := {"id": "com.apple.voice.enhanced.fr-FR.Thomas", "name": "Thomas (améliorée)", "language": "fr-FR"}
+	var premium := {"id": "com.apple.voice.premium.fr-FR.Audrey", "name": "Audrey (Premium)", "language": "fr-FR"}
+	var quebec := {"id": "com.apple.voice.premium.fr-CA.Amelie", "name": "Amélie (Premium)", "language": "fr-CA"}
+	var liste := [eddy, leger]
+	Voix.simuler(liste)
+	verifier(Voix.voix_pour("fr-FR") == leger["id"], "une voix robotique Eloquence passe après toutes les autres")
+	for meilleure: Dictionary in [compact, ameliore, premium]:
+		liste = liste + [meilleure]
+		Voix.simuler(liste)
+		verifier(Voix.voix_pour("fr-FR") == meilleure["id"], "la meilleure voix installée : %s" % meilleure["id"])
+	Voix.simuler([quebec, leger])
+	verifier(Voix.voix_pour("fr-FR") == leger["id"], "l'accent de la langue exacte passe avant la qualité")
+	Voix.simuler([{"id": "voix.fr.a", "name": "A", "language": "fr-CA"}, quebec])
+	verifier(Voix.voix_pour("fr-FR") == quebec["id"], "sans voix fr-FR : la meilleure des voix proches")
+	Voix.simuler([leger, premium])
+	Voix.choisir_voix("fr", leger["id"])
+	verifier(Voix.voix_pour("fr-FR") == leger["id"], "la voix choisie par le parent passe avant la meilleure")
+	_remettre()
+
+
+func test_voix_telechargee_prise_au_retour_dans_le_jeu() -> void:
+	_preparer()
+	verifier(Voix.voix_pour("fr-FR") == "voix.fr.thomas", "avant : Thomas")
+	# Le parent télécharge une voix dans les réglages de l'iPad, puis revient dans le jeu.
+	Voix.voix_simulees = VOIX + [{"id": "com.apple.voice.premium.fr-FR.Audrey", "name": "Audrey (Premium)", "language": "fr-FR"}]
+	verifier(Voix.voix_pour("fr-FR") == "voix.fr.thomas", "le choix est gardé tant qu'on reste dans le jeu")
+	Voix.notification(NOTIFICATION_APPLICATION_RESUMED)
+	verifier(Voix.voix_pour("fr-FR") == "com.apple.voice.premium.fr-FR.Audrey", "au retour : la nouvelle voix, sans rien régler")
+	_remettre()
+
+
+func test_le_trou_d_une_phrase_devient_une_pause() -> void:
+	_preparer()
+	verifier(Voix.pour_la_voix("Il __ un chat.") == "Il … un chat.", "« __ » devient une pause")
+	verifier(Voix.pour_la_voix("_____ est ton sac ?") == "… est ton sac ?", "un trou plus long aussi, une seule fois")
+	verifier(Voix.pour_la_voix("aujourd'hui") == "aujourd'hui", "le reste ne change pas")
+	Voix.dire("Le chien va __ la niche.")
+	verifier(Voix.envoyes.back()["texte"] == "Le chien va … la niche." and Voix.journal.back()["texte"] == "Le chien va __ la niche.",
+			"la voix reçoit la pause (%s)" % [Voix.envoyes.back()])
+	_remettre()
+
+
 func test_reglages_de_la_voix_dans_l_espace_parents() -> void:
 	_preparer()
 	var espace := EspaceParents.new()

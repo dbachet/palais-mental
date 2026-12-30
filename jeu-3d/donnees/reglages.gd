@@ -63,6 +63,16 @@ const NOMS_NIVEAUX_REVISION := ["Niveau 1", "Niveau 2", "Ninja"]
 
 ## createWordPattern() : au niveau 0, 2 lettres à trouver, puis une de plus par niveau.
 const LETTRES_A_TROUVER_DEPART := 2
+## TEMPS de data/lieux.js (demande de Damien, déc. 2026 : « dans l'ancienne version, il y avait une
+## barre de progression pour le timing ») : temps accordé pour un mot de la dictée = base + secondes par
+## lettre à trouver (missingLettersCount : niveau 1, 2 lettres = 40 s ; mot entier de 8 lettres = 70 s ;
+## le temps ne diminue jamais quand le niveau monte). Sous CHRONO_DICTEE_SEUIL_BAS du temps (classe
+## « low » de css/style.css : remaining / duration < 0.3), la barre passe en corail doux. À zéro, la
+## réponse tapée est validée d'elle-même (validateAnswer()). Réglable dans l'espace parents
+## (« Chronomètre de la dictée », activé au départ).
+const CHRONO_DICTEE_BASE_SECONDES := 30.0
+const CHRONO_DICTEE_SECONDES_PAR_LETTRE := 5.0
+const CHRONO_DICTEE_SEUIL_BAS := 0.3
 ## LEVEL_NAMES de js/app.js (le dernier niveau d'une liste s'appelle « Ninja »).
 const NOMS_NIVEAUX_MOTS := ["Facile", "Moyen", "Difficile", "Expert", "Maître"]
 ## « Mots à travailler » (startInterrogationOnWords(), renderTravail()) : déjà demandés et

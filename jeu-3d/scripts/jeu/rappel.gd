@@ -2,7 +2,7 @@ class_name SeRappeler
 extends Node3D
 ## Le mode « Interrogation » dans une maison (étape 5, d'abord appelé « Se rappeler » ; renommé après le retour de
 ## Damien sur l'iPad ; PLAN §3, « Révision : Se rappeler » de l'app web, js/revision.js, et, depuis
-## l'étape 5b, la dictée des mots de js/app.js, sans chronomètre). Le nom interne (SeRappeler,
+## l'étape 5b, la dictée des mots de js/app.js, avec sa barre de temps depuis déc. 2026 : ChronoDictee). Le nom interne (SeRappeler,
 ## rappel.gd, mode « rappel ») reste, pour ne rien casser.
 ## Comme dans la pièce de l'app web (renderPieceSession()), les objets sont là : chaque cachette
 ## porte le même objet qu'en « Apprendre » (ObjetsATrouver, écrit dans la sauvegarde), point

@@ -1680,6 +1680,8 @@ func _creer_interface() -> void:
 	espace_parents = EspaceParents.new()
 	espace_parents.name = "EspaceParents"
 	add_child(espace_parents)
+	# Le chronomètre de la dictée ne compte pas pendant que l'espace parents est ouvert.
+	carte_rappel.en_pause = espace_parents.est_ouvert
 	# Le fondu, au-dessus de tout.
 	var couche := CanvasLayer.new()
 	couche.name = "Fondu"

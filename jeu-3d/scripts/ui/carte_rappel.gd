@@ -2,8 +2,7 @@ class_name CarteRappel
 extends CarteDecouverte
 ## La carte plein écran de « Interrogation » (étape 5), ouverte quand le monde est figé. Même allure
 ## que la carte d'Apprendre (elle en hérite : texte, voix, image, lettres animées, vitesse), avec
-## les étapes de htmlRappel() de js/revision.js et de l'interrogation des mots de js/app.js, sans
-## chronomètre (trouble de la double tâche) :
+## les étapes de htmlRappel() de js/revision.js et de l'interrogation des mots de js/app.js :
 ## - question : la question et « Écouter » ; « Voir la réponse » ; puis « À revoir » / « Je savais » ;
 ## - leçon : l'indice du niveau (indice() : titre et 5 premiers mots, titre seul, rien en Ninja :
 ##   « Qu'est-ce qui est rangé ici ? »), « Raconte ce que tu sais, à voix haute ou dans ta tête » ;
@@ -21,6 +20,14 @@ extends CarteDecouverte
 ##   bonnes lettres en vert ou en rouge (animateWordError()), puis le mot juste dit et animé lettre
 ##   par lettre. Puis « Continuer » ;
 ## - langue : « Traduis en français : » et le mot montré, dit dans sa langue ; on écrit la traduction.
+## - chronomètre de la dictée (demande de Damien, déc. 2026, la barre de l'app web ; d'abord retiré
+##   pour le trouble de la double tâche) : en haut de la carte d'un mot ou d'une langue, une barre
+##   (ChronoDictee) qui se vide en 30 s + 5 s par lettre à trouver, menthe puis corail doux sous 30 % ;
+##   à zéro, ce qui est tapé est validé (même vide, comme validateAnswer()). Elle repart pleine à chaque
+##   mot, ne compte ni carte fermée (« Plus tard »), ni app en arrière-plan, ni espace parents ouvert
+##   (`en_pause`), et s'arrête à la validation (pas pendant l'animation). L'espace parents peut la
+##   retirer (« Chronomètre de la dictée » : non) : ni barre, ni validation d'elle-même. Jamais pour
+##   les questions, les leçons, Apprendre, le QCM ni le relier.
 ## Et l'écran de fin (resultats() de js/revision.js) : points, étoiles, niveau gagné, meuble offert,
 ## coffre rare, « À retravailler ».
 
@@ -57,6 +64,10 @@ var _nom_lieu := ""
 var _niveau := 0
 var _motif := {}
 var _rangee_verdict: HBoxContainer
+## La barre de temps de la dictée en cours (null : pas de dictée, ou chronomètre désactivé).
+var chrono: ChronoDictee
+## Vrai quand le temps ne doit pas compter en plus (la scène principale : l'espace parents ouvert).
+var en_pause := Callable()
 
 
 func _ready() -> void:
@@ -116,6 +127,8 @@ func _preparer() -> void:
 	en_dictee = false
 	juste = false
 	derniere_reponse = {}
+	# La barre est dans _contenu, libérée par super._preparer().
+	chrono = null
 	clavier.visible = false
 	_marges.add_theme_constant_override("margin_bottom", 26)
 	_contenu.add_theme_constant_override("separation", 22)
@@ -199,6 +212,12 @@ func _dictee(l: Dictionary, item: Dictionary) -> void:
 	type_carte = "langue" if langue else "mot"
 	en_dictee = true
 	_contenu.add_theme_constant_override("separation", 10)
+	if ChronoDictee.actif():
+		chrono = ChronoDictee.new()
+		chrono.name = "Chrono"
+		_contenu.add_child(chrono)
+		chrono.fini.connect(_temps_ecoule)
+		chrono.demarrer(ChronoDictee.duree_pour(int(_motif.get("nombre", 0))))
 	var vers := Reglages.LANGUES.get(str(l.get("langue_vers", "fr")), Reglages.LANGUES["fr"]) as Dictionary
 	var question := ""
 	var voix_question := "fr-FR"
@@ -267,6 +286,23 @@ func _touche_dictee(t: String) -> void:
 	clavier.bouton_valider.disabled = cases.saisie.is_empty()
 
 
+## Vrai si le temps de la dictée compte maintenant : la carte ouverte, le mot pas encore validé, l'app
+## au premier plan, et rien par-dessus (espace parents).
+func chrono_compte() -> bool:
+	return chrono != null and chrono.en_marche and visible and en_dictee and not revele \
+			and TempsJeu.au_premier_plan and not (en_pause.is_valid() and bool(en_pause.call()))
+
+
+func _process(delta: float) -> void:
+	if chrono_compte():
+		chrono.avancer(delta)
+
+
+## La barre est vide : ce qui est tapé est validé (startInterrogationTimer() -> validateAnswer()).
+func _temps_ecoule() -> void:
+	valider()
+
+
 ## Tape une suite de caractères (tests, captures).
 func taper(texte: String) -> void:
 	for c in texte:
@@ -283,6 +319,8 @@ func valider() -> void:
 	juste = ReglesRappel.reponse_juste(cases.saisie, attendu)
 	derniere_reponse = {"saisie": cases.saisie, "attendu": attendu, "motif": _motif}
 	revele = true
+	if chrono != null:
+		chrono.arreter()
 	clavier.visible = false
 	_marges.add_theme_constant_override("margin_bottom", 26)
 	bouton_plus_tard.visible = false

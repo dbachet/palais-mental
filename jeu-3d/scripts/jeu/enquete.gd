@@ -9,7 +9,8 @@ extends Node
 ## indice, une question de sa liste dans la carte d'Interrogation (CarteRappel, les mêmes règles :
 ## SeRappeler.noter()) : la dictée au clavier pour les mots et la langue, l'auto-évaluation pour les
 ## questions et les leçons. Toute réponse fait avancer (une réponse fausse montre la bonne, gentiment) :
-## jamais d'échec, jamais de chronomètre. L'indice montre alors un dessin et une phrase courte qui mène au
+## jamais d'échec. Pas de chronomètre, sauf la barre de temps de la dictée (ChronoDictee, demande de
+## Damien, déc. 2026, réglable dans l'espace parents) : à zéro, la réponse tapée compte. L'indice montre alors un dessin et une phrase courte qui mène au
 ## lieu suivant ; le dernier mène à Noisette, endormie dans la cachette de l'histoire. « Réveiller
 ## Noisette » : elle saute de joie, on la ramène à l'école, la maîtresse remercie, et la fin (terminer()) :
 ## les étoiles (celles des mots, déjà données à chaque mot juste ; une révision : celles d'une session

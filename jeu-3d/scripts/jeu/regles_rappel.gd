@@ -14,8 +14,9 @@ extends RefCounted
 ##   d'un niveau, jamais descendre ; Ninja par les niveaux ou par « tout maîtrisé » ; 5 étoiles.
 ##
 ## Listes de mots et de langue (js/app.js) : la dictée de l'app web, portée fidèlement (étape 5b,
-## Damien : « les mots et les listes de langue, il faut les écrire »), sans chronomètre (trouble de
-## la double tâche) :
+## Damien : « les mots et les listes de langue, il faut les écrire ») ; la barre de temps (30 s + 5 s
+## par lettre, TEMPS de data/lieux.js) est revenue en déc. 2026 à la demande de Damien (ChronoDictee,
+## réglable dans l'espace parents) :
 ## - niveaux 0, 1, 2… : createWordPattern() cache min(2 + niveau, longueur) lettres d'un seul bloc
 ##   (au moins 1), les autres restent visibles ; getListMaxLevel() = max(0, plus long mot - 2) + 1
 ##   est le niveau Ninja : le mot entier à écrire, avec 1 ou 2 cases pièges en plus (isNinjaLevel(),

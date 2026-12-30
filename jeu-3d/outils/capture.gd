@@ -17,6 +17,7 @@ extends SceneTree
 ##   parents=calcul|panneau|editeur      ouvre l'espace parents (calcul, panneau, ou éditeur de la liste de la maison 1)
 ##   parents=reglages                    …panneau défilé jusqu'à la section « Réglages » (volume, pas, voix)
 ##   parents=temps                       …panneau défilé jusqu'à la section « Temps de jeu » (demande du parent)
+##   parents=chrono                      …panneau défilé jusqu'au réglage « Chronomètre de la dictée »
 ##   voix_simulees=1                     des voix inventées (2 françaises, 1 anglaise, 1 allemande) à la place de
 ##                                       celles du système, pour voir les choix de voix sans synthèse vocale
 ##   decouvrir=1 (ou apprendre=1)        entre dans la maison 1 en mode « Apprendre » (objets à voir)
@@ -46,6 +47,8 @@ extends SceneTree
 ##   niveau=2:10                         règle le niveau de la liste de la maison 2 (ici Ninja) avant d'entrer
 ##   saisie=ou                           dictée (mots, langue) : tape ces lettres dans la carte ouverte (« juste » : la bonne réponse)
 ##   valider=1                           dictée : valide la saisie (juste ou faux)
+##   chrono=0.2                          dictée : la barre de temps n'a plus que 20 % (0 : vide, la réponse est validée)
+##   sans_chrono=1                       dictée : « Chronomètre de la dictée » désactivé (espace parents)
 ##   cadeaux=1                           étape 7 : donne tous les meubles gagnables et 10 gourmandises
 ##   meublee=14                          entre dans « Ma maison » et y pose 14 objets (cases réparties, grande pièce)
 ##   meublee2=12                         …et 12 objets dans la chambre (deuxième pièce de Ma maison)
@@ -138,7 +141,7 @@ var _options := {"sortie": "build/captures/village.png", "images": "90", "marche
 		"decouvrir": "", "demo_tableaux": "0", "vus": "0", "regarder": "", "anim": "", "zoom": "0", "tableau": "",
 		"bravo": "0", "choix": "", "a_revoir": "", "ninja": "", "rappel": "", "carte": "", "revele": "0",
 		"resultats": "0", "coups": "0",
-		"niveau": "", "saisie": "", "valider": "0",
+		"niveau": "", "saisie": "", "valider": "0", "chrono": "", "sans_chrono": "0",
 		"etoiles": "", "tenue": "", "accessoires": "", "atelier": "", "essai": "",
 		"cadeaux": "0", "meublee": "", "decorer": "0", "choisir": "", "glisser": "0", "temps": "", "maison6": "0",
 		"porte6": "0", "repondus": "0", "saut": "", "utiliser": "", "apres": "1.0", "face": "", "empiler": "0", "defiler": "",
@@ -169,6 +172,8 @@ func _capturer() -> void:
 	for suffixe in ["", ".1", ".2", ".3", ".tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://capture_sauvegarde.json" + suffixe))
 	sauvegarde.utiliser("user://capture_sauvegarde.json")
+	if _options["sans_chrono"] == "1":
+		sauvegarde.regler("chrono_dictee", false)
 	var principal: Node = load("res://scenes/principal.tscn").instantiate()
 	root.add_child(principal)
 	await process_frame
@@ -294,6 +299,15 @@ func _capturer() -> void:
 			var temps: Control = espace.find_child("TempsDeJeu", true, false)
 			var defile_temps: ScrollContainer = temps.get_parent().get_parent()
 			defile_temps.scroll_vertical = int(minf(temps.position.y, temps.position.y + temps.size.y - defile_temps.size.y + 8.0))
+		elif _options["parents"] == "chrono":
+			# Demande de Damien (déc. 2026) : le réglage « Chronomètre de la dictée » au milieu de l'écran.
+			espace.afficher_panneau()
+			await process_frame
+			await process_frame
+			var ligne_chrono: Control = espace.find_child("Chrono", true, false)
+			var reglages_chrono: Control = ligne_chrono.get_parent()
+			var defile_chrono: ScrollContainer = reglages_chrono.get_parent().get_parent()
+			defile_chrono.scroll_vertical = int(reglages_chrono.position.y - 20.0)
 		elif _options["parents"] == "editeur":
 			espace.afficher_panneau()
 			espace.modifier_maison(1)
@@ -1056,6 +1070,9 @@ func _rappel(principal: Node) -> void:
 				cr.taper(ReglesRappel.lettres_attendues(cr.cases.mot, cr.cases.motif))
 			elif _options["saisie"] != "":
 				principal.carte_rappel.taper(str(_options["saisie"]))
+			if _options["chrono"] != "" and principal.carte_rappel.chrono != null:
+				var ch = principal.carte_rappel.chrono
+				ch.avancer(ch.duree * (1.0 - clampf(float(_options["chrono"]), 0.0, 1.0)))
 			if _options["valider"] == "1":
 				principal.carte_rappel.valider()
 	await process_frame

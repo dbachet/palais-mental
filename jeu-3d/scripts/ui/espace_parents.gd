@@ -15,6 +15,9 @@ extends CanvasLayer
 ##   boutons − et + (de 5 en 5, dans les bornes de Reglages ; le maximum jamais sous les offertes),
 ##   et « Temps de jeu illimité » (Oui / Non, Non au départ). Chaque appui est écrit tout de suite
 ##   (TempsJeu.changer_reglages()) et le temps qui reste aujourd'hui est montré, recalculé.
+##   Demande de Damien (déc. 2026, « dans l'ancienne version, il y avait une barre de progression pour
+##   le timing ») : « Chronomètre de la dictée » (Oui / Non, Oui au départ) dans « Réglages » : la barre
+##   de temps de la dictée et la validation d'elle-même quand elle est vide (ChronoDictee).
 ## Le jeu est en pause tant que l'espace est ouvert ; l'espace, lui, tourne toujours.
 ## Pas d'emoji dans les boutons (iOS ne les affiche pas de façon sûre) : icônes de Icones.
 
@@ -41,6 +44,9 @@ var rangees_temps := {}
 var bouton_illimite_oui: Button
 var bouton_illimite_non: Button
 var _etiquette_reste: Label
+## « Chronomètre de la dictée » : oui / non.
+var bouton_chrono_oui: Button
+var bouton_chrono_non: Button
 const NOMS_TEMPS := {"offert": "Minutes offertes chaque jour", "seance": "Gagnées par séance terminée",
 		"max": "Maximum par jour"}
 ## Ordre des langues dans les réglages (le français d'abord).
@@ -439,7 +445,7 @@ func _creer_reglages() -> Control:
 	var ligne_pas := HBoxContainer.new()
 	ligne_pas.add_theme_constant_override("separation", 16)
 	var nom_pas := StyleParents.texte_court("Bruits de pas")
-	nom_pas.custom_minimum_size.x = 260
+	nom_pas.custom_minimum_size.x = 340
 	ligne_pas.add_child(nom_pas)
 	var groupe := ButtonGroup.new()
 	bouton_pas_oui = StyleParents.bouton_choix("Oui", groupe)
@@ -455,8 +461,37 @@ func _creer_reglages() -> Control:
 			Sons.regler_bruits_pas(false))
 	ligne_pas.add_child(bouton_pas_non)
 	boite.add_child(ligne_pas)
+	_creer_reglage_chrono(boite)
 	_creer_reglages_voix(boite)
 	return boite
+
+
+## « Chronomètre de la dictée » (Oui / Non) et une ligne qui dit ce qu'il fait.
+func _creer_reglage_chrono(boite: VBoxContainer) -> void:
+	var ligne := HBoxContainer.new()
+	ligne.name = "Chrono"
+	ligne.add_theme_constant_override("separation", 16)
+	var nom := StyleParents.texte_court("Chronomètre de la dictée")
+	nom.custom_minimum_size.x = 340
+	ligne.add_child(nom)
+	var groupe := ButtonGroup.new()
+	bouton_chrono_oui = StyleParents.bouton_choix("Oui", groupe)
+	bouton_chrono_oui.name = "ChronoOui"
+	bouton_chrono_oui.toggled.connect(func(oui: bool) -> void:
+		if oui:
+			ChronoDictee.regler(true))
+	ligne.add_child(bouton_chrono_oui)
+	bouton_chrono_non = StyleParents.bouton_choix("Non", groupe)
+	bouton_chrono_non.name = "ChronoNon"
+	bouton_chrono_non.toggled.connect(func(non: bool) -> void:
+		if non:
+			ChronoDictee.regler(false))
+	ligne.add_child(bouton_chrono_non)
+	boite.add_child(ligne)
+	var aide := StyleParents.texte("Mots et langues : une barre se vide pendant chaque mot (30 s + 5 s par lettre) ; vide, la réponse est validée.",
+			StyleParents.TAILLE - 4)
+	aide.name = "AideChrono"
+	boite.add_child(aide)
 
 
 ## Vitesse de la voix, « Essayer la voix », puis la voix de chaque langue (autoload Voix).
@@ -584,6 +619,9 @@ func _remplir_reglages() -> void:
 	var pas := Sons.bruits_pas()
 	bouton_pas_oui.set_pressed_no_signal(pas)
 	bouton_pas_non.set_pressed_no_signal(not pas)
+	var chrono := ChronoDictee.actif()
+	bouton_chrono_oui.set_pressed_no_signal(chrono)
+	bouton_chrono_non.set_pressed_no_signal(not chrono)
 	curseur_debit.set_value_no_signal(Voix.debit())
 	_etiquette_debit.text = texte_debit(Voix.debit())
 	_remplir_voix()
